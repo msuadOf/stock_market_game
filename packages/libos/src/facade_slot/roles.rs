@@ -1,4 +1,4 @@
-//! 角色操作：engine 请求者（H1-H5 + 谓词等待/取消/自回收）、子 trampoline
+//! 角色操作：host 请求者（H1-H5 + 谓词等待/取消/自回收）、子 trampoline
 //! （决策读/双检绊线/W1-W3）、JoinHandle join（§9.2.3 join 单向状态机）。
 //!
 //! 生产监督者 = 主线程 TS（`apps/web/src/host/facade-supervisor.ts`）；
@@ -23,7 +23,7 @@ pub struct SpawnJob {
     pub closure: *mut u8,
     /// 消费闭包并返回 Box<T>::into_raw（W1，子侧）。
     pub invoke: unsafe fn(*mut u8) -> *mut u8,
-    /// FAIL/CANCELLED 臂由 engine 就地 drop 闭包（§9.2.1 所有权表）。
+    /// FAIL/CANCELLED 臂由 host 就地 drop 闭包（§9.2.1 所有权表）。
     pub drop_fn: unsafe fn(*mut u8),
     /// W2 输给死亡信号时释放未交付的结果，避免擦除类型后泄漏。
     pub drop_result: unsafe fn(*mut u8),
@@ -33,7 +33,7 @@ pub struct SpawnJob {
     pub tombstone: &'static crate::wasm_tombstone::TombstoneRecord,
 }
 
-// F: Send + 'static ⇒ 跨线程（engine worker → 子 Worker）转移安全。
+// F: Send + 'static ⇒ 跨线程（host worker → 子 Worker）转移安全。
 unsafe impl Send for SpawnJob {}
 
 impl SpawnJob {
@@ -67,7 +67,7 @@ impl SpawnJob {
     }
 }
 
-/// engine 侧就地 drop 闭包盒（FAIL/CANCELLED 臂；恰一次）。
+/// host 侧就地 drop 闭包盒（FAIL/CANCELLED 臂；恰一次）。
 fn drop_job(job: *mut SpawnJob) {
     unsafe {
         let job = Box::from_raw(job);
@@ -90,7 +90,7 @@ pub enum SpawnFailure {
     WorkerFailed { errcode: u32 },
 }
 
-/// H1-H5 发布结果（job 指针供 engine 失败臂就地 drop）。
+/// H1-H5 发布结果（job 指针供 host 失败臂就地 drop）。
 pub struct PublishedSpawn {
     pub slot: u32,
     pub gen: u32,
@@ -222,7 +222,7 @@ where
             }
             SlotState::Fail => {
                 // SEAM-B：醒见 FAIL 后、错误码载荷读前（N2）。
-                platform.seam_engine_fail_seen(slot);
+                platform.seam_host_fail_seen(slot);
                 let errcode = arena
                     .answer_word(slot, super::arena::AnswerField::Errcode)
                     .load(Ordering::SeqCst);
@@ -313,7 +313,7 @@ where
     }
 }
 
-/// engine 超时写者独立驱动面（N3 操作级；request_spawn 超时臂同式）。
+/// host 超时写者独立驱动面（N3 操作级；request_spawn 超时臂同式）。
 pub enum CancelOutcome {
     /// 取消成立（已 wake + drop 闭包 + 自回收）。
     Cancelled,
@@ -321,7 +321,7 @@ pub enum CancelOutcome {
     LostAnswered,
 }
 
-pub fn engine_cancel<P: FacadePlatform>(
+pub fn host_cancel<P: FacadePlatform>(
     arena: &SlotArena,
     platform: &P,
     published: PublishedSpawn,

@@ -41,7 +41,7 @@ fn is_stopped(shutdown: &AtomicBool) -> bool {
     shutdown.load(Ordering::SeqCst)
 }
 
-/// native 进程级配置只读一次；engine 单测显式关闭自旋。
+/// native 进程级配置只读一次；host 单测显式关闭自旋。
 pub fn spin_config(disable_for_test: bool) -> SpinConfig {
     if disable_for_test {
         return SpinConfig {

@@ -105,7 +105,7 @@ mod backend {
     ) -> std::io::Result<(RunningBackend, crate::thread_facade::WorkerHandle<()>)> {
         let (tx, rx) = mpsc::sync_channel::<Job>(QUEUE_CAPACITY);
         let handle = crate::thread_facade::WorkerHandle::spawn(
-            "engine-deferred-drop".to_owned(),
+            "libos-deferred-drop".to_owned(),
             move || {
                 while let Ok(job) = rx.recv() {
                     job();

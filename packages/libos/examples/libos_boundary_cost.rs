@@ -43,7 +43,7 @@ mod wasm {
 
     #[link(wasm_import_module = "env")]
     unsafe extern "C" {
-        fn engine_clock_now() -> f64;
+        fn host_clock_now() -> f64;
         fn benchmark_relative_now() -> f64;
     }
 
@@ -52,7 +52,7 @@ mod wasm {
     // 与 production adapter 同形的直接实现；WASM 没有可用的 std::Instant。
     // 两臂各自锚定 epoch，并观测同一 Worker 的同一 host import。
     pub fn direct_clock() -> u64 {
-        let raw = unsafe { engine_clock_now() };
+        let raw = unsafe { host_clock_now() };
         let raw_bits = raw.to_bits();
         let mut origin = DIRECT_ORIGIN.load(Ordering::Acquire);
         if origin == 0 {

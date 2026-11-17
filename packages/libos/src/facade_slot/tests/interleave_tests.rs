@@ -1,7 +1,7 @@
 //! 确定性交错负测 N1/N1-b/N2/N3/N3-b（§12.1.5 + §13.1 改写扩充）。
 //!
 //! 测试缝 = SEAM-A/A2/B/C0/C1（harness 定序）；虚拟截止 = T-缩 等价。
-//! 三角色 = engine 请求者线程 + 子 trampoline 线程 + harness 扮演的监督者
+//! 三角色 = host 请求者线程 + 子 trampoline 线程 + harness 扮演的监督者
 //! （Rust `test_supervisor` 为 N 测试驱动面；生产监督者 = TS，见
 //! apps/web/src/host/facade-supervisor.ts 的镜像断言）。
 
@@ -22,7 +22,7 @@ use crate::facade_slot::test_supervisor;
 /// g 代 spawn → C0 冻住应答 → T-缩 超时取消+自回收（LIFO 同槽）→
 /// g+1 同槽发布+应答 OK → 放 SEAM-A。
 /// 断言：(i) 旧子决策读 (g+1,OK)≠(g,OK) ⇒ 不解引用——g 代闭包 Drop 恰 1
-/// （engine 计）、run 0；g+1 代 run 恰 1；(ii) 旧子 workerExit 收到；
+/// （host 计）、run 0；g+1 代 run 恰 1；(ii) 旧子 workerExit 收到；
 /// (iii) 无 tombstone；尾巴：放 C0 后迟到应答 A1 必败 → 零槽写 + terminate。
 #[test]
 fn n1_跨代载荷负测() {
@@ -45,7 +45,7 @@ fn n1_跨代载荷负测() {
     // SEAM-A 先 arm（旧子醒后即冻）。
     platform.seams.a.arm();
 
-    // —— T-缩：engine 超时 → CANCELLED + 自回收。
+    // —— T-缩：host 超时 → CANCELLED + 自回收。
     platform.fire_deadline(arena.slot_word_ptr(0));
     let result0 = requester0.join().expect("请求者不应 panic");
     assert!(
@@ -55,7 +55,7 @@ fn n1_跨代载荷负测() {
     assert_eq!(
         counters0.drop.load(Ordering::SeqCst),
         1,
-        "g 代闭包 Drop 恰 1（engine 计）"
+        "g 代闭包 Drop 恰 1（host 计）"
     );
     // 撤销虚拟截止（粘性标志；g+1 请求者复用同槽同字，不撤则立即被误判超时）。
     platform.clear_deadline(arena.slot_word_ptr(0));
@@ -182,8 +182,8 @@ fn n1b_合法ok载荷窗口() {
     assert_eq!(counters.run.load(Ordering::SeqCst), 1);
 }
 
-/// N2 FAIL 载荷移交窗口（§12.1.5）：SEAM-B 冻住 engine 于"醒见 (g,FAIL) 后、
-/// 错误码载荷读前"；分配压力 ⇒ 第四门未成立 ⇒ 槽不可分配；放行 ⇒ engine
+/// N2 FAIL 载荷移交窗口（§12.1.5）：SEAM-B 冻住 host 于"醒见 (g,FAIL) 后、
+/// 错误码载荷读前"；分配压力 ⇒ 第四门未成立 ⇒ 槽不可分配；放行 ⇒ host
 /// 读得注入 canary 错误码（g 代载荷未被覆写）→ FAIL_ACKED → 自回收。
 #[test]
 fn n2_fail载荷移交窗口() {
@@ -197,7 +197,7 @@ fn n2_fail载荷移交窗口() {
     platform.wait_notify_spawn(0);
     // 构造失败（FAIL 无子、无条目）——errcode canary。
     test_supervisor::answer_fail(&arena, &platform, 0, 0, 0xFA);
-    // engine 醒见 FAIL → SEAM-B 冻结。
+    // host 醒见 FAIL → SEAM-B 冻结。
     platform.seams.b.wait_hit();
     assert_eq!(
         arena.retired_fail_unacked_word().load(Ordering::SeqCst),
@@ -212,7 +212,7 @@ fn n2_fail载荷移交窗口() {
         }) => assert_eq!(ra, 1, "RA 账随 FAIL 计入"),
         Ok(_) => panic!("FAIL 未 ACK 时槽不得可分配"),
     }
-    // 放行：engine 读 canary → FAIL_ACKED → 自回收。
+    // 放行：host 读 canary → FAIL_ACKED → 自回收。
     platform.seams.b.release_once();
     let result = requester.join().expect("请求者不应 panic");
     match result {
@@ -237,11 +237,11 @@ fn n3_迟到应答跨代cas负测() {
     let counters0 = Arc::new(JobCounters::default());
     let counters1 = Arc::new(JobCounters::default());
 
-    // g 代：发布后由 harness 扮演 engine 超时写者（操作级：取消+自回收）。
+    // g 代：发布后由 harness 扮演 host 超时写者（操作级：取消+自回收）。
     let job0 = counted_job("g0", &counters0);
     let published0 = publish_spawn(&arena, &platform, job0).expect("g 发布");
     assert_eq!((published0.slot, published0.gen), (0, 0));
-    let cancel = engine_cancel(&arena, &platform, published0);
+    let cancel = host_cancel(&arena, &platform, published0);
     assert!(matches!(cancel, CancelOutcome::Cancelled));
     assert_eq!(counters0.drop.load(Ordering::SeqCst), 1);
 
@@ -279,7 +279,7 @@ fn n3_迟到应答跨代cas负测() {
     assert_eq!(arena.tombstone_word().load(Ordering::SeqCst), 0);
 }
 
-/// N3-b 写权获取窗口（§13.1 新增）：A1 成功后冻于 C1 → (i) engine 取消 CAS
+/// N3-b 写权获取窗口（§13.1 新增）：A1 成功后冻于 C1 → (i) host 取消 CAS
 /// 必败（取消窗关闭）；(ii) 槽不在空闲表、强制造槽分配必得他槽；(iii) 放行后
 /// 载荷写落 g 代槽（canary 验证写入对象正确）→ (g,OK) 链路正常、wake 无丢失。
 #[test]
@@ -309,7 +309,7 @@ fn n3b_写权获取窗口() {
         encode_w(0, SlotState::Answering, GEN_BITS_DEFAULT),
         "A1 已领写权"
     );
-    // (i) engine 取消 CAS 必败：注入虚拟截止（模拟 engine 超时写者）。
+    // (i) host 取消 CAS 必败：注入虚拟截止（模拟 host 超时写者）。
     platform.fire_deadline(arena.slot_word_ptr(0));
     thread::sleep(std::time::Duration::from_millis(30));
     assert!(

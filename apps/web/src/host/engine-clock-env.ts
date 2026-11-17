@@ -1,2 +1,2 @@
 // 保持既有宿主模块与验证夹具入口，实际实现只在 LibOS。
-export * from "../../../../packages/libos/browser/engine-clock-env.ts";
+export * from "../../../../packages/libos/browser/host-clock-env.ts";

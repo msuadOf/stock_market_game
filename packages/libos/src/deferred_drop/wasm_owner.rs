@@ -1,4 +1,4 @@
-//! 共享 Memory 的 engine Worker 独占析构队列 owner；同 Memory 换代不得销毁它。
+//! 共享 Memory 的 host Worker 独占析构队列 owner；同 Memory 换代不得销毁它。
 
 use super::{backend, DeferredDropDegradation, Submission};
 use crate::thread_facade::{JoinFailure, WorkerHandle};
@@ -56,7 +56,7 @@ pub enum RejectReason {
     Closed,
 }
 
-/// 只应由配置完成且能获得真实 Worker 启动回执的 engine owner 调用。
+/// 只应由配置完成且能获得真实 Worker 启动回执的 host owner 调用。
 pub fn start_wasm_reclaimer() -> Result<(), StartError> {
     OWNER.with(|owner| {
         let mut state = owner.borrow_mut();

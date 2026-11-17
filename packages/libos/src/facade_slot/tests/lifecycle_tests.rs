@@ -24,7 +24,7 @@ pub(crate) struct JobCounters {
 }
 
 /// Drop 计数守卫（闭包环境析构 ⇒ drop+1：OK 臂随 invoke 消费析构、
-/// FAIL/CANCELLED 臂由 engine 就地 drop——§9.2.1 "drop 恰一次"两态统一计）。
+/// FAIL/CANCELLED 臂由 host 就地 drop——§9.2.1 "drop 恰一次"两态统一计）。
 struct DropGuard(Arc<JobCounters>);
 
 impl Drop for DropGuard {
@@ -95,8 +95,8 @@ fn 全链ok_闭包恰跑一次join取回结果() {
     assert_eq!(arena.tombstone_word().load(Ordering::SeqCst), 0);
 }
 
-/// FAIL 链：构造失败应答 → engine 读 canary 错误码 → FAIL_ACKED 自回收。
-/// RA 计数：监督者写 FAIL 时 +1、engine ACK 回收时 −1 ⇒ 终态 0；闭包 drop=1。
+/// FAIL 链：构造失败应答 → host 读 canary 错误码 → FAIL_ACKED 自回收。
+/// RA 计数：监督者写 FAIL 时 +1、host ACK 回收时 −1 ⇒ 终态 0；闭包 drop=1。
 #[test]
 fn fail链_错误码移交与自回收() {
     let arena = Arc::new(SlotArena::alloc(2, GEN_BITS_DEFAULT));
@@ -123,7 +123,7 @@ fn fail链_错误码移交与自回收() {
     assert_eq!(
         counters.drop.load(Ordering::SeqCst),
         1,
-        "FAIL 臂闭包由 engine drop 恰一次"
+        "FAIL 臂闭包由 host drop 恰一次"
     );
     assert_eq!(
         arena.retired_fail_unacked_word().load(Ordering::SeqCst),
@@ -160,7 +160,7 @@ fn cancelled链_超时取消自回收() {
     assert_eq!(
         counters.drop.load(Ordering::SeqCst),
         1,
-        "CANCELLED 臂闭包由 engine drop 恰一次"
+        "CANCELLED 臂闭包由 host drop 恰一次"
     );
     assert_eq!(
         arena.slot_word(0).load(Ordering::SeqCst),
@@ -357,8 +357,8 @@ fn 迟到应答零槽写与terminate卫生() {
     let counters = Arc::new(JobCounters::default());
     let job = counted_job("late", &counters);
     let published = publish_spawn(&arena, &platform, job).expect("发布应成功");
-    // engine 超时写者路径：CANCELLED + 自回收（闭包 drop 由该路径承担）。
-    let cancel = engine_cancel(&arena, &platform, published);
+    // host 超时写者路径：CANCELLED + 自回收（闭包 drop 由该路径承担）。
+    let cancel = host_cancel(&arena, &platform, published);
     assert!(matches!(cancel, CancelOutcome::Cancelled));
     assert_eq!(
         platform.wake_count(arena.slot_word_ptr(0)),
@@ -652,6 +652,6 @@ fn 旧回收锁前复用后须锁内重验完整代与join() {
         );
         assert_eq!(arena.accounts().free, 0);
         assert_eq!(arena.tombstone_word().load(Ordering::SeqCst), 0);
-        engine_cancel(&arena, &platform, new);
+        host_cancel(&arena, &platform, new);
     }
 }

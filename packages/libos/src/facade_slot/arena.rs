@@ -18,14 +18,14 @@
 //! ```
 //!
 //! **H1 分配器锁**（§12.1.3）：u32 锁字 + 等待计数握手（unlock 见
-//! waiter_count>0 → wake_all——防 test-and-set 型丢唤醒）；持有者 = engine
+//! waiter_count>0 → wake_all——防 test-and-set 型丢唤醒）；持有者 = host
 //! 请求者（H2-H4）/ 终态写者自回收（push）/ supervisor OK 回收（try-lock
 //! 快路径，失败转延迟回收登记——主线程不 `Atomics.wait`）。临界区 = 纯
 //! 内存有限指令（A5 同型）：**不含** memory.grow 与共享堆分配（arena 于
 //! facade init 单线程期预划拨，容量 2×(G+N+2)，§12.1.6）⇒ 叶锁、无出边。
 //!
 //! **回收权归属**（§12.1.3 修订 §10.2.1-4）：OK = supervisor（门 (b) join
-//! CONSUMED ∧ (c) manifest 摘除）；FAIL_ACKED / CANCELLED = engine 终态
+//! CONSUMED ∧ (c) manifest 摘除）；FAIL_ACKED / CANCELLED = host 终态
 //! 写者即刻自回收（写后即确知无旧写者，I7）。
 //!
 //! **四账**（§14.1 可用账口径）：五态闭合枚举 UNALLOCATED/FREE/ACTIVE/
@@ -202,7 +202,7 @@ pub struct SlotArena {
     raw: Box<[AtomicU32]>,
 }
 
-// 裸字面共享：跨线程（engine worker / 测试角色线程）经 Arc 共享；
+// 裸字面共享：跨线程（host worker / 测试角色线程）经 Arc 共享；
 // wasm 面随共享线性内存跨实例可见。原子字全 SeqCst（§12.1.2 H3 载荷
 // seqcst 纪律），无非原子字段。
 unsafe impl Send for SlotArena {}
@@ -447,7 +447,7 @@ impl SlotArena {
             .is_ok()
     }
 
-    /// engine 侧阻塞获取（futex Mutex；等待计数握手防丢唤醒/活锁）。
+    /// host 侧阻塞获取（futex Mutex；等待计数握手防丢唤醒/活锁）。
     pub fn h1_lock_blocking<P: FacadePlatform>(&self, platform: &P) {
         loop {
             if self
@@ -617,7 +617,7 @@ impl SlotArena {
     }
 
     // -----------------------------------------------------------------
-    // 自回收 push（须持 H1；终态写者 = engine CANCELLED/FAIL_ACKED 与
+    // 自回收 push（须持 H1；终态写者 = host CANCELLED/FAIL_ACKED 与
     // supervisor OK 门链闭合后）
     // -----------------------------------------------------------------
     pub fn push_free(&self, index: u32) {

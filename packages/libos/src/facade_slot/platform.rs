@@ -5,7 +5,7 @@
 //!   native **生产路径不经此模块**（§0：native 门面 = std re-export）。
 //! - **wasm32**：等待/唤醒/消息面全部走 env import（宿主 bootstrap =
 //!   vite alias 'env' → `apps/web/src/host/facade-env.ts`，与阶段 1
-//!   `engine_clock_now` 同一注入面）：
+//!   `host_clock_now` 同一注入面）：
 //!   - futex 等待 = 宿主 `Atomics.wait(memoryView, wordIndex, expected, timeout)`
 //!     ——与 `memory.atomic.wait32` 同一原语、同一按地址等待者队列（core 的
 //!     `memory_atomic_wait32` intrinsic 在 1.96.1 仍 unstable（issue 77839），
@@ -53,8 +53,8 @@ pub trait FacadePlatform: Sync {
     fn seam_trampoline_wake(&self, _slot: u32) {}
     /// SEAM-A2：trampoline 读 W=(g,OK) 后、载荷读前。
     fn seam_trampoline_ok_read(&self, _slot: u32) {}
-    /// SEAM-B：engine 醒见 (g,FAIL) 后、错误码载荷读前。
-    fn seam_engine_fail_seen(&self, _slot: u32) {}
+    /// SEAM-B：host 醒见 (g,FAIL) 后、错误码载荷读前。
+    fn seam_host_fail_seen(&self, _slot: u32) {}
     /// SEAM-C0：supervisor 消息处理入口、A1 前。
     fn seam_supervisor_msg_entry(&self, _slot: u32) {}
     /// SEAM-C1：supervisor A1 成功后、A2 首次载荷 store 前（§13.1）。
@@ -204,8 +204,8 @@ impl<P: FacadePlatform + Send> FacadePlatform for std::sync::Arc<P> {
     fn seam_trampoline_ok_read(&self, slot: u32) {
         (**self).seam_trampoline_ok_read(slot)
     }
-    fn seam_engine_fail_seen(&self, slot: u32) {
-        (**self).seam_engine_fail_seen(slot)
+    fn seam_host_fail_seen(&self, slot: u32) {
+        (**self).seam_host_fail_seen(slot)
     }
     fn seam_supervisor_msg_entry(&self, slot: u32) {
         (**self).seam_supervisor_msg_entry(slot)

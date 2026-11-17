@@ -93,7 +93,7 @@ pub fn answer_fail<P: FacadePlatform>(
     // 若置于 wake_all 之后，请求者可在递增前完成递减 ⇒ u32 下溢回绕成
     // 0xFFFFFFFF 且恒等式静默通过。放在 CAS 前则 SeqCst 全序保证：任何能
     // 观察到我代 FAIL 的一方，必同时观察到本次递增。
-    // FAIL 未 ACK 前计入（engine ACK 自回收时递减）；facade 级 monotone
+    // FAIL 未 ACK 前计入（host ACK 自回收时递减）；facade 级 monotone
     // 累计（跨实例，仅诊断）。
     arena
         .retired_fail_unacked_word()
@@ -257,12 +257,12 @@ pub fn on_worker_exit<P: FacadePlatform>(
 fn recovery_gates_met(arena: &SlotArena, slot: u32, gen: u32) -> bool {
     let gb = arena.gen_bits();
     let w = arena.slot_word(slot).load(Ordering::SeqCst);
-    // 门 (a)：(gen,OK) 终态（FAIL/CANCELLED 槽归 engine 自回收/RA 账，
+    // 门 (a)：(gen,OK) 终态（FAIL/CANCELLED 槽归 host 自回收/RA 账，
     // 非 supervisor 回收面——§12.1.3 回收权按终态写者归属拆分）。
     if w != encode_w(gen, SlotState::Ok, gb) {
         return false;
     }
-    // 门 (b)：join 槽 (gen,CONSUMED)（engine join 消费后不再触碰的证明）。
+    // 门 (b)：join 槽 (gen,CONSUMED)（host join 消费后不再触碰的证明）。
     let join_index = arena.join_index_of(slot);
     if arena.join_word(join_index).load(Ordering::SeqCst)
         != encode_join(gen, JoinState::Consumed, gb)

@@ -1,7 +1,7 @@
 //! 时钟门面（wasm 线程抽象层 R4a 阶段 1）。
 //!
 //! 设计锚：`.tmp/wasm-thread-abstraction-design-input.md` §6.1.3-2（时钟层
-//! 窄门面）/ §7.3.2（env.engine_clock_now 白名单）/ §7.3.3 + §8.3（跨
+//! 窄门面）/ §7.3.2（env.host_clock_now 白名单）/ §7.3.3 + §8.3（跨
 //! Worker timeOrigin 映射，启动时差内含）。
 //!
 //! - **native**：`pub use std::time::Instant`——编译期同义 re-export，零
@@ -9,10 +9,10 @@
 //!   agents/wasm-thread-r4a/）。
 //! - **wasm32**：std `Instant::now` 在 wasm32-unknown-unknown 必 panic
 //!   （std `sys/time/unsupported`，§6.1.1 F1/N1——两工具链同构）。本门面
-//!   经唯一时间 import `env.engine_clock_now`（f64 ms，JS bootstrap =
+//!   经唯一时间 import `env.host_clock_now`（f64 ms，JS bootstrap =
 //!   performance.timeOrigin + performance.now()）换算到**协调者共享时间线**。
 //!
-//! wasm 语义（§8.3 公式）：`engine_clock_now(w) = A_w − timeOrigin_c`，其中
+//! wasm 语义（§8.3 公式）：`host_clock_now(w) = A_w − timeOrigin_c`，其中
 //! `A_w = timeOrigin_w + now_w`（JS 侧已合成，Rust 只见绝对 ms）。协调者
 //! 首次取时锚定 `ORIGIN`（CAS 一次，子 Worker 永不覆写——读到非零即沿用
 //! 协调者时间线；启动时差已内含于 timeOrigin_w，无成对读数固化偏差）。
@@ -26,7 +26,7 @@
 pub use std::time::Instant;
 
 // ---------------------------------------------------------------------------
-// wasm32：env.engine_clock_now（f64 绝对 ms）→ 协调者共享时间线 Instant。
+// wasm32：env.host_clock_now（f64 绝对 ms）→ 协调者共享时间线 Instant。
 // ---------------------------------------------------------------------------
 #[cfg(target_family = "wasm")]
 mod wasm_impl {
@@ -35,11 +35,11 @@ mod wasm_impl {
     use std::time::Duration;
 
     /// 唯一时间 import（§7.3.2 白名单符号，glue 由 vite alias 'env' →
-    /// apps/web/src/host/engine-clock-env.ts 提供）。返回
+    /// apps/web/src/host/host-clock-env.ts 提供）。返回
     /// `performance.timeOrigin + performance.now()`（绝对 ms，§8.3 的 A_w）。
     #[link(wasm_import_module = "env")]
     extern "C" {
-        fn engine_clock_now() -> f64;
+        fn host_clock_now() -> f64;
     }
 
     /// 协调者 timeOrigin（绝对 ms 的 f64 位型）。0=未锚定。
@@ -54,7 +54,7 @@ mod wasm_impl {
     /// （同一单调时间线上 later-or-equal 恒成立），显式 panic 不静默夹逼。
     #[inline]
     fn shared_line_nanos() -> u64 {
-        let raw = unsafe { engine_clock_now() };
+        let raw = unsafe { host_clock_now() };
         let raw_bits = raw.to_bits();
         let mut current = COORDINATOR_ORIGIN_BITS.load(AtomicOrdering::Acquire);
         if current == 0 {
@@ -72,7 +72,7 @@ mod wasm_impl {
         let delta_ms = raw - f64::from_bits(current);
         if !(delta_ms >= 0.0) {
             panic!(
-                "engine::clock 时间线倒退：raw={raw}ms origin={}ms——\
+                "libos::clock 时间线倒退：raw={raw}ms origin={}ms——\
                  performance.now 单调性被破坏，拒绝静默夹逼（铁律二）",
                 f64::from_bits(current)
             );
@@ -80,7 +80,7 @@ mod wasm_impl {
         let delta_ns = delta_ms * 1_000_000.0;
         if delta_ns >= ANCHOR_NANOS as f64 {
             panic!(
-                "engine::clock 时间线纳秒溢出：{delta_ns}——协调者 timeOrigin 未锚定即跨实例取时"
+                "libos::clock 时间线纳秒溢出：{delta_ns}——协调者 timeOrigin 未锚定即跨实例取时"
             );
         }
         ANCHOR_NANOS + delta_ns as u64
@@ -149,7 +149,7 @@ mod wasm_impl {
         type Output = Instant;
         fn add(self, rhs: Duration) -> Instant {
             self.checked_add(rhs)
-                .expect("engine::clock Instant + Duration 溢出——deadline 构造面不应溢出（铁律二：不静默回绕）")
+                .expect("libos::clock Instant + Duration 溢出——deadline 构造面不应溢出（铁律二：不静默回绕）")
         }
     }
 
@@ -157,7 +157,7 @@ mod wasm_impl {
         type Output = Instant;
         fn sub(self, rhs: Duration) -> Instant {
             self.checked_sub(rhs)
-                .expect("engine::clock Instant - Duration 下溢——调用面须先保证不减穿（铁律二）")
+                .expect("libos::clock Instant - Duration 下溢——调用面须先保证不减穿（铁律二）")
         }
     }
 

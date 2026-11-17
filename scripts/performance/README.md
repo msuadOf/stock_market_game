@@ -61,7 +61,7 @@ node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" node script
 
 `libos_boundary_cost` 是单独的 release example，不会链接到产品。两臂在**同一份**可执行制品/同一个真实 Browser Worker 内运行，使用相同操作、编译优化、常量、硬件与计时源：
 
-- `clock-now`：Native 用 `std::time::Instant::now` 对 LibOS 同名 re-export；两侧在热循环执行相同的单调性断言。在 WASM 没有可用的 std 时钟，因此直连臂调用相同 `engine_clock_now` import 并执行等价的原点原子读取、纳秒转换与倒退/溢出检查。两臂分别初始化原点，不测试多 Worker 锚定、初始化或异常成本。
+- `clock-now`：Native 用 `std::time::Instant::now` 对 LibOS 同名 re-export；两侧在热循环执行相同的单调性断言。在 WASM 没有可用的 std 时钟，因此直连臂调用相同 `host_clock_now` import 并执行等价的原点原子读取、纳秒转换与倒退/溢出检查。两臂分别初始化原点，不测试多 Worker 锚定、初始化或异常成本。
 - `buffered-recv`：仅测预填、无并发发送/终止、必成功的 coordinator 收件，每次检查总和及空队列。Native 基线用相同的 `recv_timeout(50ms)`，Browser 基线用相同队列的 `try_recv` 与两次确认同一个 LibOS host abort 字，并保留热路径两次 LibOS 取时。队列预填和回收不计入耗时；WASM 直连不重复查找等待配置或带入冷分支，量化的正是对已确认可立即取件的成功路径施加该通用政策后的局部成本。正式计时前在另一实例验证两臂实际时钟调用次数相同。该对照不覆盖冷队列、睡眠、阻塞、断开、DEAD、超时、切换 Worker 或跨线程竞争。
 - Native `queued-drop-return` / `queued-drop-complete`：同一个实际 bounded 后台队列、相同 Box/析构值、相同 `try_send`，分别比对 API 返回和带 FIFO marker 的完成时间。每段最多 63 次（容量 64 的实队列给完成 marker 保留一槽）、只接受两臂均排队；每段都以 marker 验证已实际析构，返回计时不含 marker，完成计时包含。报告为这种分段的平均每操作成本，不是单个析构的独立延迟分布。饱和、失败退化、启动、复杂析构和跨进程不计。Native 启用 verification-harness 以读取真实 sender，接收测量走正常 Native 接口。
 - Browser 后台析构不在这个裸探针中计时：裸 WASM 实例没有真实 Worker supervisor 与 reclaimer owner，不能借同步析构冒充。用 [真实 Browser Worker 对照](../../agents/libos-contract/performance-tdd.md#browser-真实-worker-对照) 测正常入队返回、实际完成与物理退出。

@@ -10,7 +10,7 @@ const host = path.resolve(import.meta.dirname, "../apps/web/src/host");
 
 it("Browser LibOS 的执行机制必须在基础库，并且不能导入产品宿主", { timeout: 10000 }, async () => {
   const required = [
-    "facade-slot-protocol", "facade-supervisor", "facade-thread-binding", "engine-clock-env",
+    "facade-slot-protocol", "facade-supervisor", "facade-thread-binding", "host-clock-env",
     "wasm-wait-abort", "wasm-wait-death", "wasm-tombstone", "facade-child-shutdown",
     "facade-child-bootstrap", "facade-wasm-module", "facade-engine-protocol",
     "facade-supervisor-control", "engine-supervisor", "wasm-failure", "facade-engine-handshake",
@@ -59,17 +59,22 @@ it("Browser LibOS 的执行机制必须在基础库，并且不能导入产品�
 });
 
 it("既有时钟及共享槽位的宿主入口只重导出同一个 LibOS 模块", { timeout: 10000 }, async () => {
-  for (const name of ["engine-clock-env", "facade-slot-protocol", "facade-supervisor", "facade-thread-binding", "wasm-wait-abort", "wasm-wait-death", "wasm-tombstone", "facade-child-shutdown"]) {
+  for (const name of ["facade-slot-protocol", "facade-supervisor", "facade-thread-binding", "wasm-wait-abort", "wasm-wait-death", "wasm-tombstone", "facade-child-shutdown"]) {
     const source = await readFile(path.join(host, `${name}.ts`), "utf8");
     const code = source.split(/\r?\n/).filter((line) => !line.trimStart().startsWith("//")).join("\n").trim();
     assert.equal(code, `export * from "../../../../packages/libos/browser/${name}.ts";`, name);
   }
+  // WS1：时钟环境模块在 libos 侧改名 host-clock-env.ts，宿主侧文件名保持产品词汇不变，
+  // 因此不能并入上面的"同名重导出"循环，改为显式断言。
+  const hostClockEnv = await readFile(path.join(host, "engine-clock-env.ts"), "utf8");
+  const hostClockEnvCode = hostClockEnv.split(/\r?\n/).filter((line) => !line.trimStart().startsWith("//")).join("\n").trim();
+  assert.equal(hostClockEnvCode, `export * from "../../../../packages/libos/browser/host-clock-env.ts";`, "engine-clock-env");
 });
 
 it("宿主 env 与 LibOS 暴露同一槽绑定单例，不能各自缓存状态", { timeout: 10000 }, async () => {
   const [hostEnv, libosEnv] = await Promise.all([
     import("../apps/web/src/host/engine-clock-env.ts"),
-    import("../packages/libos/browser/engine-clock-env.ts"),
+    import("../packages/libos/browser/host-clock-env.ts"),
   ]);
   assert.deepEqual(Object.keys(hostEnv), Object.keys(libosEnv));
   for (const name of Object.keys(libosEnv)) assert.equal(hostEnv[name], libosEnv[name], name);
@@ -78,7 +83,7 @@ it("宿主 env 与 LibOS 暴露同一槽绑定单例，不能各自缓存状态"
 it("静态复核指纹包含真正的 Browser LibOS 源文件", { timeout: 10000 }, async () => {
   const fingerprint = await collectFullRegressionSourceFingerprint(path.resolve(import.meta.dirname, ".."));
   const closure = new Set(fingerprint.files.map(({ path: name }) => name));
-  assert.ok(closure.has("packages/libos/browser/engine-clock-env.ts"));
+  assert.ok(closure.has("packages/libos/browser/host-clock-env.ts"));
   assert.ok(closure.has("packages/libos/browser/engine-supervisor.ts"));
   assert.ok(closure.has("packages/libos/browser/facade-supervisor.ts"));
 });

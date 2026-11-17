@@ -5,7 +5,7 @@ try {
   }
   const module = await WebAssembly.compileStreaming(fetch("/probe.wasm"));
   const imports = WebAssembly.Module.imports(module);
-  if (imports.length !== 3 || !["env:memory:memory", "env:engine_clock_now:function", "env:benchmark_relative_now:function"]
+  if (imports.length !== 3 || !["env:memory:memory", "env:host_clock_now:function", "env:benchmark_relative_now:function"]
     .every((entry) => imports.some(({ module, name, kind }) => [module, name, kind].join(":") === entry))) {
     throw new Error("WASM 探针 import 边界漂移：" + JSON.stringify(imports));
   }
@@ -16,7 +16,7 @@ try {
     let reads = 0;
     const probe = await WebAssembly.instantiate(module, { env: {
       memory: new WebAssembly.Memory({ initial: 256, maximum: 32768, shared: true }),
-      engine_clock_now: () => { reads++; return performance.timeOrigin + performance.now(); },
+      host_clock_now: () => { reads++; return performance.timeOrigin + performance.now(); },
       benchmark_relative_now: () => performance.now(),
     } });
     const {
@@ -49,7 +49,7 @@ try {
     const memory = new WebAssembly.Memory({ initial: 256, maximum: 32768, shared: true });
     if (!(memory.buffer instanceof SharedArrayBuffer)) throw new Error("探针没有实际共享线性内存");
     const instance = await WebAssembly.instantiate(module, { env: {
-      memory, engine_clock_now: () => performance.timeOrigin + performance.now(),
+      memory, host_clock_now: () => performance.timeOrigin + performance.now(),
       benchmark_relative_now: () => performance.now(),
     } });
     const { libos_benchmark_init: init, libos_benchmark_batch: batch } = instance.exports;

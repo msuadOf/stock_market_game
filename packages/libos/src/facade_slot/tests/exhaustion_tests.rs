@@ -171,7 +171,7 @@ fn t耗3_换实例重置恢复式断言() {
     assert_eq!((slot, gen), (0, 0));
 }
 
-/// T-耗-4 混合分账：注入 RA（FAIL 后 engine 冻结不 ACK）×k 与 T-缩 gen
+/// T-耗-4 混合分账：注入 RA（FAIL 后 host 冻结不 ACK）×k 与 T-缩 gen
 /// 耗尽并行推进 ⇒ 两类计数器互不串账、恒等式仍平、错误载荷计数与注入数
 /// 一致、canary：RA 注入槽退役后绝不出现在可用账。
 #[test]
@@ -181,14 +181,14 @@ fn t耗4_混合分账互不串账() {
     let counters = Arc::new(JobCounters::default());
     let mut sup = test_supervisor::SupervisorState::default();
     let k = 2u32;
-    // 阶段 1：注入 k 个 RA（FAIL 后无人 ACK——engine 冻结）。
+    // 阶段 1：注入 k 个 RA（FAIL 后无人 ACK——host 冻结）。
     let mut ra_slots = Vec::new();
     for i in 0..k {
         let job = counted_job("ra", &counters);
         let p = publish_spawn(&arena, &platform, job).expect("RA 注入发布");
         test_supervisor::answer_fail(&arena, &platform, p.slot, p.gen, 100 + i);
         ra_slots.push(p.slot);
-        // 注入语义：engine 楔死 ⇒ 不 ACK、不自回收（闭包滞留为冻结语义的一部分，
+        // 注入语义：host 楔死 ⇒ 不 ACK、不自回收（闭包滞留为冻结语义的一部分，
         // 测试计数不计 drop——本断言面只看账目不串）。
     }
     assert_eq!(

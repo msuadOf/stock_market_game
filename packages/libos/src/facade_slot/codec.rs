@@ -24,11 +24,11 @@ pub enum SlotState {
     Answering = 2,
     /// A3 终态：子构造成功（载荷 worker_id）。
     Ok = 3,
-    /// A3 终态：构造失败（载荷 errcode；等 engine ACK 后自回收）。
+    /// A3 终态：构造失败（载荷 errcode；等 host ACK 后自回收）。
     Fail = 4,
-    /// engine 终态：ACK 超时取消（无载荷写；即刻自回收）。
+    /// host 终态：ACK 超时取消（无载荷写；即刻自回收）。
     Cancelled = 5,
-    /// engine 终态：FAIL 载荷已消化（即刻自回收）。
+    /// host 终态：FAIL 载荷已消化（即刻自回收）。
     FailAcked = 6,
     /// RB 退休标记（gen 耗尽槽专用，§13.3；不入状态机转移表、永不复用）。
     Retired = 7,

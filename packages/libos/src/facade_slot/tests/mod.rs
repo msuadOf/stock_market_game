@@ -79,7 +79,7 @@ pub(crate) struct SeamSet {
     pub a: SeamGate,
     /// SEAM-A2：trampoline 读 W=(g,OK) 后、载荷读前。
     pub a2: SeamGate,
-    /// SEAM-B：engine 醒见 FAIL 后、错误码载荷读前。
+    /// SEAM-B：host 醒见 FAIL 后、错误码载荷读前。
     pub b: SeamGate,
     /// SEAM-C0：supervisor 消息处理入口、A1 前。
     pub c0: SeamGate,
@@ -248,7 +248,7 @@ impl FacadePlatform for TestPlatform {
         let _ = slot;
         self.seams.a2.hit_and_wait();
     }
-    fn seam_engine_fail_seen(&self, slot: u32) {
+    fn seam_host_fail_seen(&self, slot: u32) {
         let _ = slot;
         self.seams.b.hit_and_wait();
     }

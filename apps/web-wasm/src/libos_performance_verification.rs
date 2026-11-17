@@ -14,7 +14,7 @@ const STOP: u32 = 0;
 const JOIN_NAME: &str = "libos-perf-join";
 const HANDOFF_NAME: &str = "libos-perf-handoff";
 const STOP_NAME: &str = "libos-perf-stop";
-const DROP_NAME: &str = "engine-deferred-drop";
+const DROP_NAME: &str = "libos-perf-drop";
 
 fn clock_ns(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_nanos()).expect("测量窗超出纳秒范围")

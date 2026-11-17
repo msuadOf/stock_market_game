@@ -29,7 +29,7 @@ async function jsFiles(directory, prefix = "") {
 // 1. 恰有一个 game WASM（web_wasm_bg*.wasm）；
 // 2. 无私有诊断导出（npc_decision_*）；
 // 3. 时间 import 白名单：整份 import 表允许且仅允许门面自有的
-//    `env.engine_clock_now`（f64 ms）恰出现 1 次；其余任何时间类符号
+//    `env.host_clock_now`（f64 ms）恰出现 1 次；其余任何时间类符号
 //    （now/timestamp/date/clock/time/performance，含 wasm-bindgen 生成面）
 //    零容忍——白名单计数≠1 或名字漂移即构建失败（§7.3.2 断言契约，
 //    替代 wasm P0 清单 7 的串行 glue 断言）；
@@ -48,7 +48,7 @@ async function jsFiles(directory, prefix = "") {
 //    两种拼写都认）。
 
 const CLOCK_IMPORT_MODULE = "env";
-const CLOCK_IMPORT_NAME = "engine_clock_now";
+const CLOCK_IMPORT_NAME = "host_clock_now";
 const timeLikePattern = /now|timestamp|date|clock|time|performance/i;
 const sharedMemoryGluePattern = /new\s+WebAssembly\.Memory\s*\(/;
 const sharedFlagGluePattern = /shared\s*:\s*(?:true|!0)\b/;
@@ -166,7 +166,7 @@ async function containsAtomicInstructions(bytes) {
 }
 
 async function verifyTimeImportWhitelist(bytes) {
-  // 3. 时间 import 白名单（唯一允许：env.engine_clock_now 恰 1 次）。
+  // 3. 时间 import 白名单（唯一允许：env.host_clock_now 恰 1 次）。
   const imports = parseWasmImports(bytes);
   const timeLikeImports = imports.filter(({ module, field }) => timeLikePattern.test(`${module}.${field}`));
   const clockImports = timeLikeImports.filter(({ module, field }) => module === CLOCK_IMPORT_MODULE && field === CLOCK_IMPORT_NAME);

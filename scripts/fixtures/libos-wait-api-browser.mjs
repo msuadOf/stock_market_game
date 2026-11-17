@@ -12,7 +12,7 @@ const workerCode = `
 async function instantiate(clock, beforeSleep) {
   const memory = new WebAssembly.Memory({ initial: 256, maximum: 32768, shared: true });
   const result = await WebAssembly.instantiateStreaming(fetch("/contract.wasm"), {
-    env: { memory, engine_clock_now: clock, wait_contract_before_sleep: beforeSleep },
+    env: { memory, host_clock_now: clock, wait_contract_before_sleep: beforeSleep },
   });
   return result.instance.exports;
 }
