@@ -220,13 +220,13 @@ mod early {
         },
     }
     struct PrimaryRecords {
-        engine: TombstoneRecord,
+        primary: TombstoneRecord,
         ingress: TombstoneRecord,
         publisher: TombstoneRecord,
         auxiliary: TombstoneRecord,
     }
     static PRIMARY: OnceLock<PrimaryRecords> = OnceLock::new();
-    const ENGINE_ID: u32 = 0;
+    const PRIMARY_ID: u32 = 0;
     const INGRESS_ID: u32 = u32::MAX;
     const PUBLISHER_ID: u32 = u32::MAX - 1;
     const AUXILIARY_ID: u32 = u32::MAX - 2;
@@ -243,14 +243,14 @@ mod early {
         });
     }
 
-    /// 初始化独立 Memory 的三个主 Worker 记录，并绑定当前 engine TLS。
+    /// 初始化独立 Memory 的三个主 Worker 记录，并绑定当前 primary TLS。
     pub fn init_primary() -> Result<(u32, u32, u32, u32), &'static str> {
         if PRIMARY.get().is_some() || TARGET.with(|slot| slot.get().is_some()) {
             return Err("主 Worker tombstone 已初始化或 TLS 已绑定");
         }
         PRIMARY
             .set(PrimaryRecords {
-                engine: TombstoneRecord::new(),
+                primary: TombstoneRecord::new(),
                 ingress: TombstoneRecord::new(),
                 publisher: TombstoneRecord::new(),
                 auxiliary: TombstoneRecord::new(),
@@ -259,12 +259,12 @@ mod early {
         let records = PRIMARY.get().expect("主 Worker tombstone 写入后必须可读");
         TARGET.with(|slot| {
             slot.set(Some(EarlyTarget::Primary {
-                record: &records.engine,
-                worker_id: ENGINE_ID,
+                record: &records.primary,
+                worker_id: PRIMARY_ID,
             }))
         });
         Ok((
-            &records.engine as *const _ as u32,
+            &records.primary as *const _ as u32,
             &records.ingress as *const _ as u32,
             &records.publisher as *const _ as u32,
             &DEAD as *const _ as u32,

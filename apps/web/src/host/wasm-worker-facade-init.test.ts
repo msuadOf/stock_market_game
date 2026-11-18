@@ -38,7 +38,7 @@ test("生产 Worker init 把原输入交唯一initializer，配置前create拒�
     const workerUrl = "./wasm-worker.ts?facade-init";
     await import(workerUrl);
     if (handler === undefined) throw new Error("WASM Worker bootstrap listener 未安装");
-    transport.bindEngineTransport(handler as (event: MessageEvent<unknown>) => void, 1);
+    transport.bindPrimaryTransport(handler as (event: MessageEvent<unknown>) => void, 1);
     const workerPort = transport.channels[0]!.port2 as unknown as MessagePort;
     const originalPost = workerPort.postMessage.bind(workerPort);
     workerPort.postMessage = (message: unknown) => { posted.push(message as Record<string, unknown>); originalPost(message); };

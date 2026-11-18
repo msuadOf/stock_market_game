@@ -2,7 +2,7 @@ import { WasmIngressReceiver } from "./wasm-ingress.ts";
 import { describeWasmFailure } from "./wasm-failure.ts";
 import { bindFacadeThreadEnvironment, installFacadeSlotLayout, getArenaView } from "./engine-clock-env.ts";
 import { instantiateFacadeModule, type FacadeSyncInitializer } from "./facade-wasm-module.ts";
-import { parseFacadeEngineSubstrate } from "./facade-engine-protocol.ts";
+import { parseFacadePrimarySubstrate } from "./facade-engine-protocol.ts";
 
 type IngressBindings = FacadeSyncInitializer & {
   ingress_enqueue(token: number, intent: unknown): void;
@@ -20,7 +20,7 @@ let businessPort: MessagePort | undefined;
 let ownerInstanceId: number | undefined;
 let transportBound = false;
 let primary: { address: number; workerId: number } | undefined;
-let cachedSubstrate: ReturnType<typeof parseFacadeEngineSubstrate> | undefined;
+let cachedSubstrate: ReturnType<typeof parseFacadePrimarySubstrate> | undefined;
 function post(message: unknown): void {
   if (businessPort === undefined) throw new Error("Browser ingress business port 尚未绑定");
   businessPort.postMessage(message);
@@ -126,7 +126,7 @@ self.addEventListener("message", (event: MessageEvent<unknown>) => {
     const identity = rawPrimary as Record<string, unknown>;
     if (Object.keys(identity).sort().join(",") !== "address,workerId" || identity.workerId !== 0xffffffff || typeof identity.address !== "number" || !Number.isInteger(identity.address) || identity.address <= 0 || identity.address % 4 !== 0 || !(source.memory instanceof WebAssembly.Memory) || identity.address + 256 > source.memory.buffer.byteLength) throw new Error("ingress tombstone 身份或地址无效");
     primary = { address: identity.address, workerId: identity.workerId };
-    const substrate = parseFacadeEngineSubstrate({ type: "facadeEngineSubstrate", module: source.module, memory: source.memory, layout: source.layout, diagnostics: source.diagnostics });
+    const substrate = parseFacadePrimarySubstrate({ type: "facadePrimarySubstrate", module: source.module, memory: source.memory, layout: source.layout, diagnostics: source.diagnostics });
     businessPort = source.dataPort;
     ownerInstanceId = Number(source.instanceId);
     transportBound = true;

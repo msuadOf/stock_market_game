@@ -4,7 +4,7 @@ import type { StrictSaveEnvelope } from "../save/schema/root.ts";
 import type { FacadeSlotLayout, FacadeThreadConfiguration } from "./facade-thread-binding.ts";
 import type { FacadeArenaView } from "./facade-supervisor.ts";
 import type { FacadeSubstrate } from "./engine-supervisor.ts";
-import { createFacadeEngineHandshake } from "./facade-engine-handshake.ts";
+import { createFacadePrimaryHandshake } from "./facade-engine-handshake.ts";
 import { createFacadeSharedMemory, instantiateFacadeModule, type FacadeSyncInitializer } from "./facade-wasm-module.ts";
 import { parseWasmWaitAbortLayout, type WasmWaitAbortLayout } from "./wasm-wait-abort.ts";
 import { parseWasmWaitDeathLayout, type WasmWaitDeathLayout } from "./wasm-wait-death.ts";
@@ -83,7 +83,7 @@ export function createFacadeEngineInitializer(options: {
   let current: FacadeSubstrate | undefined;
   let ownedPort: MessagePort | undefined;
   let clearPrepared: (() => void) | undefined;
-  let handshake: ReturnType<typeof createFacadeEngineHandshake> | undefined;
+  let handshake: ReturnType<typeof createFacadePrimaryHandshake> | undefined;
   function dispose(): void {
     if (disposed) return;
     disposed = true; current = undefined; setup = undefined; initialArchive = null;
@@ -112,7 +112,7 @@ export function createFacadeEngineInitializer(options: {
           }
           e2eRuntimeGroups = 2;
         }
-        handshake = createFacadeEngineHandshake({ port: receivedPort, onFailure: (error) => { dispose(); options.onFailure(error); } });
+        handshake = createFacadePrimaryHandshake({ port: receivedPort, onFailure: (error) => { dispose(); options.onFailure(error); } });
         ownedPort = receivedPort;
         // Worker 的 MessagePort 已创建独占副本；直接调用方仍须克隆以隔离嵌套引用。
         if (hasArchive) {
@@ -124,7 +124,7 @@ export function createFacadeEngineInitializer(options: {
         const memory = options.createMemory === undefined ? createFacadeSharedMemory({ isolated }) : options.createMemory();
         await handshake.registerMemory(memory);
         if (disposed) throw new Error("Memory 登记后实例已 dispose");
-        options.environment.bindFacadeThreadEnvironment({ memory, role: "engine", postControl: handshake.postControl });
+        options.environment.bindFacadeThreadEnvironment({ memory, role: "primary", postControl: handshake.postControl });
         const loaded = await options.load();
         if (disposed) throw new Error("engine 加载完成时实例已 dispose");
         instantiateFacadeModule(loaded.glue, loaded.module, memory);

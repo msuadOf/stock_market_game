@@ -36,10 +36,10 @@ function lifecycleEvent(value: unknown): WasmLifecycleObservation {
   };
   if (event.type === "memoryRegistered") {
     exact(event, ["type", "allocationId", "role"], "memoryRegistered");
-    if (event.allocationId !== 1 || event.role !== "engine") throw new Error("memoryRegistered 身份无效");
+    if (event.allocationId !== 1 || event.role !== "primary") throw new Error("memoryRegistered 身份无效");
   } else if (event.type === "allocationConfigured") {
     exact(event, ["type", "allocationId", "role", "workerId", "slot", "gen"], "allocationConfigured");
-    if (event.allocationId !== 1 || !["engine", "ingress", "publisher", "child"].includes(String(event.role))) throw new Error("allocationConfigured 身份无效");
+    if (event.allocationId !== 1 || !["primary", "ingress", "publisher", "child"].includes(String(event.role))) throw new Error("allocationConfigured 身份无效");
     if (event.role === "child") for (const key of identity) identityField(key);
     else if (event.workerId !== null || event.slot !== null || event.gen !== null) throw new Error("allocationConfigured 非 child 身份字段必须为 null");
   } else if (event.type === "childSpawn") {
@@ -53,7 +53,7 @@ function lifecycleEvent(value: unknown): WasmLifecycleObservation {
     for (const key of counts) if (!Number.isSafeInteger(event[key]) || Number(event[key]) < 0) throw new Error(`childExit.${key} 无效`);
   } else if (event.type === "quiescent") {
     exact(event, ["type", "role", ...counts], "quiescent");
-    if (event.role !== "engine" && event.role !== "ingress" && event.role !== "publisher") throw new Error("quiescent.role 无效");
+    if (event.role !== "primary" && event.role !== "ingress" && event.role !== "publisher") throw new Error("quiescent.role 无效");
     for (const key of counts) if (!Number.isSafeInteger(event[key]) || Number(event[key]) < 0) throw new Error(`quiescent.${key} 无效`);
   } else if (event.type === "childrenDrained") {
     exact(event, ["type", ...counts], "childrenDrained");

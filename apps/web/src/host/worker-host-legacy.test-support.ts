@@ -40,13 +40,13 @@ export class LegacyWorker extends EventTarget {
   private engineConfigured?: (value: void) => void;
   postMessage(value: Record<string, unknown>): void { this.prepare(value); }
   prepare(value: Record<string, unknown>): void {
-    if (value.type === "bindEngineTransport") {
+    if (value.type === "bindPrimaryTransport") {
       this.controlPort = value.controlPort as MessagePort;
       this.dataPort = value.dataPort as MessagePort;
       this.instanceId = Number(value.instanceId);
       this.configured = new Promise((resolve) => { this.engineConfigured = resolve; });
       this.controlPort.addEventListener("message", (event) => {
-        if ((event.data as { type?: string }).type === "facadeEngineConfigured") this.engineConfigured?.();
+        if ((event.data as { type?: string }).type === "facadePrimaryConfigured") this.engineConfigured?.();
       });
       this.controlPort.start();
       this.dataPort.addEventListener("message", (event) => this.postMessage(event.data as Record<string, unknown>));
@@ -65,19 +65,19 @@ export class LegacyWorker extends EventTarget {
       const layout = { baseAddr: 0, headerWords: HEADER_WORDS, slotStride: SLOT_STRIDE, joinStride: JOIN_STRIDE, capacity: 4, genBits: 29 };
       const words = new Int32Array(memory.buffer);
       words[CAPACITY] = layout.capacity; words[GEN_BITS] = layout.genBits; words[FREE_HEAD] = FREE_HEAD_EMPTY | 0;
-      const primary = { engine: { workerId: 0, address: 4200 }, ingress: { workerId: 0xffffffff, address: 4456 }, publisher: { workerId: 0xfffffffe, address: 4712 }, death: { address: 4100, bytes: 4 } };
+      const primary = { primary: { workerId: 0, address: 4200 }, ingress: { workerId: 0xffffffff, address: 4456 }, publisher: { workerId: 0xfffffffe, address: 4712 }, death: { address: 4100, bytes: 4 } };
       port.addEventListener("message", (event) => {
         const request = event.data as { type?: string };
-        if (request.type === "facadeEngineMemoryRegistered") {
-          port.postMessage({ type: "facadeEngineDeath", allocationId: 1, primary });
-        } else if (request.type === "facadeEngineDeathRegistered") {
-          port.postMessage({ type: "facadeEngineConfiguration", allocationId: 1, module: new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0])), layout, diagnostics: false, waitAbort: { address: 4096, bytes: 1 }, waitDeath: primary.death });
-        } else if (request.type === "facadeEngineConfigured") {
+        if (request.type === "facadePrimaryMemoryRegistered") {
+          port.postMessage({ type: "facadePrimaryDeath", allocationId: 1, primary });
+        } else if (request.type === "facadePrimaryDeathRegistered") {
+          port.postMessage({ type: "facadePrimaryConfiguration", allocationId: 1, module: new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0])), layout, diagnostics: false, waitAbort: { address: 4096, bytes: 1 }, waitDeath: primary.death });
+        } else if (request.type === "facadePrimaryConfigured") {
           this.dataPort?.postMessage({ type: "initializationProgress", phase: "engine" });
           this.dataPort?.postMessage({ type: "ready" });
         }
       });
-      port.postMessage({ type: "facadeEngineMemory", allocationId: 1, memory });
+      port.postMessage({ type: "facadePrimaryMemory", allocationId: 1, memory });
     }
     if (value.type === "bindIngress") {
       if (this.dataPort === undefined || this.instanceId === undefined) throw new Error("legacy ingress 尚未绑定 dataPort");
@@ -216,7 +216,7 @@ export function createLegacyHost(setup: Parameters<typeof createWorkerHost>[0], 
         finally { worker.controlPort?.close(); worker.dataPort?.close(); }
       };
       worker.postMessage = (value: Record<string, unknown>) => {
-        if (value.type === "bindEngineTransport" || value.type === "bindIngressTransport") {
+        if (value.type === "bindPrimaryTransport" || value.type === "bindIngressTransport") {
           if (value.controlPort instanceof MessagePort) legacyPorts.add(value.controlPort);
           if (value.dataPort instanceof MessagePort) legacyPorts.add(value.dataPort);
           worker.bindReceiver(value.dataPort as MessagePort);

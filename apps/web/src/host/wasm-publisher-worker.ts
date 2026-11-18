@@ -1,7 +1,7 @@
 import { observerOrdinal } from "./observer-resync.ts";
 import { isMessagePort, reportBrowserError, transferMessageChannel } from "../../../../packages/libos/browser/browser-transport.ts";
 import { SharedSubstratePublisher } from "../../../../packages/libos/browser/shared-substrate-publisher.ts";
-import { parseFacadeEngineSubstrate } from "./facade-engine-protocol.ts";
+import { parseFacadePrimarySubstrate } from "./facade-engine-protocol.ts";
 import { bindFacadeThreadEnvironment, getArenaView, installFacadeSlotLayout } from "./engine-clock-env.ts";
 import { instantiateFacadeModule, type FacadeSyncInitializer } from "./facade-wasm-module.ts";
 
@@ -65,7 +65,7 @@ async function bootstrap(raw: unknown): Promise<void> {
   if (primary.workerId !== 0xfffffffe) throw new Error("发布 Worker tombstone workerId 无效");
   const address = positive(primary.address, "发布 Worker tombstone address");
   if (!(message.memory instanceof WebAssembly.Memory) || address % 4 !== 0 || address + 256 > message.memory.buffer.byteLength) throw new Error("发布 Worker tombstone 地址无效");
-  const substrate = parseFacadeEngineSubstrate({ type: "facadeEngineSubstrate", module: message.module, memory: message.memory, layout: message.layout, diagnostics: message.diagnostics });
+  const substrate = parseFacadePrimarySubstrate({ type: "facadePrimarySubstrate", module: message.module, memory: message.memory, layout: message.layout, diagnostics: message.diagnostics });
   const port = message.dataPort;
   // 独立副实例与 ingress 共用禁止 spawn / terminate 的最小权限。
   bindFacadeThreadEnvironment({ memory: substrate.memory, role: "ingress", postControl() { throw new Error("发布 Worker 禁止发出 facade 线程控制消息"); } });

@@ -55,7 +55,7 @@ function fixture(options: { deathAddress?: number; constructError?: unknown; pos
   const reporterErrors: Error[] = [];
   const lifecycle: WasmLifecycleObservation[] = [];
   const supervisor = createEngineSupervisor({
-    engine: engine as unknown as Worker,
+    primary: engine as unknown as Worker,
     createChildWorker: () => {
       if (options.constructError !== undefined) throw options.constructError;
       const child = new WorkerHandle(); children.push(child);
@@ -352,8 +352,8 @@ test("spawn/fatal callback 自身抛错仍先清全部资源并有最终报告",
 test("engine bootstrap 发送失败由 supervisor 清端和所有本人 Worker", { timeout: 10000 }, () => {
   const f = fixture(); f.spawn();
   f.engine.beforePost = () => { throw new DOMException("engine clone failed", "DataCloneError"); };
-  f.supervisor.bootstrapEngine({ type: "init" });
-  assert.equal(f.fatal[0].code, "FACADE_ENGINE_BOOTSTRAP");
+  f.supervisor.bootstrapPrimary({ type: "init" });
+  assert.equal(f.fatal[0].code, "FACADE_PRIMARY_BOOTSTRAP");
   assert.equal(f.channels[0].port1.closes, 1); assert.equal(f.channels[0].port2.closes, 1);
   assert.equal(f.children[0].terminations, 1); assert.equal(f.clock.tasks.size, 0);
 });

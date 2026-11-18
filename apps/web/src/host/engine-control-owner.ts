@@ -144,7 +144,7 @@ function sendFailure(active: ActiveOwner, error: unknown, supervisorDisposed = f
 }
 function lifecycle(active: ActiveOwner, event: WasmLifecycleObservation): void {
   if (event.type === "finalRelease" || event.type === "releaseUnknown") { finalReleaseEvent = event; return; }
-  if (event.type === "allocationConfigured" && event.role === "engine" && !active.configured) {
+  if (event.type === "allocationConfigured" && event.role === "primary" && !active.configured) {
     active.configured = true;
     post({ type: "configured", instanceId: active.instanceId });
   }
@@ -181,7 +181,7 @@ function initialize(value: unknown): ActiveOwner {
   active.engine = engine;
   let supervisor: ReturnType<typeof createEngineSupervisor>;
   try { supervisor = createEngineSupervisor({
-    engine, instanceId,
+    primary: engine, instanceId,
     createChildWorker: (name) => {
       if (name === undefined) throw new Error("controlWorker child 缺少精确实例身份 name");
       return dependencies.createChildWorker(name);
@@ -216,14 +216,14 @@ function initialize(value: unknown): ActiveOwner {
       } else if (source.state === "unallocated") {
         if (active.engineQuiescent) throw new Error("engine unallocated 重复");
         active.engineQuiescent = true;
-        supervisor.markEngineUnallocated(engine);
+        supervisor.markPrimaryUnallocated(engine);
         finalize(active);
       } else throw new Error("engineLifecycle.state 无效");
     } catch (error) { sendFailure(active, error); }
   });
   listen(active, engine, "error", (event) => sendFailure(active, workerEventFailure(event, "engine", "error")));
   listen(active, engine, "messageerror", (event) => sendFailure(active, workerEventFailure(event, "engine", "messageerror")));
-  supervisor.bootstrapEngineTransport(request.dataPort as MessagePort, instanceId, request.runtimeOverride);
+  supervisor.bootstrapPrimaryTransport(request.dataPort as MessagePort, instanceId, request.runtimeOverride);
   active.ports.delete(request.dataPort as MessagePort);
   return active;
 }

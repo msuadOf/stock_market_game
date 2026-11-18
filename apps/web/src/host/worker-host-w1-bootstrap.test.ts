@@ -27,7 +27,7 @@ test("W1 transport 首次传唯一控制端，业务 init 直传 setup，ACK 后
   try {
     f.launch(); await drain();
     const transport = f.workers[0].sent[0];
-    assert.equal(transport.type, "bindEngineTransport");
+    assert.equal(transport.type, "bindPrimaryTransport");
     assert.ok(transport.dataPort instanceof MessagePort);
     assert.ok(transport.controlPort instanceof MessagePort);
     assert.deepEqual(Object.keys(transport).sort(), ["controlPort", "dataPort", "instanceId", "type"]);
@@ -88,9 +88,9 @@ test("W1 fixture 控制项：真实 MessageChannel 完成 substrate/ACK 往返�
     const engine = new Worker(new URL("./wasm-worker.ts", import.meta.url));
     const ready: unknown[] = [];
     engine.addEventListener("message", (event) => { ready.push(event.data); });
-    supervisor = createEngineSupervisor({ engine, createChildWorker: () => { throw new Error("控制项禁止 child"); }, onFatalFailure: (failure) => { throw new Error(failure.message); }, onSpawnFailure: (failure) => { throw new Error(failure.message); } });
+    supervisor = createEngineSupervisor({ primary: engine, createChildWorker: () => { throw new Error("控制项禁止 child"); }, onFatalFailure: (failure) => { throw new Error(failure.message); }, onSpawnFailure: (failure) => { throw new Error(failure.message); } });
     assert.equal(f.configured, 0);
-    supervisor.bootstrapEngine({ type: "init", setup });
+    supervisor.bootstrapPrimary({ type: "init", setup });
     await drain();
     assert.equal(f.configured, 1); assert.deepEqual(ready, [{ type: "initializationProgress", phase: "engine" }, { type: "ready" }]);
     assert.doesNotThrow(() => supervisor!.assertConfigured());

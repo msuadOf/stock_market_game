@@ -1,9 +1,9 @@
 import type { FacadeChildControlMessage } from "./facade-child-bootstrap.ts";
 import type { ParseHostFailure } from "./host-failure.ts";
-import { parseFacadeEngineSubstrate, type FacadeEngineSubstrateMessage } from "./facade-engine-protocol.ts";
-import { parseFacadeEngineMemory, parseFacadeEngineConfiguration, parseFacadeEngineDeath, type FacadeEngineMemoryMessage, type FacadeEngineConfigurationMessage, type FacadeEngineDeathMessage } from "./facade-engine-protocol.ts";
+import { parseFacadePrimarySubstrate, type FacadePrimarySubstrateMessage } from "./facade-primary-protocol.ts";
+import { parseFacadePrimaryMemory, parseFacadePrimaryConfiguration, parseFacadePrimaryDeath, type FacadePrimaryMemoryMessage, type FacadePrimaryConfigurationMessage, type FacadePrimaryDeathMessage } from "./facade-primary-protocol.ts";
 
-export type FacadeSupervisorControlMessage = FacadeChildControlMessage | FacadeEngineSubstrateMessage | FacadeEngineMemoryMessage | FacadeEngineConfigurationMessage | FacadeEngineDeathMessage;
+export type FacadeSupervisorControlMessage = FacadeChildControlMessage | FacadePrimarySubstrateMessage | FacadePrimaryMemoryMessage | FacadePrimaryConfigurationMessage | FacadePrimaryDeathMessage;
 
 /** 先于业务 parser 分流；已识别的 facade 消息不允许静默落入业务路径。 */
 export function parseFacadeSupervisorControl(value: unknown, parseHostFailure: ParseHostFailure): FacadeSupervisorControlMessage | null {
@@ -20,10 +20,10 @@ export function parseFacadeSupervisorControl(value: unknown, parseHostFailure: P
     return result;
   }
   switch (type) {
-    case "facadeEngineDeath": return parseFacadeEngineDeath(value);
-    case "facadeEngineMemory": return parseFacadeEngineMemory(value);
-    case "facadeEngineConfiguration": return parseFacadeEngineConfiguration(value);
-    case "facadeEngineSubstrate": return parseFacadeEngineSubstrate(value);
+    case "facadePrimaryDeath": return parseFacadePrimaryDeath(value);
+    case "facadePrimaryMemory": return parseFacadePrimaryMemory(value);
+    case "facadePrimaryConfiguration": return parseFacadePrimaryConfiguration(value);
+    case "facadePrimarySubstrate": return parseFacadePrimarySubstrate(value);
     case "facadeSpawnV2": {
       exact(["type", "slot", "gen", "name", "recordAddr"]);
       const name = source.name;

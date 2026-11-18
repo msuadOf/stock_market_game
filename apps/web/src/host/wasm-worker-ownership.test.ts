@@ -68,7 +68,7 @@ async function createFixture(
   let sharedMemory!: WebAssembly.Memory;
   const bindings = {
     wasm_tombstone_bind_ingress() {},
-      wasm_tombstone_init_primary: () => ({ engine: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, publisher: { workerId: 0xfffffffe, address: 60512 }, death: { address: 65004, bytes: 4 } }),
+      wasm_tombstone_init_primary: () => ({ primary: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, publisher: { workerId: 0xfffffffe, address: 60512 }, death: { address: 65004, bytes: 4 } }),
       initSync: ({ memory }: { memory: WebAssembly.Memory }) => { sharedMemory = memory; return { memory, __wbindgen_thread_destroy() {} }; },
     facade_slot_init_for_setup: () => { const words = new Int32Array(sharedMemory.buffer); Atomics.store(words, CAPACITY, 4); Atomics.store(words, GEN_BITS, 29); Atomics.store(words, FREE_HEAD, FREE_HEAD_EMPTY | 0); },
     clear_prepared_restore: () => {},
@@ -214,14 +214,14 @@ async function createFixture(
   control.port1.addEventListener("message", (event) => {
     const value = event.data as Message;
     switch (value.type) {
-      case "facadeEngineMemory":
-        control.port1.postMessage({ type: "facadeEngineMemoryRegistered", allocationId: 1 });
+      case "facadePrimaryMemory":
+        control.port1.postMessage({ type: "facadePrimaryMemoryRegistered", allocationId: 1 });
         break;
-      case "facadeEngineDeath":
-        control.port1.postMessage({ type: "facadeEngineDeathRegistered", allocationId: 1 });
+      case "facadePrimaryDeath":
+        control.port1.postMessage({ type: "facadePrimaryDeathRegistered", allocationId: 1 });
         break;
-      case "facadeEngineConfiguration":
-        control.port1.postMessage({ type: "facadeEngineConfigured" });
+      case "facadePrimaryConfiguration":
+        control.port1.postMessage({ type: "facadePrimaryConfigured" });
         ownerTrace.push("substrate:configured-ack");
         break;
       default:
@@ -250,7 +250,7 @@ async function createFixture(
     }
     throw new Error(`真实 MessagePort 未在期限内处理 ${message.type}`);
   };
-  listener!({ data: { type: "bindEngineTransport", instanceId: 1, dataPort: business.port1, controlPort: control.port2 } });
+  listener!({ data: { type: "bindPrimaryTransport", instanceId: 1, dataPort: business.port1, controlPort: control.port2 } });
   send({ type: "init", ...(missingWrites === "initial-archive" ? { initialArchive: saved, restoreCapability: { kind: "verified-package", wasmSha256: wasmHash, glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: exportNames } } : { setup: {} }),
     ...(reclaimer === undefined ? {} : { runtimeOverride: true, waitSettings: { spinUs: 500, quietUs: 50_000, fineUs: 500, coarseUs: 500 } }) });
   await ready;

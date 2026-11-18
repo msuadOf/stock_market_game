@@ -18,7 +18,7 @@ function fixture() {
   const channels: { port1: Port; port2: Port }[] = [];
   const releases: unknown[] = [], failures: unknown[] = [];
   const timers = new Map<number, () => void>(); let timerId = 0;
-  const supervisor = createEngineSupervisor({ engine: engine as unknown as Worker,
+  const supervisor = createEngineSupervisor({ primary: engine as unknown as Worker,
     createChildWorker: () => new OwnedWorker() as unknown as Worker,
     createChannel: () => { const channel = { port1: new Port(), port2: new Port() }; channels.push(channel); return channel as unknown as MessageChannel; },
     onFatalFailure: (failure) => { failures.push(failure); }, onSpawnFailure() {},
@@ -35,8 +35,8 @@ function substrate(memory: WebAssembly.Memory) {
 
 test("create 途中已登记 Memory 即使未 configured，也在 terminate 后产生一次真实终值", { timeout: 10000 }, () => {
   const f = fixture(), memory = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
-  f.supervisor.bootstrapEngine({ type: "init", setup: {} });
-  f.channels[0].port1.emit({ type: "facadeEngineMemory", allocationId: 1, memory });
+  f.supervisor.bootstrapPrimary({ type: "init", setup: {} });
+  f.channels[0].port1.emit({ type: "facadePrimaryMemory", allocationId: 1, memory });
   assert.equal(f.failures.length, 0, "EARLY_MEMORY_MUST_REGISTER");
   memory.grow(1); f.supervisor.markQuiescent(f.engine as unknown as Worker); f.supervisor.dispose(); f.supervisor.dispose();
   assert.equal(f.engine.terminations, 1);
@@ -51,9 +51,9 @@ test("真实 MessageChannel 的 Memory wrapper 不同；configure 只按已登�
       channel.port1.onmessage = (event) => { resolve(event.data); }; channel.port2.postMessage(original);
     });
     assert.notEqual(cloned, original);
-    const data = substrate(original), f = fixture(); f.supervisor.bootstrapEngine({ type: "init", setup: {} });
-    f.channels[0].port1.emit({ type: "facadeEngineMemory", allocationId: 1, memory: cloned });
-    f.channels[0].port1.emit({ type: "facadeEngineConfiguration", allocationId: 1, module: data.module, layout: data.layout, diagnostics: false });
+    const data = substrate(original), f = fixture(); f.supervisor.bootstrapPrimary({ type: "init", setup: {} });
+    f.channels[0].port1.emit({ type: "facadePrimaryMemory", allocationId: 1, memory: cloned });
+    f.channels[0].port1.emit({ type: "facadePrimaryConfiguration", allocationId: 1, module: data.module, layout: data.layout, diagnostics: false });
     assert.equal(f.failures.length, 0, "CLONED_MEMORY_MUST_CONFIGURE");
     assert.equal(f.supervisor.getSubstrate().memory, cloned);
     f.supervisor.dispose();
@@ -74,7 +74,7 @@ test("fatal 写 1B abort 在终止前，正常 dispose 不写 abort", { timeout:
 });
 
 test("已经发 init 却没有 Memory 事实的失败不能伪造 not-allocated 或 0 bytes", { timeout: 10000 }, () => {
-  const f = fixture(); f.supervisor.bootstrapEngine({ type: "init", setup: {} }); f.supervisor.dispose();
+  const f = fixture(); f.supervisor.bootstrapPrimary({ type: "init", setup: {} }); f.supervisor.dispose();
   assert.equal(f.releases.length, 1, "UNKNOWN_ALLOCATION_MUST_SETTLE_EXPLICIT_ERROR");
   assert.ok(f.releases[0] instanceof Error);
 });
@@ -110,12 +110,12 @@ test("terminate 抛错不能报告 growthStopped，仍只结一个未知 release
 });
 
 test("真实 pre-Memory 关闭证明允许 not-allocated，已登记 Memory 时拒绝矛盾证明", { timeout: 10000 }, () => {
-  const f = fixture(); f.supervisor.bootstrapEngine({ type: "init", initialArchive: {} });
-  f.supervisor.markEngineUnallocated(f.engine as unknown as Worker);
+  const f = fixture(); f.supervisor.bootstrapPrimary({ type: "init", initialArchive: {} });
+  f.supervisor.markPrimaryUnallocated(f.engine as unknown as Worker);
   assert.deepEqual(f.supervisor.dispose(), { kind: "not-allocated" });
-  const allocated = fixture(); allocated.supervisor.bootstrapEngine({ type: "init", initialArchive: {} });
+  const allocated = fixture(); allocated.supervisor.bootstrapPrimary({ type: "init", initialArchive: {} });
   const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
-  allocated.channels[0].port1.emit({ type: "facadeEngineMemory", allocationId: 1, memory });
-  assert.throws(() => allocated.supervisor.markEngineUnallocated(allocated.engine as unknown as Worker), /矛盾/);
+  allocated.channels[0].port1.emit({ type: "facadePrimaryMemory", allocationId: 1, memory });
+  assert.throws(() => allocated.supervisor.markPrimaryUnallocated(allocated.engine as unknown as Worker), /矛盾/);
   assert.ok(allocated.supervisor.dispose() instanceof Error);
 });

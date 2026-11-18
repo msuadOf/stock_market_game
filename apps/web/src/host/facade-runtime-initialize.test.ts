@@ -10,8 +10,8 @@ const MODULE = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 
 function fixture(glueMethods: Record<string, unknown> = {}, onLoad: () => void = () => {}, glueGetters: Record<string, () => unknown> = {}, allowE2ERuntimeTopology = false) {
   const channel = new MessageChannel();
   channel.port1.addEventListener("message", (event) => {
-    if (event.data.type === "facadeEngineMemory") channel.port1.postMessage({ type: "facadeEngineMemoryRegistered", allocationId: 1 });
-    if (event.data.type === "facadeEngineDeath") { calls.push("death-register"); channel.port1.postMessage({ type: "facadeEngineDeathRegistered", allocationId: 1 }); }
+    if (event.data.type === "facadePrimaryMemory") channel.port1.postMessage({ type: "facadePrimaryMemoryRegistered", allocationId: 1 });
+    if (event.data.type === "facadePrimaryDeath") { calls.push("death-register"); channel.port1.postMessage({ type: "facadePrimaryDeathRegistered", allocationId: 1 }); }
   });
   channel.port1.start();
   const calls: string[] = [];
@@ -32,7 +32,7 @@ function fixture(glueMethods: Record<string, unknown> = {}, onLoad: () => void =
         initSync: () => { calls.push("instantiate"); return { memory, __wbindgen_thread_destroy() {} }; },
         facade_slot_init_for_setup: () => { calls.push("setup"); },
         facade_slot_layout: () => { calls.push("layout"); return LAYOUT; },
-        wasm_tombstone_init_primary: () => { calls.push("primary"); return { engine: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, publisher: { workerId: 0xfffffffe, address: 60512 }, death: { address: 65004, bytes: 4 } }; },
+        wasm_tombstone_init_primary: () => { calls.push("primary"); return { primary: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, publisher: { workerId: 0xfffffffe, address: 60512 }, death: { address: 65004, bytes: 4 } }; },
         wasm_wait_abort_layout: () => ({ address: 65000, bytes: 1 }),
         wasm_wait_death_layout: () => ({ address: 65004, bytes: 4 }),
         ...glueMethods,
@@ -46,11 +46,11 @@ function fixture(glueMethods: Record<string, unknown> = {}, onLoad: () => void =
 }
 
 async function initialize(f: ReturnType<typeof fixture>, extra: Record<string, unknown> = {}) {
-  const configured = new Promise<Record<string, unknown>>((resolve) => f.channel.port1.addEventListener("message", (event) => { if (event.data.type === "facadeEngineConfiguration") resolve(event.data); }));
+  const configured = new Promise<Record<string, unknown>>((resolve) => f.channel.port1.addEventListener("message", (event) => { if (event.data.type === "facadePrimaryConfiguration") resolve(event.data); }));
   f.channel.port1.start();
   const pending = f.initializer.initialize({ type: "init", setup: {}, controlPort: f.channel.port2, ...extra });
   const configuration = await configured;
-  f.channel.port1.postMessage({ type: "facadeEngineConfigured" });
+  f.channel.port1.postMessage({ type: "facadePrimaryConfigured" });
   await pending;
   return configuration;
 }
@@ -219,11 +219,11 @@ test("runtimeOverride getter 只读取一次并消费已校验原值", { timeout
     waitSettings: WAIT_SETTINGS,
   };
   try {
-    const configured = new Promise<void>((resolve) => f.channel.port1.addEventListener("message", (event) => { if (event.data.type === "facadeEngineConfiguration") resolve(); }));
+    const configured = new Promise<void>((resolve) => f.channel.port1.addEventListener("message", (event) => { if (event.data.type === "facadePrimaryConfiguration") resolve(); }));
     f.channel.port1.start();
     const pending = f.initializer.initialize(value);
     await configured;
-    f.channel.port1.postMessage({ type: "facadeEngineConfigured" });
+    f.channel.port1.postMessage({ type: "facadePrimaryConfigured" });
     await pending;
     assert.equal(reads, 1);
     assert.deepEqual(f.calls, ["memory", "bind", "load", "instantiate", "primary", "death-register", "abi:1", "wait:11,22,33,44", "setup", "layout", "install"]);
@@ -251,7 +251,7 @@ test("runtimeOverride true 要求 waitSettings 是自有字段", { timeout: 1000
   const value = Object.assign(Object.create({ waitSettings: WAIT_SETTINGS }), {
     type: "init", setup: {}, controlPort: f.channel.port2, runtimeOverride: true,
   });
-  f.channel.port1.addEventListener("message", () => f.channel.port1.postMessage({ type: "facadeEngineConfigured" }));
+  f.channel.port1.addEventListener("message", () => f.channel.port1.postMessage({ type: "facadePrimaryConfigured" }));
   f.channel.port1.start();
   try {
     await assert.rejects(f.initializer.initialize(value), /waitSettings/);

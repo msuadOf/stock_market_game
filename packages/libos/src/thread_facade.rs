@@ -270,7 +270,7 @@ mod wasm_impl {
         })
     }
 
-    /// 初始化 engine/ingress/publisher 记录，engine TLS 在返回前完成绑定。
+    /// 初始化 primary/ingress/publisher 记录，primary TLS 在返回前完成绑定。
     pub fn init_tombstone_primary() -> Result<(u32, u32, u32, u32), &'static str> {
         crate::wasm_tombstone::init_primary()
     }

@@ -56,7 +56,7 @@ const { isE2EStepMode, postFailure } = await (async () => {
 
 const transport = new WorkerTransportFixture();
 if (messageListener === null) throw new Error("WASM Worker bootstrap listener 未安装");
-transport.bindEngineTransport(messageListener as (event: MessageEvent<unknown>) => void, 1);
+transport.bindPrimaryTransport(messageListener as (event: MessageEvent<unknown>) => void, 1);
 const workerBusinessPort = transport.channels[0]!.port2 as unknown as MessagePort;
 const originalBusinessPost = workerBusinessPort.postMessage.bind(workerBusinessPort);
 workerBusinessPort.postMessage = (message: unknown) => {

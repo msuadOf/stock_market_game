@@ -56,7 +56,7 @@ function diagnosticDetails(
   if (mode === "context" && restricted) {
     const valid = field === "state" ? typeof value === "string" && ["absent", "writing", "live", "invalid-utf8"].includes(value)
       : field === "kind" ? typeof value === "string" && ["panic", "hardtrap"].includes(value)
-      : field === "role" ? typeof value === "string" && ["engine", "ingress", "child"].includes(value)
+      : field === "role" ? typeof value === "string" && ["primary", "ingress", "child"].includes(value)
       : field === "truncated" || field === "incomplete" ? typeof value === "boolean"
       : typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= (field === "phase" ? 65535 : 4294967295);
     return valid ? value : "[已脱敏：非公开诊断值]";

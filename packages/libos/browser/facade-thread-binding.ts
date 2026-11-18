@@ -1,7 +1,7 @@
 import { CAPACITY, GEN_BITS, GEN_BITS_DEFAULT, HEADER_WORDS, SLOT_STRIDE, JOIN_STRIDE } from "./facade-slot-protocol.ts";
 import type { FacadeArenaView } from "./facade-supervisor.ts";
 
-export type FacadeThreadRole = "engine" | "child" | "ingress";
+export type FacadeThreadRole = "primary" | "child" | "ingress";
 export interface FacadeThreadIdentity {
   readonly workerId: number;
   readonly slot: number;
@@ -81,7 +81,7 @@ export function createFacadeThreadBinding(options: { readonly isWorker?: () => b
     if (!(memory instanceof WebAssembly.Memory) || !(memory.buffer instanceof SharedArrayBuffer)) {
       fail("memory 必须为 shared WebAssembly.Memory（共享内存）");
     }
-    if (role !== "engine" && role !== "child" && role !== "ingress") fail(`未知角色 ${String(role)}`);
+    if (role !== "primary" && role !== "child" && role !== "ingress") fail(`未知角色 ${String(role)}`);
     if (typeof postControl !== "function") fail("postControl 必须为控制消息发送函数");
     let identity: FacadeThreadIdentity | undefined;
     if (role === "child") {

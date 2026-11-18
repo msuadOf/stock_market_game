@@ -93,7 +93,7 @@ export function fixture(options: { initError?: unknown; initAfterMemoryFailure?:
   const layout = { baseAddr: 0, headerWords: HEADER_WORDS, slotStride: SLOT_STRIDE, joinStride: JOIN_STRIDE, capacity: 4, genBits: 29 };
   const words = new Int32Array(memory.buffer);
   Atomics.store(words, CAPACITY, layout.capacity); Atomics.store(words, GEN_BITS, layout.genBits); Atomics.store(words, FREE_HEAD, FREE_HEAD_EMPTY | 0);
-  const primary = { engine: { workerId: 0, address: 4200 }, ingress: { workerId: 0xffffffff, address: 4456 }, publisher: { workerId: 0xfffffffe, address: 4712 }, death: { address: 4100, bytes: 4 } };
+  const primary = { primary: { workerId: 0, address: 4200 }, ingress: { workerId: 0xffffffff, address: 4456 }, publisher: { workerId: 0xfffffffe, address: 4712 }, death: { address: 4100, bytes: 4 } };
   const substrate = { module, memory, layout, diagnostics: false, waitAbort: { address: 4096, bytes: 1 as const }, waitDeath: { address: 4100, bytes: 4 as const } };
   const publishers: WorkerHandle[] = [];
   let pendingPublisherPort: (() => void) | undefined;
@@ -107,9 +107,9 @@ export function fixture(options: { initError?: unknown; initAfterMemoryFailure?:
       let registeredMemory: WebAssembly.Memory | undefined;
       this.port1.addEventListener("message", (event) => {
         const data = (event as MessageEvent).data;
-        if (data.type === "facadeEngineSubstrate") configuredSubstrate = data as typeof substrate;
-        if (data.type === "facadeEngineMemory") registeredMemory = data.memory;
-        if (data.type === "facadeEngineConfiguration" && registeredMemory !== undefined) configuredSubstrate = { ...data, memory: registeredMemory };
+        if (data.type === "facadePrimarySubstrate") configuredSubstrate = data as typeof substrate;
+        if (data.type === "facadePrimaryMemory") registeredMemory = data.memory;
+        if (data.type === "facadePrimaryConfiguration" && registeredMemory !== undefined) configuredSubstrate = { ...data, memory: registeredMemory };
       });
       for (const rawPort of [this.port1, this.port2]) {
         const port = rawPort as unknown as MessagePort;
@@ -156,7 +156,7 @@ export function fixture(options: { initError?: unknown; initAfterMemoryFailure?:
             return;
           }
           if (options.initError !== undefined) { this.error(options.initError); return; }
-          this.controlPort!.postMessage({ type: "facadeEngineMemory", allocationId: 1, memory });
+          this.controlPort!.postMessage({ type: "facadePrimaryMemory", allocationId: 1, memory });
         }
         if (request.type === "shutdown") workerQueueMicrotask(() => {
           this.dataPort!.postMessage({ type: "shutdownCompleted", requestId: request.requestId, generation: request.generation, report: { kind: "success", handle: 7, runtime: null } });
@@ -184,15 +184,15 @@ export function fixture(options: { initError?: unknown; initAfterMemoryFailure?:
         if (request.type === "create") workerQueueMicrotask(() => this.dataPort!.postMessage({ type: "created", generation: 1, capabilities }));
       };
       this.onWorkerPost = (value) => {
-        // standalone supervisor 的既有 bootstrapEngine 控制项仍使用其真实公开入口。
+        // standalone supervisor 的既有 bootstrapPrimary 控制项仍使用其真实公开入口。
         if (value.type === "init" && this.dataPort === undefined && this.controlPort !== undefined) {
           this.controlPort.addEventListener("message", (event) => {
-            if ((event.data as { type?: string }).type === "facadeEngineConfigured") { configured++; this.emit({ type: "initializationProgress", phase: "engine" }); this.emit({ type: "ready" }); }
+            if ((event.data as { type?: string }).type === "facadePrimaryConfigured") { configured++; this.emit({ type: "initializationProgress", phase: "engine" }); this.emit({ type: "ready" }); }
           });
           this.controlPort.start();
-          this.controlPort.postMessage({ type: "facadeEngineSubstrate", module, memory, layout, diagnostics: false });
+          this.controlPort.postMessage({ type: "facadePrimarySubstrate", module, memory, layout, diagnostics: false });
         }
-        if (value.type === "bindEngineTransport") {
+        if (value.type === "bindPrimaryTransport") {
           this.controlPort = value.controlPort as MessagePort;
           this.dataPort = value.dataPort as MessagePort;
           const businessChannel = channels.find((channel) => (channel.port2 as unknown as MessagePort) === this.dataPort);
@@ -202,18 +202,18 @@ export function fixture(options: { initError?: unknown; initAfterMemoryFailure?:
           this.instanceId = Number(value.instanceId);
           this.controlPort.addEventListener("message", (event) => {
             const request = event.data as { type?: string };
-            if (request.type === "facadeEngineMemoryRegistered" && options.initAfterMemoryFailure !== undefined) {
+            if (request.type === "facadePrimaryMemoryRegistered" && options.initAfterMemoryFailure !== undefined) {
               memory.grow(1);
               this.dataPort!.postMessage({ type: "failure", generation: 0, code: "INIT_FIXTURE", where: "fixture.init", message: String(options.initAfterMemoryFailure), engineQuiescent: "initialization-failed", ...(options.claimUnallocatedAfterMemory === true ? { memoryAllocation: "not-allocated" } : {}) });
               this.emit({ type: "engineLifecycle", instanceId: this.instanceId, state: options.claimUnallocatedAfterMemory === true ? "unallocated" : "quiescent" });
             }
-            if (request.type === "facadeEngineMemoryRegistered" && options.initAfterMemoryFailure === undefined) {
-              this.controlPort!.postMessage({ type: "facadeEngineDeath", allocationId: 1, primary });
+            if (request.type === "facadePrimaryMemoryRegistered" && options.initAfterMemoryFailure === undefined) {
+              this.controlPort!.postMessage({ type: "facadePrimaryDeath", allocationId: 1, primary });
             }
-            if (request.type === "facadeEngineDeathRegistered") {
-              this.controlPort!.postMessage({ type: "facadeEngineConfiguration", allocationId: 1, module, layout, diagnostics: false, waitAbort: substrate.waitAbort, waitDeath: substrate.waitDeath });
+            if (request.type === "facadePrimaryDeathRegistered") {
+              this.controlPort!.postMessage({ type: "facadePrimaryConfiguration", allocationId: 1, module, layout, diagnostics: false, waitAbort: substrate.waitAbort, waitDeath: substrate.waitDeath });
             }
-            if (request.type === "facadeEngineConfigured") { configured++; this.dataPort!.postMessage({ type: "initializationProgress", phase: "engine" }); this.dataPort!.postMessage({ type: "ready" }); }
+            if (request.type === "facadePrimaryConfigured") { configured++; this.dataPort!.postMessage({ type: "initializationProgress", phase: "engine" }); this.dataPort!.postMessage({ type: "ready" }); }
           });
           this.controlPort.start();
           this.dataPort.addEventListener("message", (event) => {

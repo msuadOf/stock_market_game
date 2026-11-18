@@ -148,7 +148,7 @@ test("tombstone 反馈只在指定路径展示受限的 Worker 诊断字段", { 
     records: [
       { identity: { workerId: 7, slot: 2, gen: 9, address: 1234 }, tombstone: { state: "live", kind: "panic", phase: 3, truncated: false, message: "private-panic" } },
       { identity: { workerId: 4294967295, role: "ingress" }, tombstone: { state: "invalid-utf8", kind: "hardtrap", phase: 0, truncated: true, bytes: [112, 114] } },
-      { identity: { workerId: 0, role: "engine" }, tombstone: { state: "writing" } },
+      { identity: { workerId: 0, role: "primary" }, tombstone: { state: "writing" } },
     ],
     original: { tombstone: { state: "absent" } },
     unrelated: { state: "private-state", workerId: "private-worker", truncated: "private-truncated" },

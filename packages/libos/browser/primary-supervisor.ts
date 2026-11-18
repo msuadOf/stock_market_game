@@ -18,7 +18,7 @@ export function allocateFacadeWorkerId(next: number): { workerId: number; next: 
   if (!Number.isInteger(next) || next < 1 || next > 0xfffffffd) throw new Error("facade Worker id 已耗尽或非法，禁止回绕");
   return { workerId: next, next: next + 1 };
 }
-export interface FacadePrimaryLayout { readonly engine: { readonly workerId: 0; readonly address: number }; readonly ingress: { readonly workerId: 4294967295; readonly address: number }; readonly publisher: { readonly workerId: 4294967294; readonly address: number }; readonly death: WasmWaitDeathLayout }
+export interface FacadePrimaryLayout { readonly primary: { readonly workerId: 0; readonly address: number }; readonly ingress: { readonly workerId: 4294967295; readonly address: number }; readonly publisher: { readonly workerId: 4294967294; readonly address: number }; readonly death: WasmWaitDeathLayout }
 export interface FacadeSubstrate {
   readonly module: WebAssembly.Module;
   readonly memory: WebAssembly.Memory;
@@ -33,9 +33,9 @@ export interface SupervisorTimers {
   setTimeout(callback: () => void, milliseconds: number): number;
   clearTimeout(id: number): void;
 }
-export interface EngineSupervisorOptions {
+export interface PrimarySupervisorOptions {
   readonly parseHostFailure: ParseHostFailure;
-  readonly engine: Worker;
+  readonly primary: Worker;
   readonly instanceId?: number;
   readonly workerNamePrefix?: string;
   readonly createChildWorker: (name?: string) => Worker;
@@ -52,7 +52,7 @@ export interface EngineSupervisorOptions {
 }
 interface Resource {
   readonly worker: Worker;
-  readonly role: "engine" | "child" | "ingress" | "publisher";
+  readonly role: "primary" | "child" | "ingress" | "publisher";
   readonly identity?: Readonly<FacadeThreadIdentity>;
   readonly recordAddr?: number;
   readonly port?: MessagePort;
@@ -67,24 +67,24 @@ interface Resource {
 function parsePrimary(value: unknown, memory: WebAssembly.Memory): FacadePrimaryLayout {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("primary 布局必须为对象");
   const source = value as Record<string, unknown>;
-  if (Object.keys(source).sort().join(",") !== "death,engine,ingress,publisher") throw new Error("primary 布局字段非法");
+  if (Object.keys(source).sort().join(",") !== "death,ingress,primary,publisher") throw new Error("primary 布局字段非法");
   function record(value: unknown, expected: number): { workerId: number; address: number } {
     if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("primary 记录非法");
     const item = value as Record<string, unknown>;
     if (Object.keys(item).sort().join(",") !== "address,workerId" || item.workerId !== expected || typeof item.address !== "number" || !Number.isInteger(item.address) || item.address <= 0 || item.address % 4 !== 0 || item.address + 256 > memory.buffer.byteLength) throw new Error("primary 记录身份或地址非法");
     return { workerId: expected, address: item.address };
   }
-  const engine = record(source.engine, 0), ingress = record(source.ingress, 0xffffffff), publisher = record(source.publisher, 0xfffffffe);
+  const primary = record(source.primary, 0), ingress = record(source.ingress, 0xffffffff), publisher = record(source.publisher, 0xfffffffe);
   const death = parseWasmWaitDeathLayout(source.death, memory);
-  const addresses = [engine.address, ingress.address, publisher.address];
+  const addresses = [primary.address, ingress.address, publisher.address];
   if (addresses.some((address, index) => addresses.slice(index + 1).some((other) => address < other + 256 && other < address + 256)
     || death.address < address + 256 && address < death.address + 4)) throw new Error("primary 记录或 DEAD 范围重叠");
-  return Object.freeze({ engine: Object.freeze({ ...engine, workerId: 0 as const }), ingress: Object.freeze({ ...ingress, workerId: 0xffffffff as const }),
+  return Object.freeze({ primary: Object.freeze({ ...primary, workerId: 0 as const }), ingress: Object.freeze({ ...ingress, workerId: 0xffffffff as const }),
     publisher: Object.freeze({ ...publisher, workerId: 0xfffffffe as const }), death });
 }
 
 /** supervisor 所在的 control owner 持全部真实资源；manifest 只保存 W0 的 slot/gen 事实。 */
-export function createEngineSupervisor(options: EngineSupervisorOptions) {
+export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
   const { createChildWorker, onFatalFailure, onSpawnFailure, reportError, parseHostFailure } = options;
   const timers: SupervisorTimers = options.timers === undefined ? {
     now: () => performance.now(),
@@ -95,7 +95,7 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
   const resources = new Map<Worker, Resource>();
   const protocol = createSupervisorState();
   let substrate: FacadeSubstrate | undefined;
-  let engineResource: Resource | undefined;
+  let primaryResource: Resource | undefined;
   let nextWorkerId = 1;
   const records: Array<{ address: number; identity: Readonly<FacadeThreadIdentity> }> = [];
   let disposed = false, shuttingDown = false;
@@ -116,7 +116,7 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
   let drain: { readonly promise: Promise<void>; readonly resolve: () => void; readonly reject: (error: Error) => void } | undefined;
 
   function failure(code: string, where: string, error: unknown, context?: unknown): HostFailure {
-    const location = `engine-supervisor.${where}`;
+    const location = `primary-supervisor.${where}`;
     const classified = classifyWasmFailure(error);
     if (classified.kind === "structured") {
       const snapshot: Record<string, unknown> = { code: classified.code, message: classified.message };
@@ -217,7 +217,7 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
     substrate = undefined;
     allocatedMemory = undefined;
     memory = undefined;
-    engineResource = undefined;
+    primaryResource = undefined;
     finalRelease = receipt;
     options.onFinalRelease?.(receipt);
     if (options.onLifecycleObservation !== undefined) options.onLifecycleObservation(receipt instanceof Error
@@ -237,7 +237,7 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
     catch (error) { reported = { ...reported, cause: { primary: reported.cause, releaseReporter: failure("WASM_RELEASE_REPORTER", "fatal", error) } }; }
     try { onFatalFailure(reported); }
     catch (error) {
-      const report = new AggregateError([detail, error], "EngineSupervisor fatal callback 失败；全部本人资源已清理");
+      const report = new AggregateError([detail, error], "PrimarySupervisor fatal callback 失败；全部本人资源已清理");
       if (reportError !== undefined) reportError(report);
       else if (typeof globalThis.reportError === "function") globalThis.reportError(report);
       else throw error;
@@ -264,7 +264,7 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
       deathTimer = undefined; deathReport = undefined;
       if (disposed || pendingFailure === undefined) return;
       const allRecords = [...(primary === undefined ? [] : [
-        { address: primary.engine.address, identity: { workerId: 0, role: "engine" } },
+        { address: primary.primary.address, identity: { workerId: 0, role: "primary" } },
         { address: primary.ingress.address, identity: { workerId: 0xffffffff, role: "ingress" } },
         { address: primary.publisher.address, identity: { workerId: 0xfffffffe, role: "publisher" } },
       ]), ...records];
@@ -326,8 +326,8 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
       const rawError: unknown = errorEvent.error;
       const original = rawError === undefined || rawError === null ? new Error(nativeEventMessage || `Worker ${event.type}`) : rawError;
       const detail = failure(resource.role === "child" && !resource.ready ? "SCRIPT_LOAD" : "FACADE_WORKER_ERROR", resource.role, original, { nativeEventMessage });
-      // engine 保留公开错误壳；分类器取得的原错误及 reporter 故障仍完整留在 cause。
-      originalFailure = resource.role === "engine" && detail.code !== "FACADE_FAILURE_REPORTER_ERROR" ? {
+      // primary 保留公开错误壳；分类器取得的原错误及 reporter 故障仍完整留在 cause。
+      originalFailure = resource.role === "primary" && detail.code !== "FACADE_FAILURE_REPORTER_ERROR" ? {
         ...detail, code: "WASM_WORKER_SCRIPT", where: "worker-host",
         message: `WASM Worker 脚本加载或执行失败：${nativeEventMessage || detail.message}`,
         cause: detail.code === "FACADE_WORKER_ERROR" ? detail.cause : detail,
@@ -340,13 +340,13 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
     }
   }
   function attach(worker: Worker, role: Resource["role"], identity?: FacadeThreadIdentity): Resource {
-    if (disposed) { worker.terminate(); throw new Error("EngineSupervisor 已 dispose，不能登记 Worker"); }
-    if (resources.has(worker)) throw new Error("EngineSupervisor 重复登记 Worker");
+    if (disposed) { worker.terminate(); throw new Error("PrimarySupervisor 已 dispose，不能登记 Worker"); }
+    if (resources.has(worker)) throw new Error("PrimarySupervisor 重复登记 Worker");
     // 构造成功即纳入强杀表，创建 Channel 失败也不能留下半开 Worker。
     const resource: Resource = { worker, role, identity: identity === undefined ? undefined : Object.freeze({ ...identity }), listeners: [], ready: role !== "child" };
     resources.set(worker, resource);
     try {
-      if (role === "engine" || role === "child") {
+      if (role === "primary" || role === "child") {
         const channel = createChannel();
         Object.assign(resource, { port: channel.port1, localPort: channel.port2 });
         addListener(resource, channel.port1, "message", (event) => consume(resource, (event as MessageEvent).data, false));
@@ -385,7 +385,7 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
       const arenaEnd = layout.baseAddr + (layout.headerWords + layout.capacity * (layout.slotStride + layout.joinStride)) * 4;
       if (recordAddr === 0 || recordAddr % 4 !== 0 || recordAddr + 256 > memory.buffer.byteLength ||
           (recordAddr < arenaEnd && recordAddr + 256 > layout.baseAddr) ||
-          (primary !== undefined && [primary.engine.address, primary.ingress.address, primary.publisher.address].some((address) => recordAddr < address + 256 && address < recordAddr + 256)) ||
+          (primary !== undefined && [primary.primary.address, primary.ingress.address, primary.publisher.address].some((address) => recordAddr < address + 256 && address < recordAddr + 256)) ||
           (substrate.waitDeath !== undefined && recordAddr < substrate.waitDeath.address + 4 && substrate.waitDeath.address < recordAddr + 256) ||
           (substrate.waitAbort !== undefined && recordAddr <= substrate.waitAbort.address && substrate.waitAbort.address < recordAddr + 256) ||
           records.some(({ address }) => recordAddr < address + 256 && address < recordAddr + 256)) {
@@ -421,38 +421,38 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
   }
   function dispatch(resource: Resource, message: FacadeSupervisorControlMessage, global: boolean): void {
     if (global && message.type !== "facadeBootstrapFailure") throw new Error("全局消息面只接受 facadeBootstrapFailure 错误出口");
-    if (message.type === "facadeEngineMemory") {
-      if (resource.role !== "engine" || resource.localPort !== undefined || resource.port === undefined || allocatedMemory !== undefined || substrate !== undefined) throw new Error("Memory 只能由首次 engine bootstrap 的控制端登记一次");
+    if (message.type === "facadePrimaryMemory") {
+      if (resource.role !== "primary" || resource.localPort !== undefined || resource.port === undefined || allocatedMemory !== undefined || substrate !== undefined) throw new Error("Memory 只能由首次 primary bootstrap 的控制端登记一次");
       allocatedMemory = message.memory;
-      resource.port.postMessage({ type: "facadeEngineMemoryRegistered", allocationId: 1 });
-      options.onLifecycleObservation?.({ type: "memoryRegistered", allocationId: 1, role: "engine" });
+      resource.port.postMessage({ type: "facadePrimaryMemoryRegistered", allocationId: 1 });
+      options.onLifecycleObservation?.({ type: "memoryRegistered", allocationId: 1, role: "primary" });
       return;
     }
-    if (message.type === "facadeEngineDeath") {
-      if (resource.role !== "engine" || resource.port === undefined || allocatedMemory === undefined || substrate !== undefined || primary !== undefined) throw new Error("primary 只能在首次 Memory 登记后配置");
+    if (message.type === "facadePrimaryDeath") {
+      if (resource.role !== "primary" || resource.port === undefined || allocatedMemory === undefined || substrate !== undefined || primary !== undefined) throw new Error("primary 只能在首次 Memory 登记后配置");
       primary = parsePrimary(message.primary, allocatedMemory);
       cancelDeathWatch = watchWasmDeath(allocatedMemory, primary.death, () => {
-        if (!disposed) fatal({ code: "WASM_WORKER_DEATH", where: "engine-supervisor.death", message: "WASM Worker 报告死亡；诊断记录可能尚未发布", recoverable: false, recoveryActions: ["请保留错误详情并反馈"] });
+        if (!disposed) fatal({ code: "WASM_WORKER_DEATH", where: "primary-supervisor.death", message: "WASM Worker 报告死亡；诊断记录可能尚未发布", recoverable: false, recoveryActions: ["请保留错误详情并反馈"] });
       }, (error) => { if (!disposed) fatal(failure("WASM_DEATH_WATCH_ERROR", "death", error)); });
-      resource.port.postMessage({ type: "facadeEngineDeathRegistered", allocationId: 1 });
+      resource.port.postMessage({ type: "facadePrimaryDeathRegistered", allocationId: 1 });
       return;
     }
-    if (message.type === "facadeEngineConfiguration") {
-      if (resource.role !== "engine" || resource.localPort !== undefined || resource.port === undefined || allocatedMemory === undefined) throw new Error("配置必须关联本控制端已登记的唯一 Memory");
+    if (message.type === "facadePrimaryConfiguration") {
+      if (resource.role !== "primary" || resource.localPort !== undefined || resource.port === undefined || allocatedMemory === undefined) throw new Error("配置必须关联本控制端已登记的唯一 Memory");
       if (requireWaitAbort && message.waitAbort === undefined) throw new Error("runtime true 缺少真实 wait abort 布局");
       if (requireWaitAbort && primary === undefined) throw new Error("runtime true 缺少提前登记 primary 布局");
       const waitAbort = message.waitAbort === undefined ? undefined : parseWasmWaitAbortLayout(message.waitAbort, allocatedMemory);
       installSubstrate({ module: message.module, memory: allocatedMemory, layout: message.layout, diagnostics: message.diagnostics, ...(waitAbort === undefined ? {} : { waitAbort }), ...(message.waitDeath === undefined ? {} : { waitDeath: message.waitDeath as WasmWaitDeathLayout }) });
-      resource.port.postMessage({ type: "facadeEngineConfigured" });
-      options.onLifecycleObservation?.({ type: "allocationConfigured", allocationId: 1, role: "engine", workerId: null, slot: null, gen: null });
+      resource.port.postMessage({ type: "facadePrimaryConfigured" });
+      options.onLifecycleObservation?.({ type: "allocationConfigured", allocationId: 1, role: "primary", workerId: null, slot: null, gen: null });
       return;
     }
-    if (message.type === "facadeEngineSubstrate") {
-      if (resource.role !== "engine" || resource.localPort !== undefined || resource.port === undefined) throw new Error("substrate 只能来自已接收首次 bootstrap 的 engine 自身控制端");
+    if (message.type === "facadePrimarySubstrate") {
+      if (resource.role !== "primary" || resource.localPort !== undefined || resource.port === undefined) throw new Error("substrate 只能来自已接收首次 bootstrap 的 primary 自身控制端");
       if (allocatedMemory !== undefined || requireWaitAbort) throw new Error("已登记 Memory 或 runtime true 必须使用 allocation configuration，禁止重传 Memory");
       installSubstrate(message);
-      resource.port.postMessage({ type: "facadeEngineConfigured" });
-      options.onLifecycleObservation?.({ type: "allocationConfigured", allocationId: 1, role: "engine", workerId: null, slot: null, gen: null });
+      resource.port.postMessage({ type: "facadePrimaryConfigured" });
+      options.onLifecycleObservation?.({ type: "allocationConfigured", allocationId: 1, role: "primary", workerId: null, slot: null, gen: null });
       return;
     }
     if (message.type === "facadeBootstrapFailure") {
@@ -546,7 +546,7 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
   function checkpoint(): void {
     if (disposed) return;
     if (substrate === undefined) {
-      // 初始化尚未配置 arena 时也能证明实际资源表为空；owner 仍须另等 engine/ingress 的真实 quiescence。
+      // 初始化尚未配置 arena 时也能证明实际资源表为空；owner 仍须另等 primary/ingress 的真实 quiescence。
       if (drain !== undefined && ![...resources.values()].some((resource) => resource.role === "child") && protocol.manifest.size === 0 && protocol.pendingRecovery.length === 0) {
         const pending = drain;
         options.onLifecycleObservation?.({ type: "childrenDrained", ...lifecycleCounts() });
@@ -642,42 +642,42 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
     }
     substrate = Object.freeze({ module, memory, layout: Object.freeze({ ...layout }), diagnostics, ...(waitAbort === undefined ? {} : { waitAbort }), ...(waitDeath === undefined ? {} : { waitDeath }) });
     if (primary !== undefined && (waitDeath === undefined || waitDeath.address !== primary.death.address)) throw new Error("配置 DEAD 地址与提前登记不一致");
-    if (primary !== undefined && [primary.engine.address, primary.ingress.address, primary.publisher.address].some((address) => address < layout.baseAddr + length * 4 && layout.baseAddr < address + 256)) throw new Error("primary 记录与 arena 重叠");
-    if (primary !== undefined && waitAbort !== undefined && [primary.engine.address, primary.ingress.address, primary.publisher.address].some((address) => address <= waitAbort.address && waitAbort.address < address + 256)) throw new Error("primary 记录与 abort 重叠");
+    if (primary !== undefined && [primary.primary.address, primary.ingress.address, primary.publisher.address].some((address) => address < layout.baseAddr + length * 4 && layout.baseAddr < address + 256)) throw new Error("primary 记录与 arena 重叠");
+    if (primary !== undefined && waitAbort !== undefined && [primary.primary.address, primary.ingress.address, primary.publisher.address].some((address) => address <= waitAbort.address && waitAbort.address < address + 256)) throw new Error("primary 记录与 abort 重叠");
     if (primary !== undefined) substrate = Object.freeze({ ...substrate, primary });
     if (waitDeath !== undefined && primary === undefined) cancelDeathWatch = watchWasmDeath(memory, waitDeath, () => {
-      if (!disposed) fatal({ code: "WASM_WORKER_DEATH", where: "engine-supervisor.death", message: "WASM Worker 报告死亡；诊断记录可能尚未发布", recoverable: false, recoveryActions: ["请保留错误详情并反馈"] });
+      if (!disposed) fatal({ code: "WASM_WORKER_DEATH", where: "primary-supervisor.death", message: "WASM Worker 报告死亡；诊断记录可能尚未发布", recoverable: false, recoveryActions: ["请保留错误详情并反馈"] });
     }, (error) => { if (!disposed) fatal(failure("WASM_DEATH_WATCH_ERROR", "death", error)); });
     scheduleSweep();
   }
   function assertConfigured(): void {
-    if (disposed || substrate === undefined) throw new Error("EngineSupervisor 尚未 configured 或已 dispose");
+    if (disposed || substrate === undefined) throw new Error("PrimarySupervisor 尚未 configured 或已 dispose");
   }
-  engineResource = attach(options.engine, "engine");
+  primaryResource = attach(options.primary, "primary");
   return {
-    /** 端仅随首次 engine bootstrap 交付；发送失败先清全部真实资源再通知 fatal。 */
-    bootstrapEngine(message: Readonly<Record<string, unknown>>): void {
-      const engine = engineResource;
-      if (disposed || engine === undefined || engine.localPort === undefined) throw new Error("engine bootstrap 只允许发送一次");
+    /** 端仅随首次 primary bootstrap 交付；发送失败先清全部真实资源再通知 fatal。 */
+    bootstrapPrimary(message: Readonly<Record<string, unknown>>): void {
+      const primary = primaryResource;
+      if (disposed || primary === undefined || primary.localPort === undefined) throw new Error("primary bootstrap 只允许发送一次");
       allocationStarted = true;
       requireWaitAbort = message.runtimeOverride === true;
-      try { engine.worker.postMessage({ ...message, controlPort: engine.localPort }, [engine.localPort]); engine.localPort = undefined; }
-      catch (error) { fatal(failure("FACADE_ENGINE_BOOTSTRAP", "engine", error)); }
+      try { primary.worker.postMessage({ ...message, controlPort: primary.localPort }, [primary.localPort]); primary.localPort = undefined; }
+      catch (error) { fatal(failure("FACADE_PRIMARY_BOOTSTRAP", "primary", error)); }
     },
-    bootstrapEngineTransport(dataPort: MessagePort, instanceId: number, runtimeOverride = false): void {
-      const engine = engineResource;
-      if (disposed || engine === undefined || engine.localPort === undefined) throw new Error("engine transport bootstrap 只允许发送一次");
+    bootstrapPrimaryTransport(dataPort: MessagePort, instanceId: number, runtimeOverride = false): void {
+      const primary = primaryResource;
+      if (disposed || primary === undefined || primary.localPort === undefined) throw new Error("primary transport bootstrap 只允许发送一次");
       allocationStarted = true;
       requireWaitAbort = runtimeOverride;
       try {
-        engine.worker.postMessage({ type: "bindEngineTransport", instanceId, dataPort, controlPort: engine.localPort }, [dataPort, engine.localPort]);
-        engine.localPort = undefined;
-      } catch (error) { fatal(failure("FACADE_ENGINE_BOOTSTRAP", "engine", error)); }
+        primary.worker.postMessage({ type: "bindPrimaryTransport", instanceId, dataPort, controlPort: primary.localPort }, [dataPort, primary.localPort]);
+        primary.localPort = undefined;
+      } catch (error) { fatal(failure("FACADE_PRIMARY_BOOTSTRAP", "primary", error)); }
     },
     finishFailureAtDeadline(detail: HostFailure): void {
       if (!Number.isFinite(deadline) || timers.now() < deadline) throw new Error("failure deadline 尚未到期，不能提前终止 writer");
       if (disposed) return;
-      fatal(parseHostFailure(detail, "engine-supervisor.deadline"));
+      fatal(parseHostFailure(detail, "primary-supervisor.deadline"));
       if (!disposed && deathReport !== undefined) {
         const report = deathReport;
         if (deathTimer !== undefined) timers.clearTimeout(deathTimer);
@@ -686,12 +686,12 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
     },
     noteFailureDuringPending(detail: HostFailure): void {
       if (disposed || pendingFailure === undefined) throw new Error("只有 failurePending 期间能追加关停错误");
-      subsequentFailures.push(parseHostFailure(detail, "engine-supervisor.failurePending"));
+      subsequentFailures.push(parseHostFailure(detail, "primary-supervisor.failurePending"));
     },
     installSubstrate, assertConfigured,
     getSubstrate(): FacadeSubstrate {
       assertConfigured();
-      if (substrate === undefined) throw new Error("EngineSupervisor substrate 尚未 configured");
+      if (substrate === undefined) throw new Error("PrimarySupervisor substrate 尚未 configured");
       return substrate;
     },
     attachPublisher(worker: Worker): void { assertConfigured(); attach(worker, "publisher"); },
@@ -744,16 +744,16 @@ export function createEngineSupervisor(options: EngineSupervisorOptions) {
       if (!Number.isFinite(until) || until < 0) throw new Error("实例 deadline 必须为有限非负时间");
       tightenDeadline(until);
     },
-    markEngineUnallocated(worker: Worker): void {
+    markPrimaryUnallocated(worker: Worker): void {
       const resource = resources.get(worker);
-      if (disposed || resource === undefined || resource.role !== "engine" || resource.quiescent === true || allocatedMemory !== undefined || substrate !== undefined || allocationConfirmedAbsent) throw new Error("pre-Memory 未分配证明与实例阶段或已有分配事实矛盾");
+      if (disposed || resource === undefined || resource.role !== "primary" || resource.quiescent === true || allocatedMemory !== undefined || substrate !== undefined || allocationConfirmedAbsent) throw new Error("pre-Memory 未分配证明与实例阶段或已有分配事实矛盾");
       allocationConfirmedAbsent = true;
       resource.quiescent = true;
-      options.onLifecycleObservation?.({ type: "quiescent", role: "engine", ...lifecycleCounts() });
+      options.onLifecycleObservation?.({ type: "quiescent", role: "primary", ...lifecycleCounts() });
     },
     markQuiescent(worker: Worker): void {
       const resource = resources.get(worker);
-      if (disposed || resource === undefined || resource.role === "child" || resource.quiescent === true) throw new Error("quiescence 必须来自活跃 engine/ingress/publisher 的一次真实回复");
+      if (disposed || resource === undefined || resource.role === "child" || resource.quiescent === true) throw new Error("quiescence 必须来自活跃 primary/ingress/publisher 的一次真实回复");
       resource.quiescent = true;
       options.onLifecycleObservation?.({ type: "quiescent", role: resource.role, ...lifecycleCounts() });
     },

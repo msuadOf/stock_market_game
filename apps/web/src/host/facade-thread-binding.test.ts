@@ -33,7 +33,7 @@ it("真实 WASM import 保留 i64 BigInt 与最高位为 1 的完整 W", { timeo
 });
 
 
-function fixture(role: "engine" | "child" | "ingress" = "engine", worker = true) {
+function fixture(role: "primary" | "child" | "ingress" = "primary", worker = true) {
   const memory = new WebAssembly.Memory({ initial: 1, maximum: 3, shared: true });
   const messages: unknown[] = [];
   const binding = createFacadeThreadBinding({ isWorker: () => worker });
@@ -55,11 +55,11 @@ it("未绑定调用显式报错，shared memory 和一次绑定是硬合同", { 
   assert.throws(() => binding.facade_worker_exit_notify(0, 0, 0), /未绑定/);
   assert.throws(() => binding.facade_terminate_child(0), /未绑定/);
   assert.throws(() => binding.bindFacadeThreadEnvironment({
-    memory: new WebAssembly.Memory({ initial: 1 }), role: "engine", postControl() {},
+    memory: new WebAssembly.Memory({ initial: 1 }), role: "primary", postControl() {},
   }), /shared|共享/);
   const f = fixture();
   assert.throws(() => f.binding.bindFacadeThreadEnvironment({
-    memory: f.memory, role: "engine", postControl() {},
+    memory: f.memory, role: "primary", postControl() {},
   }), /重复/);
 });
 
@@ -90,8 +90,8 @@ it("地址必须覆盖完整对齐共享字，grow 后 wait/notify 读取新 buf
 });
 
 it("main 不可 wait，ingress 可 futex 但不可发线程控制", { timeout: 10_000 }, () => {
-  assert.throws(() => fixture("engine", false).binding.facade_futex_wait(0, 0, 0n), /Worker|主线程/);
-  assert.throws(() => fixture("engine", false).binding.facade_futex_notify(0), /Worker|主线程/);
+  assert.throws(() => fixture("primary", false).binding.facade_futex_wait(0, 0, 0n), /Worker|主线程/);
+  assert.throws(() => fixture("primary", false).binding.facade_futex_notify(0), /Worker|主线程/);
   const { binding } = fixture("ingress");
   assert.equal(binding.facade_futex_wait(0, 1, 0n), 1);
   assert.doesNotThrow(() => binding.facade_futex_notify(0));
@@ -163,7 +163,7 @@ it("terminate 只向主线程发控制且 postControl 原始错误不丢失", { 
   const failure = new Error("clone 原因");
   const failed = createFacadeThreadBinding({ isWorker: () => true });
   failed.bindFacadeThreadEnvironment({ memory: new WebAssembly.Memory({ initial: 1, shared: true, maximum: 1 }),
-    role: "engine", postControl() { throw failure; } });
+    role: "primary", postControl() { throw failure; } });
   assert.throws(() => failed.facade_terminate_child(1), (error) => error === failure);
 });
 
@@ -189,7 +189,7 @@ it("绑定拒绝未知角色和无效 child 身份，layout 使用装入时的�
     { role: "main" }, { role: "child" },
     { role: "child", bootstrap: { workerId: NaN, slot: 0, gen: 0 } },
     { role: "child", bootstrap: { workerId: 1, slot: -1, gen: 0 } },
-    { role: "engine", bootstrap: { workerId: 1, slot: 0, gen: 0 } },
+    { role: "primary", bootstrap: { workerId: 1, slot: 0, gen: 0 } },
   ]) {
     const binding = createFacadeThreadBinding({ isWorker: () => true });
     assert.throws(() => binding.bindFacadeThreadEnvironment({ memory, postControl() {}, ...invalid } as

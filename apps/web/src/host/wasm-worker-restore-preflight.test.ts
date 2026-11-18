@@ -65,7 +65,7 @@ for (const scenario of ["wrong-hash", "missing-export", "false-missing-abi"] as 
     try {
       await import(`./wasm-worker.ts?restore-preflight=${scenario}`);
       if (handler === undefined) throw new Error("WASM Worker bootstrap listener 未安装");
-      transport.bindEngineTransport(handler as (event: MessageEvent<unknown>) => void, 1);
+      transport.bindPrimaryTransport(handler as (event: MessageEvent<unknown>) => void, 1);
       const workerPort = transport.channels[0]!.port2 as unknown as MessagePort;
       const ownerBusinessPort = transport.channels[0]!.port1 as unknown as MessagePort;
       const originalPost = workerPort.postMessage.bind(workerPort);

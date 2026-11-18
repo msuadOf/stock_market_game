@@ -14,18 +14,18 @@ class WorkerHandle extends EventTarget { terminations = 0; postMessage() {} term
 function fixture() {
   const engine = new WorkerHandle(), children: WorkerHandle[] = [], channels: { port1: Port; port2: Port }[] = [], failures: unknown[] = [];
   const timers = new Map<number, () => void>(); let id = 0;
-  const supervisor = createEngineSupervisor({ engine: engine as unknown as Worker, createChildWorker: () => { const child = new WorkerHandle(); children.push(child); return child as unknown as Worker; }, createChannel: () => { const channel = { port1: new Port(), port2: new Port() }; channels.push(channel); return channel as unknown as MessageChannel; }, onFatalFailure: (failure) => { failures.push(failure); }, onFailurePending: (failure) => { failures.push(failure); }, onSpawnFailure: (failure) => { failures.push(failure); }, timers: { now: () => 0, setTimeout: (callback) => { timers.set(++id, callback); return id; }, clearTimeout: (timer) => { timers.delete(timer); } } });
+  const supervisor = createEngineSupervisor({ primary: engine as unknown as Worker, createChildWorker: () => { const child = new WorkerHandle(); children.push(child); return child as unknown as Worker; }, createChannel: () => { const channel = { port1: new Port(), port2: new Port() }; channels.push(channel); return channel as unknown as MessageChannel; }, onFatalFailure: (failure) => { failures.push(failure); }, onFailurePending: (failure) => { failures.push(failure); }, onSpawnFailure: (failure) => { failures.push(failure); }, timers: { now: () => 0, setTimeout: (callback) => { timers.set(++id, callback); return id; }, clearTimeout: (timer) => { timers.delete(timer); } } });
   const memory = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true }), words = new Int32Array(memory.buffer);
   Atomics.store(words, CAPACITY, 4); Atomics.store(words, GEN_BITS, 29); Atomics.store(words, FREE_HEAD, FREE_HEAD_EMPTY | 0);
-  const message = { type: "facadeEngineSubstrate", module: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])), memory, layout: { baseAddr: 0, headerWords: HEADER_WORDS, slotStride: SLOT_STRIDE, joinStride: JOIN_STRIDE, capacity: 4, genBits: 29 }, diagnostics: false };
-  supervisor.bootstrapEngine({ type: "init", setup: {} });
+  const message = { type: "facadePrimarySubstrate", module: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])), memory, layout: { baseAddr: 0, headerWords: HEADER_WORDS, slotStride: SLOT_STRIDE, joinStride: JOIN_STRIDE, capacity: 4, genBits: 29 }, diagnostics: false };
+  supervisor.bootstrapPrimary({ type: "init", setup: {} });
   function configure() { channels[0].port1.emit(message); }
   return { engine, children, channels, failures, supervisor, memory, words, message, timers, configure };
 }
 
 test("仅 engine 自身控制端 substrate 成功后回一次 configured", { timeout: 10000 }, () => {
   const f = fixture(); assert.throws(() => f.supervisor.assertConfigured(), /configured/);
-  f.configure(); assert.deepEqual(f.channels[0].port1.sent, [{ type: "facadeEngineConfigured" }]);
+  f.configure(); assert.deepEqual(f.channels[0].port1.sent, [{ type: "facadePrimaryConfigured" }]);
   assert.doesNotThrow(() => f.supervisor.assertConfigured()); assert.equal(f.failures.length, 0);
   f.supervisor.dispose();
 });
@@ -64,10 +64,10 @@ test("dispose 后旧端 substrate 零共享写且无确认", { timeout: 10000 },
 
 test("Memory 后登记 primary 并确认，配置前已有 DEAD 仍报告记录", { timeout: 10000 }, async () => {
   const f = fixture();
-  f.channels[0].port1.emit({ type: "facadeEngineMemory", allocationId: 1, memory: f.memory });
-  const primary = { engine: { workerId: 0, address: 8192 }, ingress: { workerId: 0xffffffff, address: 8704 }, publisher: { workerId: 0xfffffffe, address: 8960 }, death: { address: 16384, bytes: 4 } };
-  f.channels[0].port1.emit({ type: "facadeEngineDeath", allocationId: 1, primary });
-  assert.deepEqual(f.channels[0].port1.sent.at(-1), { type: "facadeEngineDeathRegistered", allocationId: 1 });
+  f.channels[0].port1.emit({ type: "facadePrimaryMemory", allocationId: 1, memory: f.memory });
+  const primary = { primary: { workerId: 0, address: 8192 }, ingress: { workerId: 0xffffffff, address: 8704 }, publisher: { workerId: 0xfffffffe, address: 8960 }, death: { address: 16384, bytes: 4 } };
+  f.channels[0].port1.emit({ type: "facadePrimaryDeath", allocationId: 1, primary });
+  assert.deepEqual(f.channels[0].port1.sent.at(-1), { type: "facadePrimaryDeathRegistered", allocationId: 1 });
   const death = new Int32Array(f.memory.buffer, 16384, 1); Atomics.store(death, 0, 1); Atomics.notify(death, 0);
   await new Promise<void>((resolve) => setTimeout(resolve, 30));
   assert.equal(f.failures.length, 1);
@@ -76,6 +76,6 @@ test("Memory 后登记 primary 并确认，配置前已有 DEAD 仍报告记录"
   f.supervisor.setDeadline(0);
   for (const callback of [...f.timers.values()]) callback();
   const terminal = f.failures[1] as { context: { records: Array<{ identity: { role: string }; tombstone: { state: string } }> } };
-  assert.equal(terminal.context.records[0].identity.role, "engine");
+  assert.equal(terminal.context.records[0].identity.role, "primary");
   assert.equal(terminal.context.records[0].tombstone.state, "live");
 });

@@ -2,7 +2,7 @@
 import { sharedControlWord } from "../../../../packages/libos/browser/shared-substrate-publisher.ts";
 import { bindFacadeThreadEnvironment, getArenaView, installFacadeSlotLayout } from "./engine-clock-env.ts";
 import { instantiateFacadeModule, type FacadeSyncInitializer } from "./facade-wasm-module.ts";
-import { parseFacadeEngineSubstrate } from "./facade-engine-protocol.ts";
+import { parseFacadePrimarySubstrate } from "./facade-engine-protocol.ts";
 import { normalizeSerdeMaps } from "./serde-normalize.ts";
 import { WorkerCheckpointRepository } from "../save/worker-checkpoint-repository.ts";
 import { validateDayEndArchive } from "../save/day-end-candidate.ts";
@@ -44,7 +44,7 @@ async function bootstrap(raw: unknown): Promise<void> {
     || typeof message.address !== "number") throw new Error("后台归档启动身份无效");
   const generation = seq(message.generation);
   const writerEpoch = seq(message.writerEpoch);
-  const substrate = parseFacadeEngineSubstrate({ type: "facadeEngineSubstrate", module: message.module, memory: message.memory, layout: message.layout, diagnostics: message.diagnostics });
+  const substrate = parseFacadePrimarySubstrate({ type: "facadePrimarySubstrate", module: message.module, memory: message.memory, layout: message.layout, diagnostics: message.diagnostics });
   bindFacadeThreadEnvironment({ memory: substrate.memory, role: "ingress", postControl() { throw new Error("归档 Worker 不得创建计算线程"); } });
   let bindings: Bindings;
   if (substrate.diagnostics) {

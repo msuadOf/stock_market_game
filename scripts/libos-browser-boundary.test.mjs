@@ -12,8 +12,8 @@ it("Browser LibOS 的执行机制必须在基础库，并且不能导入产品�
   const required = [
     "facade-slot-protocol", "facade-supervisor", "facade-thread-binding", "host-clock-env",
     "wasm-wait-abort", "wasm-wait-death", "wasm-tombstone", "facade-child-shutdown",
-    "facade-child-bootstrap", "facade-wasm-module", "facade-engine-protocol",
-    "facade-supervisor-control", "engine-supervisor", "wasm-failure", "facade-engine-handshake",
+    "facade-child-bootstrap", "facade-wasm-module", "facade-primary-protocol",
+    "facade-supervisor-control", "primary-supervisor", "wasm-failure", "facade-primary-handshake",
   ];
   for (const name of required) {
     const source = await readFile(path.join(browser, `${name}.ts`), "utf8");
@@ -84,7 +84,7 @@ it("静态复核指纹包含真正的 Browser LibOS 源文件", { timeout: 10000
   const fingerprint = await collectFullRegressionSourceFingerprint(path.resolve(import.meta.dirname, ".."));
   const closure = new Set(fingerprint.files.map(({ path: name }) => name));
   assert.ok(closure.has("packages/libos/browser/host-clock-env.ts"));
-  assert.ok(closure.has("packages/libos/browser/engine-supervisor.ts"));
+  assert.ok(closure.has("packages/libos/browser/primary-supervisor.ts"));
   assert.ok(closure.has("packages/libos/browser/facade-supervisor.ts"));
 });
 

@@ -157,11 +157,11 @@ const engineInitializer = createFacadeEngineInitializer({
   onFailure(error) { loop.suspend(); postFailure("wasm-worker.facade-control", error); },
 });
 
-function bindEngineTransport(value: unknown): void {
+function bindPrimaryTransport(value: unknown): void {
   if (initializedTransport) throw new Error("engine transport 只允许绑定一次");
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("engine transport 必须是对象");
   const source = value as Record<string, unknown>;
-  if (Object.keys(source).sort().join(",") !== "controlPort,dataPort,instanceId,type" || source.type !== "bindEngineTransport"
+  if (Object.keys(source).sort().join(",") !== "controlPort,dataPort,instanceId,type" || source.type !== "bindPrimaryTransport"
     || !Number.isSafeInteger(source.instanceId) || Number(source.instanceId) < 1
     || !(source.controlPort instanceof MessagePort) || !(source.dataPort instanceof MessagePort)) throw new Error("engine transport 字段无效");
   initializedTransport = true;
@@ -1140,7 +1140,7 @@ self.addEventListener("message", (event: MessageEvent<unknown>) => {
     postFailure("wasm-worker.global-message", new Error("engine 不接受 transport 绑定后的全局消息"));
     return;
   }
-  try { bindEngineTransport(event.data); }
+  try { bindPrimaryTransport(event.data); }
   catch (error) {
     const detail = error instanceof Error ? error : new Error("engine transport 失败", { cause: error });
     if (typeof self.reportError === "function") self.reportError(detail);

@@ -110,7 +110,7 @@ export function answerFail(
   }
   seams.onAfterAcquire(slotIndex);
   // RA：必须在 A3 FAIL 发布 CAS **之前**入账（复核修正，与 Rust 侧同式）。
-  // 若置于 notify 之后，engine 的 ACK 递减可先落 ⇒ u32 回绕成 0xFFFFFFFF，
+  // 若置于 notify 之后，primary 的 ACK 递减可先落 ⇒ u32 回绕成 0xFFFFFFFF，
   // 恒等式/Exhausted 载荷全脏且静默。置于 CAS 前 ⇒ "RA 计数 ≥ 未 ACK FAIL
   // 数"在任何观察点成立（A1 已领写权，递增不会因迟到路径泄漏）。
   Atomics.add(arena.words, RETIRED_FAIL_UNACKED, 1);
@@ -200,7 +200,7 @@ export function evaluateOkRecovery(
     return "delayed";
   }
   try {
-    // H1前初检只用于快返；engine可已复用，持锁后必须重验完整门链。
+    // H1前初检只用于快返；primary可已复用，持锁后必须重验完整门链。
     if (!recoveryGatesMet(arena, state, slot, gen)) return "gates-not-met";
     // 槽保持 OK 到下次分配；H1 内查询空闲表，防重复事件二次 push。
     let cursor = u32(Atomics.load(arena.words, FREE_HEAD));

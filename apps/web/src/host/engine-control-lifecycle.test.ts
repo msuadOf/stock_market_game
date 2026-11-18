@@ -158,16 +158,16 @@ async function withConfiguredOwner(run: (fixture: {
   const control = engine.sent[0].controlPort as MessagePort;
   const memory = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true }), words = new Int32Array(memory.buffer);
   Atomics.store(words, CAPACITY, 4); Atomics.store(words, GEN_BITS, 29); Atomics.store(words, FREE_HEAD, FREE_HEAD_EMPTY | 0);
-  if (phase === "configured") control.postMessage({ type: "facadeEngineSubstrate", module: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])), memory,
+  if (phase === "configured") control.postMessage({ type: "facadePrimarySubstrate", module: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])), memory,
     layout: { baseAddr: 0, headerWords: HEADER_WORDS, slotStride: SLOT_STRIDE, joinStride: JOIN_STRIDE, capacity: 4, genBits: 29 }, diagnostics: false });
   else if (phase === "wait-death" || phase === "publisher") {
-    control.postMessage({ type: "facadeEngineMemory", allocationId: 1, memory });
-    if (phase === "publisher") control.postMessage({type:"facadeEngineDeath",allocationId:1,primary:{engine:{workerId:0,address:4200},ingress:{workerId:0xffffffff,address:4456},publisher:{workerId:0xfffffffe,address:4712},death:{address:4100,bytes:4}}});
-    control.postMessage({ type: "facadeEngineConfiguration", allocationId: 1, module: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
+    control.postMessage({ type: "facadePrimaryMemory", allocationId: 1, memory });
+    if (phase === "publisher") control.postMessage({type:"facadePrimaryDeath",allocationId:1,primary:{primary:{workerId:0,address:4200},ingress:{workerId:0xffffffff,address:4456},publisher:{workerId:0xfffffffe,address:4712},death:{address:4100,bytes:4}}});
+    control.postMessage({ type: "facadePrimaryConfiguration", allocationId: 1, module: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])),
       layout: { baseAddr: 0, headerWords: HEADER_WORDS, slotStride: SLOT_STRIDE, joinStride: JOIN_STRIDE, capacity: 4, genBits: 29 }, diagnostics: false,
       waitAbort: { address: 4096, bytes: 1 }, waitDeath: { address: 4100, bytes: 4 } });
   }
-  else if (phase === "registered") control.postMessage({ type: "facadeEngineMemory", allocationId: 1, memory });
+  else if (phase === "registered") control.postMessage({ type: "facadePrimaryMemory", allocationId: 1, memory });
   try {
     for (let count = 0; count < 8; count++) await setImmediate();
     assert.equal(posted.some((value) => value.type === "configured"), phase === "configured" || phase === "wait-death" || phase === "publisher", JSON.stringify(posted));

@@ -1413,22 +1413,22 @@ struct TombstoneDeathWord {
 #[cfg(target_family = "wasm")]
 #[derive(serde::Serialize)]
 struct TombstonePrimaryLayout {
-    engine: TombstonePrimaryRecord,
+    primary: TombstonePrimaryRecord,
     ingress: TombstonePrimaryRecord,
     publisher: TombstonePrimaryRecord,
     death: TombstoneDeathWord,
 }
 
-/// 在 setup/restore 前初始化并绑定 engine 的主 Worker tombstone。
+/// 在 setup/restore 前初始化并绑定 primary 的主 Worker tombstone。
 #[cfg(target_family = "wasm")]
 #[wasm_bindgen]
 pub fn wasm_tombstone_init_primary() -> Result<JsValue, JsValue> {
-    let (engine, ingress, publisher, death) =
+    let (primary, ingress, publisher, death) =
         libos::thread_facade::init_tombstone_primary().map_err(JsValue::from_str)?;
     let layout = TombstonePrimaryLayout {
-        engine: TombstonePrimaryRecord {
+        primary: TombstonePrimaryRecord {
             worker_id: 0,
-            address: engine,
+            address: primary,
         },
         ingress: TombstonePrimaryRecord {
             worker_id: u32::MAX,
