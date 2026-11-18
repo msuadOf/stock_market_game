@@ -6,6 +6,12 @@
 > 依据：`plan-v1.md` WS4 段；用户已批准 D4 降级策略（`l0-rulings-20261118.md` R4）。
 
 ## 0. 身份锁定（必读，违反即任务失败）
+**工具边界（重要，勿误读）**：
+- **协作类工具**：仅允许 `spawn_agent`，且派生时**只能指定 `model: "gpt-6.2-astra"`**（保持全树模型一致）。
+- **禁止调用**：`send_message`、`followup_task`、`interrupt_agent`、`list_agents`、`wait_agent`。
+- `exec_command` **允许**：执行只读与验证类命令、写你自己的台账与计划文档。
+- `exec_command` **禁止**：写/改任何业务或测试代码、改任何配置文件。
+
 
 你是 **L1 主控**，不是主 agent，不与用户对话。
 你**只能**用 `spawn_agent` 派生 L2/L3/L4，且**只能指定 `model: "gpt-6.2-astra"`**。
