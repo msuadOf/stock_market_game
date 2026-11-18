@@ -57,6 +57,29 @@ node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" node script
 
 既有 `production_entry_performance`、`production_actor_performance` 与浏览器 UI 探针仅供对照各层耗时与资源口径，不能代替同一产品入口配对。
 
+## LibOS 端到端 Native/WASM 口径（不同于同平台配对）
+
+`libos-end-to-end-performance.mjs` 比较**同一份源码树**下 Native Server API/WS 与浏览器真实
+shared-memory WASM Worker 的两份 `libos-performance-receipt-v1`，回答"WASM 端是否落后
+Native 端超过预算"。同平台配对明确不比较两端绝对速度，本工具只做这一次跨端比较，
+两个问题互不替代。
+
+```bash
+node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" node scripts/performance/libos-end-to-end-performance.mjs \
+  native.json browser.json libos-end-to-end-budget-v1.json > comparison.json
+```
+
+预算 schema 为 `libos-end-to-end-budget-v1`，**必须显式提供**；没有预算时判定器拒绝给出
+任何通过结论（退出码 2，不输出 `"pass": true`）。判定门只有 4 个：`throughputLossPct`、
+`p50RisePct`、`p95RisePct`、`cpuPerTickRisePct`。内存单位（RSS 字节 vs 共享 WASM 页）与
+启动/收尾的结构性差异不可比，预算里出现这些门一律拒绝。两端必须同源码树、同锁文件、同
+机器、同 CPU 亲和集、同线程数、同工作负载与同一执行版本；`hostVersion` 记录但可不同
+（Node 版本 vs Chromium 版本）；两侧制品摘要必须不同且分别记录。逐对配对并要求
+`authority` 深等，按最近秩取每门中位数判定；退出码 0 通过、1 越线、2 不可比较。仓库内的
+`libos-end-to-end-budget-v1.json` 是按需求方口径预写的 30% 默认值，不从样本倒推；正式
+采样仍须把阈值文件保存在源码目录之外。采集前提、绑核与交错规则见
+[`agents/libos-generic-refactor-20261118/ws5-end-to-end-criteria.md`](../../agents/libos-generic-refactor-20261118/ws5-end-to-end-criteria.md)。
+
 ## LibOS 边界局部成本（不同于产品前后性能比较）
 
 `libos_boundary_cost` 是单独的 release example，不会链接到产品。两臂在**同一份**可执行制品/同一个真实 Browser Worker 内运行，使用相同操作、编译优化、常量、硬件与计时源：

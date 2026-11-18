@@ -50,3 +50,13 @@ WASM_PKG=/absolute/verification-pkg node scripts/run-long-validation.mjs 300000 
 - **强制终止**：闸门保持关闭，由生产 supervisor 对真实 Child Worker 调用 native terminate；记录实际调用，拒绝 drain 并报告 unknown。这不证明底层已执行 TLS/stack destructor，也不等同于前一条 cleanup 抛错。
 
 通过正常验收要求确认 raw 销毁调用与回执链，不声称直接逐字节验证底层分配器或宿主 RSS。上述新增场景当前只写了代码，尚未编译或运行。
+
+## API 漂移守卫
+
+本夹具不在任何 tsconfig 内，`tsc -b` 覆盖不到；LibOS 去项目化改名（`engine` → `primary`、
+reclaimer 线程名 `engine-deferred-drop` → `libos-deferred-drop`）曾让夹具三处静默漂移，
+只在真实 Chromium 里才爆出来。现由 `scripts/libos-browser-fixture-api.test.mjs`
+用 TypeScript AST 强制：supervisor 构造点必须传 `primary`、不得传 `engine`、不得调用
+`bootstrapEngine`、线程角色不得为 `engine`、布局不得取 `'engine'` 字段，且本目录与
+`agents/libos-contract/browser-perf` 不得残留旧 reclaimer 线程名。改动 LibOS 浏览器侧
+公开 API 名称时，先跑该守卫。
