@@ -1,0 +1,108 @@
+# LibOS
+
+**Native / WASM 共用的执行设施。** 把「OS 线程 + std」与「共享内存 + Worker +
+Atomics」两种执行底座的差异收敛到同一套 API 之后：调用方写一份代码，
+不需要为平台写条件编译。
+
+LibOS 只处理执行设施——时钟、线程、阻塞等待、死亡通知、有界后台析构与
+分配器选型。**它不依赖撮合、游戏会话或具体宿主**，可以在本仓库之外独立消费。
+
+## 平台矩阵
+
+| 目标 | 时钟 | 线程 | 阻塞等待 | 后台析构 |
+| --- | --- | --- | --- | --- |
+| Native（`target_family` 非 wasm） | `std::time::Instant` | `std::thread` | OS 线程阻塞 + 热态自旋窗口 | 专用后台线程 FIFO |
+| `wasm32-unknown-unknown` | `env.host_clock_now` 协调者共享时间线 | `facade_slot` 槽协议（共享内存 + Atomics） | 共享内存 `Atomics.wait` | 主线程内联释放（`FullInline`） |
+
+两端的**语义契约一致**：同一套失败分类、同一套 deadline 语义、同一套
+提交面。差异只体现在「由谁提供底层能力」：Native 由 OS 提供，
+WASM 由宿主经 env import 提供。
+
+## 快速开始
+
+### 1. 依赖
+
+```toml
+[dependencies]
+libos = { path = "../libos" }   # 同仓库消费；workspace 外用法见下
+```
+
+### 2. Native：安装进程分配器（可选，但推荐）
+
+LibOS **不注册**全局分配器，由使用者显式安装：
+
+```rust
+#[global_allocator]
+static ALLOC: libos::allocator::PROCESS_ALLOCATOR = libos::allocator::PROCESS_ALLOCATOR;
+```
+
+### 3. 等待与超时（两端同一套 API）
+
+```rust
+use libos::wait::{Receiver, WaitFailure};
+use std::time::Duration;
+
+// 只有协调者有 deadline；正常 worker 空闲不构成故障。
+match receiver.recv_deadline(Duration::from_millis(50)) {
+    Ok(value) => { /* 交付 */ }
+    Err(WaitFailure::Deadline { waited }) => { /* 显式超时， waited 是诊断值 */ }
+    Err(WaitFailure::Disconnected) => { /* 非关停断连仍交付缓冲 */ }
+    Err(other) => { /* 其余失败分类显式处理，不得静默吞掉 */ }
+}
+```
+
+### 4. 后台析构（两端同一套提交面）
+
+```rust
+use libos::deferred_drop::{defer, DeferredDropDegradation};
+
+defer(expensive_value);                       // 只移交所有权，不重试
+match libos::deferred_drop::degradation() {
+    Some(DeferredDropDegradation::SpawnFailed { os_errno }) => { /* Native 专用线程创建失败，已退化为同步释放 */ }
+    Some(DeferredDropDegradation::UnexpectedDisconnected) => { /* 后端曾退出，已退化为同步释放 */ }
+    None => { /* 正常 */ }
+}
+```
+
+### 5. WASM：宿主必须提供的能力
+
+WASM 端没有 OS 线程，宿主需经 env import 提供：
+
+- `env.host_clock_now() -> f64`：绝对毫秒（`performance.timeOrigin +
+  performance.now()`），用于协调者共享时间线。
+- futex 导入：供共享内存 `Atomics.wait` 阻塞使用。
+- `facade_slot_init(容量)`：在首次 `spawn` 之前由 bootstrap 调用。
+
+TypeScript 侧对应实现在本仓库 `packages/libos/browser/`（Worker 装配、
+共享槽协议、时钟绑定），**不属于本 crate 的编译单元**。
+
+## feature
+
+| feature | 默认 | 作用 |
+| --- | --- | --- |
+| `verification-harness` | 关 | 启用四合同（`wait_api` / `deferred_reclamation` / `worker_handle` / `construction_cleanup`）的同源验证夹具。不影响生产二进制。 |
+| `native-async` | 关 | Native 侧异步等待支持（`wake_epoch` 的 tokio 后端）。仅在非 wasm 目标可用。 |
+
+## 设计约束
+
+- **不静默吞错**：所有失败都有显式分类并暴露给调用方；禁止空 `catch`、
+  禁止用默认值掩盖异常。
+- **窄面**：除平台矩阵所列，LibOS 不为 std 原语另包一层。
+- **零业务语义**：不引入交易、结算、存档或撮合概念。
+- **去项目化**：公开 API、错误文本与文档不使用任何单一项目的内部术语。
+
+## 目录
+
+| 路径 | 内容 |
+| --- | --- |
+| `src/` | Rust crate：时钟、线程、等待、停止、通知、析构、分配器 |
+| `browser/` | TypeScript 执行机制（WASM 宿主侧）；Native 不使用本目录 |
+| `examples/` | 边界成本与 wait_api 合同示例 |
+| `tests/` | 四合同 + 术语守卫 + 通用库品质守卫 |
+| `consumer-probe/` | workspace 外的独立消费证明（最小 crate） |
+
+## 相关文档
+
+- 各模块的 `//!`  rustdoc：`cargo doc -p libos --no-deps --open`
+- 浏览器执行后端：`browser/README.md`
+- 四合同定义：本仓库 `agents/libos-contract/`

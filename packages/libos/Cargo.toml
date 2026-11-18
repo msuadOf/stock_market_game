@@ -5,6 +5,12 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 publish.workspace = true
+# 离开本仓库也要能自描述：描述、入口文档、检索关键词与分类、代码位置。
+description = "Native/WASM 共用的执行设施：时钟、线程、阻塞等待、死亡通知与有界后台析构，统一 API 屏蔽两端差异。"
+readme = "README.md"
+keywords = ["wasm", "native", "threads", "atomics", "facade"]
+categories = ["no-std", "wasm", "concurrency"]
+repository = "https://github.com/msuadOf/stock_market_game"
 
 [features]
 verification-harness = []
