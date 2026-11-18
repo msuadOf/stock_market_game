@@ -45,10 +45,20 @@
 
 ## 5. 模型重试记录
 
-截至本文件写入，`spawn_agent(model="step-5-preview")` 已被拒 **8 次**
-（探针 `probe_retry_1` … `probe_retry_8`），错误稳定为
-`Unknown model step-5-preview`，可用集固定为
+截至 2026-11-18 13:02 CST，`spawn_agent(model="step-5-preview")` 已被拒
+**14 次**（探针 `probe_retry_1` … `probe_retry_14`），
+时间跨度 **08:45 → 13:02（约 4 小时 17 分）**，错误稳定为
+`Unknown model step-5-preview`，可用集始终固定为
 `gpt-6.2-sol / gpt-6.2-astra / gpt-6.1-terra / gpt-6.1-sol / claude-opus-4-7-1`。
+
+重试节奏：本回合内以 2–4 分钟间隔持续重试，期间穿插只读核查
+（不是空转等待）。期间机器 load 从 45+ 降到 9.01，**模型可用性与机器负载无关**，
+可排除"机器忙导致模型不可用"的解释。
+
+**结论：这是账号/框架侧的模型授权问题，不是本仓库可控的瞬时抖动。**
+`spawn_agent` 的工具说明里列有 `step-5-preview`，但 runtime 的可指定集合
+与之不一致——说明文档集合 ≠ 运行时集合。
+按用户裁定 R5，L0 继续重试，不换模型、不派实施代理。
 
 ## 6. 环境与资产补充核查（12:5x，只读）
 
