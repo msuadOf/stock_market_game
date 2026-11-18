@@ -17,3 +17,15 @@ test("并发controller提交的合法回执保持known commit，不被本地落�
   assert.equal(parseRestoreCommit(receipt,"1"),"6");
   assert.equal(parseRestoreCommit(receipt,"8"),"6");
 });
+
+test("RemoteRestoreFailure 用显式字段承载 outcome，不得依赖 parameter property", { timeout: 10000 }, () => {
+  const cause = new Error("根因");
+  const failure = new RemoteRestoreFailure("rejected", "远程读档失败", { cause });
+  assert.ok(failure instanceof Error);
+  assert.equal(failure.name, "Error");
+  assert.equal(failure.message, "远程读档失败");
+  assert.equal(failure.outcome, "rejected");
+  assert.equal(failure.cause, cause);
+  assert.equal(Object.hasOwn(failure, "outcome"), true);
+  assert.equal(new RemoteRestoreFailure("unknown", "x").outcome, "unknown");
+});

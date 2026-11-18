@@ -1,6 +1,12 @@
 import { observerOrdinal } from "./observer-resync.ts";
 export class RemoteRestoreFailure extends Error {
-  constructor(readonly outcome: "rejected" | "unknown", message: string, options?: ErrorOptions) { super(message, options); }
+  // outcome 必须是显式声明的实例字段：项目开启 erasableSyntaxOnly，TS parameter
+  // property 在 Node strip-only 模式下直接报 TS1294，且对外可观测形状不能被语法糖隐藏。
+  readonly outcome: "rejected" | "unknown";
+  constructor(outcome: "rejected" | "unknown", message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.outcome = outcome;
+  }
 }
 export async function remoteRestoreJson(fetcher: typeof fetch, url: string, init: RequestInit): Promise<unknown> {
   let response: Response;
