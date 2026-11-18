@@ -7,9 +7,15 @@
 //! 由调用线程释放值，不等待入队；阻塞 send 不属于生产提交面。
 //! Backoff 无超时，生产错误处理不凭空释放已入队任务；验证端的
 //! FIFO marker 与 deadline 等待不是 WASM 生产等待点。
-//! //! 两端差异：Native 用专用后台线程做 FIFO 回收；WASM 无线程可用，
-//! //! 退化为主线程内联释放（`FullInline`），并可通过 `DeferredDropDegradation`
-//! //! 观测后端退化。两端共用同一个提交面与同一个有界队列契约。
+//! 两端差异：两端都由**专用后台 Worker** 做 FIFO 回收，共用同一个有界队列与
+//! 同一个提交面；差别只在 owner 的生命周期归属——
+//! - **Native**：owner 是进程级后端，`defer` 直接提交，正常返回 `Queued`；
+//!   后端退化（建线程失败 / 消费者意外退出）经 `DeferredDropDegradation` 观测，
+//!   并退化为同步释放。
+//! - **WASM**：owner 是**共享 Memory 的 host Worker 独占**句柄
+//!   （`start_wasm_reclaimer` / `close_wasm_reclaimer`），同 Memory 换代不得销毁它。
+//!   `defer` 在 owner 未启动 / 已关闭时返回 `RejectReason` 而不是伪造回收证明；
+//!   `close_wasm_reclaimer` 正常完成返回 `true`，从未启动返回 `false`（不是回收证明）。
 
 #[cfg(any(test, feature = "verification-harness"))]
 mod verification;

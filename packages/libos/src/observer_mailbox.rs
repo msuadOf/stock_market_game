@@ -1,6 +1,6 @@
 //! 有界观察邮箱，只转移值；不等待消费者读取或确认，不决定满载后的处理策略。
-//! //! 两端差异：Native 与 WASM 使用同一份 `std::sync::mpsc` 有界邮箱实现，
-//! //! 无平台分支；容量与满载语义在两端一致。
+//! 两端差异：Native 与 WASM 使用同一份 `std::sync::mpsc` 有界邮箱实现，
+//! 无平台分支；容量与满载语义在两端一致。
 
 use std::num::NonZeroUsize;
 use std::sync::mpsc;
