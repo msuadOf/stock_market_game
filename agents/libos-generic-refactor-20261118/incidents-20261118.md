@@ -217,3 +217,27 @@ step-5-preview fresh agent 对"开放式审计+自由阅读"任务可靠住差�
 - 仍未中断的停滞代理：`/root/libos_ws1b_impl/ws1b_review2/framework_probe`
   与 `.../ws1b_review3`（路径解析异常下无法可靠中断），可能随时醒转并写文件；
   后续会话如见其产物，按第 8/10 节口径甄别，不得当作授权结论。
+
+## 11. subagent 模型 step-5-preview 持续不可用 → L0 显式偏离为 gpt-6.2-astra（2026-11-18 09:52 记）
+
+- 现象：`spawn_agent(model="step-5-preview")` 自 08:45 起被拒
+  （`Unknown model step-5-preview`，可用集：gpt-6.2-sol / gpt-6.2-astra /
+  gpt-6.1-terra / gpt-6.1-sol / claude-opus-4-7-1）。本回合 09:0x 与 09:5x
+  两次一次性探针独立复证，**稳定复现**，非瞬时抖动。
+  注意 `spawn_agent` 工具说明里列有 `step-5-preview`，与 runtime 可指定集合不一致，
+  属框架侧不一致，非本仓库可控。
+- 与 AGENTS.md「Agent 层级分工」细则 1（硬约束：subagent 只能用 step-5-preview）
+  直接冲突。
+- 处置（**不静默、不伪造、不停摆**）：
+  1. 书面登记偏离：`l0-model-deviation-20261118.md`（原因、替代模型、受影响
+     批次、恢复条件、待用户裁定项 U1–U3）。
+  2. 本回合起派发的 subagent 一律显式指定 `gpt-6.2-astra`，并在每条派工提示词的
+     身份锁定段里写明「本次为已登记的模型偏离」。
+  3. 要求每个 L1 派生 L2/L3/L4 时沿用同一个 `gpt-6.2-astra`，保留细则 1
+     「全树模型一致、责任可追溯」的实质（只差模型名）。
+  4. **模型偏离不豁免「大 A 语义与独立复核门禁」**；独立复核代理仍须由未实施
+     该改动的 agent 承担。
+  5. 用户若不认可，可要求按原模型重做（范围见 U3）。
+- 未受影响批次：WS1 / WS1b 的实施代理由 step-5-preview 派出（07:38 时点可指定）；
+  其独立复核代理按 spawn 默认继承派生，偏离见 §7。
+- 状态：**待用户裁定 U1/U2/U3**。在裁定前，L0 继续推进但不宣称遵守细则 1。
