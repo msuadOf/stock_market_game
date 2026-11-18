@@ -158,12 +158,12 @@ const engineInitializer = createFacadeEngineInitializer({
 });
 
 function bindPrimaryTransport(value: unknown): void {
-  if (initializedTransport) throw new Error("engine transport 只允许绑定一次");
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("engine transport 必须是对象");
+  if (initializedTransport) throw new Error("primary transport 只允许绑定一次");
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("primary transport 必须是对象");
   const source = value as Record<string, unknown>;
   if (Object.keys(source).sort().join(",") !== "controlPort,dataPort,instanceId,type" || source.type !== "bindPrimaryTransport"
     || !Number.isSafeInteger(source.instanceId) || Number(source.instanceId) < 1
-    || !(source.controlPort instanceof MessagePort) || !(source.dataPort instanceof MessagePort)) throw new Error("engine transport 字段无效");
+    || !(source.controlPort instanceof MessagePort) || !(source.dataPort instanceof MessagePort)) throw new Error("primary transport 字段无效");
   initializedTransport = true;
   businessPort = source.dataPort;
   engineControlPort = source.controlPort;
@@ -1142,7 +1142,7 @@ self.addEventListener("message", (event: MessageEvent<unknown>) => {
   }
   try { bindPrimaryTransport(event.data); }
   catch (error) {
-    const detail = error instanceof Error ? error : new Error("engine transport 失败", { cause: error });
+    const detail = error instanceof Error ? error : new Error("primary transport 失败", { cause: error });
     if (typeof self.reportError === "function") self.reportError(detail);
     else queueMicrotask(() => { throw detail; });
   }
