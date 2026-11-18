@@ -811,8 +811,15 @@ export async function createTauriHost(setup: SessionSetup, seed: bigint): Promis
         try { await bindObserverListeners(); }
         catch (error) {
           const errors: unknown[] = [error];
-          for (const release of [eventUnlisten, failureUnlisten]) {
-            try { release?.(); } catch (cleanup) { errors.push(cleanup); }
+          // bindObserverListeners 可能只绑定成功其中一个监听器；上面的守卫把两者窄化成
+          // null，而 TS 的控制流分析不会因 await 调用重置该窄化，于是数组元素类型退化成
+          // null、可选调用再把 null 剥成 never（TS2349）。这里显式恢复真实类型
+          // （UnlistenFn | null）并用显式 null 判定替代可选调用：既修类型，也避免把
+          // "未绑定" 悄悄当作 "无需清理"。
+          const pendingReleases: (UnlistenFn | null)[] = [eventUnlisten, failureUnlisten];
+          for (const release of pendingReleases) {
+            if (release === null) continue;
+            try { release(); } catch (cleanup) { errors.push(cleanup); }
           }
           eventUnlisten = null; failureUnlisten = null;
           throw new AggregateError(errors, "实际Tauri观察重挂失败");
