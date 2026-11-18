@@ -46,7 +46,7 @@ export function createFacadePrimaryHandshake(options: { readonly port: MessagePo
       }
       if (value !== null && typeof value === "object" && (value as Record<string, unknown>).type === "facadePrimaryDeathRegistered") {
         const source = value as Record<string, unknown>;
-        if (!deathStarted || deathRegistered || started || Object.keys(source).sort().join(",") !== "allocationId,type" || source.allocationId !== 1) throw new Error("DEAD 登记确认提前、重复或身份错误");
+        if (!deathStarted || deathRegistered || started || Object.keys(source).sort().join(",") !== "allocationId,type" || source.allocationId !== 1) throw new Error("primary DEATH 登记确认提前、重复或身份错误");
         deathRegistered = true;
         if (timer !== undefined) { timers.clearTimeout(timer); timer = undefined; }
         const done = resolve; resolve = undefined; reject = undefined; done?.();
@@ -76,7 +76,7 @@ export function createFacadePrimaryHandshake(options: { readonly port: MessagePo
       });
     },
     registerDeath(primary: unknown): Promise<void> {
-      if (!memoryRegistered || deathStarted || started || closed) throw new Error("DEAD 只允许在 Memory 登记后登记一次");
+      if (!memoryRegistered || deathStarted || started || closed) throw new Error("primary DEATH 只允许在 Memory 登记后登记一次");
       deathStarted = true;
       return new Promise<void>((done, failed) => {
         resolve = done; reject = failed;

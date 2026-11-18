@@ -82,3 +82,17 @@ test("等待中 dispose 显式 reject，重复 configure/messageerror 不留下�
   g.port.dispatchEvent(new Event("messageerror")); await assert.rejects(pending, /messageerror/);
   assert.equal(g.port.closes, 1); assert.equal(g.timers.size, 0);
 });
+
+test("death 登记链路文案与 facadePrimaryDeath 术语一致，不混用 DEAD", { timeout: 10000 }, async () => {
+  const f = fixture();
+  // 未登记 Memory 就登记 DEATH：守卫消息必须带 primary DEATH 前缀，与 registerDeath 的等待超时文案同术语。
+  assert.throws(() => f.handshake.registerDeath({}), /primary DEATH 只允许在 Memory 登记后登记一次/);
+  const memory = f.handshake.registerMemory(f.substrate.memory);
+  f.port.emit({ type: "facadePrimaryMemoryRegistered", allocationId: 1 });
+  await memory;
+  // 主侧回了一个身份错误的 DEATH 登记确认：失败文案同样必须带 primary DEATH 前缀。
+  const death = f.handshake.registerDeath({});
+  f.port.emit({ type: "facadePrimaryDeathRegistered", allocationId: 2 });
+  await assert.rejects(death, /primary DEATH 登记确认提前、重复或身份错误/);
+  assert.equal(f.port.closes, 1);
+});
