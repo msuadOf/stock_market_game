@@ -49,3 +49,35 @@
 （探针 `probe_retry_1` … `probe_retry_8`），错误稳定为
 `Unknown model step-5-preview`，可用集固定为
 `gpt-6.2-sol / gpt-6.2-astra / gpt-6.1-terra / gpt-6.1-sol / claude-opus-4-7-1`。
+
+## 6. 环境与资产补充核查（12:5x，只读）
+
+### 6.1 Chromium 实际可用（推翻了旧记录）
+- `/snap/bin/chromium`、`/usr/bin/chromium-browser` 均在 PATH 中；
+  `~/.cache/ms-playwright/` 有 `chromium-1243`、`chromium_headless_shell-1243`、`ffmpeg-1011`。
+- 即 WS0 基线里「环境缺 chromium」的阻塞项**在当前机器上不成立**。
+  WS4 的浏览器侧合同**具备可运行条件**，不应再以「缺 chromium」为由降级。
+- 既有可用的真实浏览器 fixture：`scripts/fixtures/libos-wait-api-browser.mjs`
+  （真实 Chromium Worker + 按 wasm import 采样点注入时钟，明确不使用墙钟猜测竞态）。
+  **但该文件目前是孤儿**：全仓无任何调用方（`grep -rn "libos-wait-api-browser"` 零命中）。
+
+### 6.2 WS4 浏览器合同运行入口确认不存在
+- 全仓 grep `deferred-contract` / `deferredContract`：**零命中**。
+- `run.mjs` 只存在于两个 agents 工作目录：
+  `agents/wasm-tombstone-followup/browser-fixture/run.mjs`、
+  `agents/libos-contract/browser-perf/run.mjs`（后者是 perf harness，
+  参数为 `[name, output, browserBin, policyPath]`，不是合同入口）。
+- 结论：`plan-v1.md` WS4 验收里写的「browser 严格合同 `run.mjs --deferred-contract`
+  由红转绿」**入口需从零重建**。这与交接摘要的判断一致，现由 L0 实测确认。
+- **对 WS4 派工的影响**：第一阶段侦察必须把「重建入口的成本」列为独立评估项；
+  若成本高，按 D4 走显式豁免登记（Native 侧证据 + 豁免说明），不得静默跳过。
+
+### 6.3 wasm32 构建
+- `cargo +nightly-2026-09-05 build -p libos --target wasm32-unknown-unknown`
+  通过，18 条 warning，与既有记录一致。
+
+### 6.4 deferred_reclamation 合同是 feature 门控的（重要）
+- 不带 feature：`tests/deferred_reclamation_contract.rs` 编译出 **0 个用例**
+  （极易误判为"没有测试"或"已通过"）。
+- 带 `--features verification-harness`：**3 个用例**。
+- WS4 派工单与验收命令必须显式带 `--features verification-harness`。
