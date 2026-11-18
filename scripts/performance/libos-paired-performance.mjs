@@ -200,6 +200,18 @@ export function compareLibosPerformance(baseline, candidate, thresholds) {
   };
 }
 
+// 端到端口径（Native vs 浏览器 WASM 同源码树）复用同一套收据校验与指标定义，
+// 避免两处口径漂移；跨目标比较在 libos-end-to-end-performance.mjs 中单独判定。
+export const PERFORMANCE_GATES = GATES;
+
+export function validateLibosReceipt(value, version) {
+  return validateReceipt(value, version, new Set());
+}
+
+export function libosReceiptMetrics(sample) {
+  return metrics(sample);
+}
+
 function readJson(filename, maxBytes) {
   const fd = openSync(filename, constants.O_RDONLY | constants.O_NONBLOCK);
   try {

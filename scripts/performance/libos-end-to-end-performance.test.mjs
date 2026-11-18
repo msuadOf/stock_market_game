@@ -1,0 +1,155 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { compareLibosEndToEndPerformance } from "./libos-end-to-end-performance.mjs";
+
+const H = "a".repeat(64);
+const GATES = ["throughputLossPct", "p50RisePct", "p95RisePct", "cpuPerTickRisePct"];
+
+function budget(overrides = {}) {
+  return { schema: "libos-end-to-end-budget-v1", gates: { throughputLossPct: 30, p50RisePct: 30, p95RisePct: 30, cpuPerTickRisePct: 30, ...overrides } };
+}
+
+function receipt(target, variant, overrides = {}) {
+  const browser = target === "browser";
+  const context = {
+    target,
+    platform: "linux-x64",
+    machineId: "bench-1",
+    host: browser ? "browser-worker-shared-wasm" : "native-server-api-ws",
+    hostVersion: browser ? "Chromium 130" : process.version,
+    executionVersion: H,
+    toolchain: "rustc 1.82.0",
+    profile: "release",
+    features: ["production"],
+    cpuSet: [1, 2, 3, 4],
+    workerCount: 4,
+    workloadSha256: H,
+    warmupTicks: 12,
+    measuredTicks: 40,
+    ...(overrides.context ?? {}),
+  };
+  return {
+    schema: "libos-performance-receipt-v1",
+    sourceSha: "1".repeat(40),
+    sourceTreeSha256: H,
+    lockSha256: H,
+    artifactSha256: browser ? "b".repeat(64) : "c".repeat(64),
+    context,
+    samples: Array.from({ length: 3 }, (_, i) => ({
+      pairId: `pair-${i}`,
+      measurementId: `${target}-${variant}-${i}`,
+      elapsedNs: 80_000_000,
+      cpuNs: 100_000_000,
+      memoryPeak: browser ? 360 : 16_777_216,
+      startupNs: 30_000_000,
+      shutdownNs: 20_000_000,
+      tickNs: Array(40).fill(1_000_000),
+      authority: {
+        firstCommittedTick: 13, lastCommittedTick: 52, lastCommittedSeq: 71,
+        readyReceiptSha256: H, factsSha256: H, activeGroups: 1,
+        deskExchanges: ["Shanghai", "Shenzhen"], playerAccepts: 1, npcOrders: 2,
+        ...(overrides.authority ?? {}),
+      },
+      ...(overrides.sample ?? {}),
+    })),
+    ...(overrides.top ?? {}),
+  };
+}
+
+test("缺少预算时拒绝给出任何通过结论", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser), /预算/);
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, {}), /预算/);
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, { schema: "other", gates: budget().gates }), /schema/);
+  const missing = budget();
+  delete missing.gates.p95RisePct;
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, missing), /门槛/);
+});
+
+test("同源码树两端按 30% 线判定，等价实现全部门通过", () => {
+  const report = compareLibosEndToEndPerformance(receipt("native", "native"), receipt("browser", "browser"), budget());
+  assert.equal(report.schema, "libos-end-to-end-comparison-v1");
+  assert.equal(report.pass, true);
+  assert.deepEqual(report.failures, []);
+  for (const gate of GATES) assert.equal(report.medianRegressionPct[gate], 0);
+  assert.deepEqual(report.memoryUnits, { native: "rss-bytes", browser: "wasm-pages" });
+});
+
+test("任一门越线即失败，并按中位数逐门报告", () => {
+  const browser = receipt("browser", "browser");
+  for (const sample of browser.samples) sample.tickNs.fill(1_400_000);
+  const report = compareLibosEndToEndPerformance(receipt("native", "native"), browser, budget());
+  assert.equal(report.pass, false);
+  assert.deepEqual(report.failures.map(({ gate }) => gate), ["p50RisePct", "p95RisePct"]);
+  assert.equal(report.medianRegressionPct.p50RisePct, 40);
+  assert.equal(report.medianRegressionPct.throughputLossPct, 0);
+});
+
+test("拒绝把内存、启动或收尾门槛混入端到端预算", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget({ memoryRisePct: 30 })), /门槛/);
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget({ startupRisePct: 30 })), /门槛/);
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget({ shutdownRisePct: 30 })), /门槛/);
+});
+
+test("拒绝不同源码树、锁文件、机器、CPU 集、线程数、工作负载或执行版本", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  const cases = [
+    [(side) => { side.sourceSha = "2".repeat(40); }, /源码/],
+    [(side) => { side.sourceTreeSha256 = "d".repeat(64); }, /源码树/],
+    [(side) => { side.lockSha256 = "e".repeat(64); }, /锁文件/],
+    [(side) => { side.context.machineId = "bench-2"; }, /context.machineId/],
+    [(side) => { side.context.cpuSet = [5, 6, 7, 8]; }, /context.cpuSet/],
+    [(side) => { side.context.workerCount = 8; }, /context.workerCount/],
+    [(side) => { side.context.workloadSha256 = "f".repeat(64); }, /context.workloadSha256/],
+    [(side) => { side.context.executionVersion = "g".repeat(64); }, /context.executionVersion/],
+  ];
+  for (const [mutate, pattern] of cases) {
+    const other = receipt("browser", "browser");
+    mutate(other);
+    assert.throws(() => compareLibosEndToEndPerformance(native, other, budget()), pattern);
+  }
+});
+
+test("两端制品摘要必须不同且都记录，宿主版本可不同", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  browser.artifactSha256 = native.artifactSha256;
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget()), /制品/);
+  const other = receipt("browser", "browser");
+  other.context.hostVersion = "Chromium 131";
+  const report = compareLibosEndToEndPerformance(native, other, budget());
+  assert.equal(report.pass, true);
+});
+
+test("拒绝受理轨迹不同、配对缺失或方向颠倒的样本", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  browser.samples[1].authority.factsSha256 = "b".repeat(64);
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget()), /authority/);
+  const shifted = receipt("browser", "browser");
+  shifted.samples[1].pairId = "pair-other";
+  assert.throws(() => compareLibosEndToEndPerformance(native, shifted, budget()), /pair/);
+  const swapped = receipt("browser", "browser");
+  swapped.context.target = "native";
+  assert.throws(() => compareLibosEndToEndPerformance(native, swapped, budget()), /target/);
+});
+
+test("命令行缺少预算文件时以不可判定退出，不输出通过结论", () => {
+  const script = path.join(path.dirname(fileURLToPath(import.meta.url)), "libos-end-to-end-performance.mjs");
+  let failure;
+  try {
+    execFileSync(process.execPath, [script, "native.json", "browser.json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) { failure = error; }
+  assert.ok(failure, "缺少预算文件必须失败");
+  assert.equal(failure.status, 2);
+  assert.match(failure.stderr, /预算/);
+  assert.ok(!failure.stdout.includes('"pass": true'));
+});
