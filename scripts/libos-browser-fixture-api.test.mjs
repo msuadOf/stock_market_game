@@ -62,7 +62,8 @@ it("浏览器夹具与性能台账不得残留旧 reclaimer 线程名", { timeou
   const stale = [];
   for (const root of roots) {
     for (const entry of await readdir(root, { withFileTypes: true })) {
-      if (!entry.isFile()) continue;
+      // 只扫会被执行或加载的文件：Markdown 需要如实登记历史旧名，不在此列。
+      if (!entry.isFile() || entry.name.endsWith(".md")) continue;
       const absolute = path.join(root, entry.name);
       const bytes = await readFile(absolute, "utf8");
       if (bytes.includes("engine-deferred-drop")) stale.push(absolute);
