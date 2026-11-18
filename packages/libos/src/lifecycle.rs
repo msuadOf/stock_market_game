@@ -1,5 +1,8 @@
 //! 永久停止的执行层协议。调用方决定何时永久停止并提供唤醒消息；
 //! LibOS 不了解任何业务阶段或可重试 Abort。
+//! //! 两端差异：Native 经 `std::sync::mpsc::Sender` 发送唤醒消息；
+//! //! WASM 侧唤醒由宿主提供的 env import 完成，LibOS 只保留同一套
+//! //! `ShutdownWake` 构造与析构语义。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;

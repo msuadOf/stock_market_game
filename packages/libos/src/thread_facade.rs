@@ -1,23 +1,23 @@
-//! 线程门面（wasm 线程抽象层 R4a 阶段 1）。
+//! 线程门面：向 LibOS 与宿主提供同一套 `spawn` / `join` /
+//! `available_parallelism` 生产使用面，屏蔽两端线程模型差异。
 //!
-//! 设计锚：`.tmp/wasm-thread-abstraction-design-input.md` §0（窄面硬约束）/
-//! §1.1（std::thread 生产使用面 = spawn/join/available_parallelism 三项）/
-//! §1.3（其余 std 原语 wasm 原生可用——不得包一层）。
+//! 通用职责：调用方以与 `std::thread` 相同的语义创建与汇合线程，
+//! 不需要为平台写条件编译。
 //!
-//! - **native**：`pub use std::thread::{Builder, JoinHandle,
-//!   available_parallelism}`——编译期符号别名，零运行期间接；native 逐指令
-//!   等价由 asm 对照留证（agents/wasm-thread-r4a/）。
-//! - **wasm32**：阶段 2 槽协议接线（设计 §12-14）——spawn/join 经
-//!   `crate::facade_slot` 协议核心 + `WasmFacadePlatform`（env import 面）。
-//!   运行时前置：宿主 bootstrap 先调 `facade_slot_init`（容量 2×(G+N+2)）
-//!   划拨 arena；未初始化的 spawn = 显式 Unsupported。Web 产品宿主缺省启用
-//!   产品 World 必须先完成宿主初始化，不支持在门面内回退到串行管线。
-//!   available_parallelism（§1.1 T3）维持显式 Unsupported。
+//! 两端差异：
+//! - **Native**：`pub use std::thread::{Builder, JoinHandle,
+//!   available_parallelism}`——编译期符号别名，零运行期间接。
+//! - **WASM**：经 `crate::facade_slot` 槽协议接线，`spawn` / `join` 走
+//!   共享内存 + Atomics，由宿主经 `WasmFacadePlatform` 提供 env import 面。
+//!   运行时前置：宿主 bootstrap 先调 `facade_slot_init`
+//!   （容量 2×(G+N+2)），之后才能 spawn。
 //!
-//! **为什么 mpsc/Mutex/Condvar 不进门面**（§0 推论 + §1.3 结论）：std 同步
-//! 原语在「+atomics + build-std + 共享线性内存」产物里由 std 原生提供
-//! （futex 同一代码路径，wasm 与 native 同源），包一层只会在 native 引入
-//! 运行期间接——直接违反 §0。门面只收编 wasm 真正缺的三个符号。
+//! 除上述三项外，其余 std 同步原语在 wasm32-unknown-unknown 原生可用，
+//! LibOS 不再包一层——窄面是硬约束，不是偏好。
+// 设计锚：`.tmp/wasm-thread-abstraction-design-input.md` §0（窄面硬约束）/
+// §1.1（std::thread 生产使用面 = spawn/join/available_parallelism 三项）/
+// §1.3（其余 std 原语 wasm 原生可用——不得包一层）；native 逐指令等价由 asm
+// 对照留证（agents/wasm-thread-r4a/）；WASM 侧槽协议接线见设计 §12-14。
 
 // ---------------------------------------------------------------------------
 // native：编译期符号别名（§0——零运行期间接；asm 对照留证于 agents 台账）。

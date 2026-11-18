@@ -1,4 +1,7 @@
 //! 独立唤醒字。它不是数据通道，不携带业务顺序、确认或丢失含义。
+//! //! 两端差异：Native 在启用 `native-async` feature 时用 `tokio::sync::Notify`
+//! //! 支撑异步等待者；WASM 与未启用该 feature 时只用原子字，
+//! //! `WakeEpoch` 的公开语义在两端一致。
 
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 

@@ -7,6 +7,9 @@
 //! 由调用线程释放值，不等待入队；阻塞 send 不属于生产提交面。
 //! Backoff 无超时，生产错误处理不凭空释放已入队任务；验证端的
 //! FIFO marker 与 deadline 等待不是 WASM 生产等待点。
+//! //! 两端差异：Native 用专用后台线程做 FIFO 回收；WASM 无线程可用，
+//! //! 退化为主线程内联释放（`FullInline`），并可通过 `DeferredDropDegradation`
+//! //! 观测后端退化。两端共用同一个提交面与同一个有界队列契约。
 
 #[cfg(any(test, feature = "verification-harness"))]
 mod verification;

@@ -1,23 +1,25 @@
-//! 时钟门面（wasm 线程抽象层 R4a 阶段 1）。
+//! 时钟门面：向 LibOS 与宿主提供同一个 `Instant` 类型，屏蔽两端取时差异。
 //!
-//! 设计锚：`.tmp/wasm-thread-abstraction-design-input.md` §6.1.3-2（时钟层
-//! 窄门面）/ §7.3.2（env.host_clock_now 白名单）/ §7.3.3 + §8.3（跨
-//! Worker timeOrigin 映射，启动时差内含）。
+//! 通用职责：调用方只依赖 `Instant` / `Duration` 语义，不关心底层取时来源，
+//! 也不需要为平台写条件编译。
 //!
-//! - **native**：`pub use std::time::Instant`——编译期同义 re-export，零
-//!   运行期间接（§0 硬约束：native 逐指令等价，asm 对照留证于
-//!   agents/wasm-thread-r4a/）。
-//! - **wasm32**：std `Instant::now` 在 wasm32-unknown-unknown 必 panic
-//!   （std `sys/time/unsupported`，§6.1.1 F1/N1——两工具链同构）。本门面
-//!   经唯一时间 import `env.host_clock_now`（f64 ms，JS bootstrap =
-//!   performance.timeOrigin + performance.now()）换算到**协调者共享时间线**。
+//! 两端差异：
+//! - **Native**：`pub use std::time::Instant`——编译期同义 re-export，
+//!   零运行期间接。
+//! - **WASM**：std `Instant::now` 在 wasm32-unknown-unknown 必 panic
+//!   （std `sys/time/unsupported`）。本门面经唯一时间 import
+//!   `env.host_clock_now`（f64 绝对 ms，JS bootstrap =
+//!   `performance.timeOrigin + performance.now()`）换算到**协调者共享时间线**。
 //!
-//! wasm 语义（§8.3 公式）：`host_clock_now(w) = A_w − timeOrigin_c`，其中
+//! WASM 语义：`host_clock_now(w) = A_w − timeOrigin_c`，其中
 //! `A_w = timeOrigin_w + now_w`（JS 侧已合成，Rust 只见绝对 ms）。协调者
 //! 首次取时锚定 `ORIGIN`（CAS 一次，子 Worker 永不覆写——读到非零即沿用
-//! 协调者时间线；启动时差已内含于 timeOrigin_w，无成对读数固化偏差）。
-//! 每 Worker 内单调性由 performance.now 单调性保证；跨 Worker 对齐为
+//! 协调者时间线；启动时差已内含于 `timeOrigin_w`，无成对读数固化偏差）。
+//! 每 Worker 内单调性由 `performance.now` 单调性保证；跨 Worker 对齐为
 //! **诊断级精度**（µs~ms 量级，不作协议判据——协议等待全用时长累计）。
+// 设计锚：`.tmp/wasm-thread-abstraction-design-input.md` §6.1.3-2（时钟层窄门面）/
+// §7.3.2（env.host_clock_now 白名单）/ §7.3.3 + §8.3（跨 Worker timeOrigin 映射，
+// 启动时差内含）；asm 对照留证于 agents/wasm-thread-r4a/。
 
 // ---------------------------------------------------------------------------
 // native：编译期同义 re-export（§0——零运行期间接；asm 对照留证）。

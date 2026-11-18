@@ -1,4 +1,8 @@
 //! Native 执行器的邮箱和时钟接线；不决定业务节拍、到期策略或每轮工作量。
+//!
+//! 两端差异：本模块**只在 Native 目标且启用 `native-async` feature 时编译**。
+//! WASM 端没有异步运行时可用，直接使用 `wake_epoch` 的原子字后端与
+//! `wait` 的同步收件接口；本模块不参与 WASM 构建，也不为 WASM 提供替身。
 
 use crate::clock::Instant;
 use tokio::sync::mpsc::UnboundedReceiver;
