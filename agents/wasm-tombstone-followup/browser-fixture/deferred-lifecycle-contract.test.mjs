@@ -4,7 +4,7 @@ import { assertDeferredLifecycleContract, deferredLifecycleModes as mode } from 
 
 const id = { workerId: 1, slot: 0, gen: 9 };
 const ready = { type: 'ready' };
-const spawned = { type: 'childSpawn', runtimeName: 'engine-deferred-drop', ...id };
+const spawned = { type: 'childSpawn', runtimeName: 'libos-deferred-drop', ...id };
 const exited = { type: 'childExit', ...id };
 const drained = { type: 'childrenDrained', activeChildren: 0, manifestEntries: 0, pendingRecovery: 0 };
 const counters = { children: 0, protocolEntries: 0, pendingRecovery: 0 };

@@ -16,7 +16,7 @@ self.onmessage = async ({data}) => {
     mode = data.mode;
     fixture = data.fixture;
     const memory = createFacadeSharedMemory({isolated: self.crossOriginIsolated});
-    bindFacadeThreadEnvironment({memory, role:'engine', postControl: message => data.controlPort.postMessage(message)});
+    bindFacadeThreadEnvironment({memory, role:'primary', postControl: message => data.controlPort.postMessage(message)});
     const module = await WebAssembly.compileStreaming(fetch('/agents/wasm-tombstone-followup/browser-fixture/pkg/web_wasm_bg.wasm'));
     instantiateFacadeModule(glue, module, memory);
     const primary = glue.wasm_tombstone_init_primary();

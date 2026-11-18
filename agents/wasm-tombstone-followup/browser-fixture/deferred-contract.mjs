@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-const workerRuntimeName = 'engine-deferred-drop';
+const workerRuntimeName = 'libos-deferred-drop';
 
 function readOutcome(evidence) {
   assert.equal(evidence.failure, undefined, '正常析构不应触发宿主故障清理');

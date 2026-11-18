@@ -7,7 +7,7 @@ const results = { events: [] as unknown[], failure: undefined as unknown };
 Object.assign(window, { results });
 const engine = new Worker(new URL('./engine.ts', import.meta.url), {type:'module'});
 const supervisor = createEngineSupervisor({
-  engine,
+  primary: engine,
   createChildWorker: () => {
     if (fixture === 'deferred-lifecycle' && mode === 4) throw new Error('LIBOS_RECLAIMER_SPAWN_DENIED_PROBE');
     return new Worker(new URL('./child.ts', import.meta.url), {type:'module'});
@@ -59,4 +59,4 @@ engine.addEventListener('message', event => {
     })();
   } else results.events.push(event.data);
 });
-supervisor.bootstrapEngine({type:'start',mode,fixture});
+supervisor.bootstrapPrimary({type:'start',mode,fixture});

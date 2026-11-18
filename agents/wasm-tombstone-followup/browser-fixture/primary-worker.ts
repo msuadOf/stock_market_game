@@ -4,7 +4,7 @@ import { createFacadeSharedMemory, instantiateFacadeModule } from '../../../apps
 self.onmessage = async ({data}) => {
   if (data.type === 'engine') {
     const memory = createFacadeSharedMemory({isolated:self.crossOriginIsolated});
-    bindFacadeThreadEnvironment({memory,role:'engine',postControl() { throw new Error('primary fixture 禁止 spawn'); }});
+    bindFacadeThreadEnvironment({memory,role:'primary',postControl() { throw new Error('primary fixture 禁止 spawn'); }});
     const module = await WebAssembly.compileStreaming(fetch('/agents/wasm-tombstone-followup/browser-fixture/pkg/web_wasm_bg.wasm'));
     instantiateFacadeModule(glue,module,memory);
     const primary = glue.wasm_tombstone_init_primary();

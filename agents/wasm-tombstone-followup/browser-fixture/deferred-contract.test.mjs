@@ -5,7 +5,7 @@ import { assertDeferredReclamationContract, assertKnownDeferredObservation } fro
 function candidate() {
   return { events: [
     { type: 'ready' },
-    { type: 'childSpawn', runtimeName: 'engine-deferred-drop', workerId: 1, slot: 0, gen: 1 },
+    { type: 'childSpawn', runtimeName: 'libos-deferred-drop', workerId: 1, slot: 0, gen: 1 },
     { type: 'childExit', workerId: 1, slot: 0, gen: 1, activeChildren: 0, manifestEntries: 1, pendingRecovery: 1 },
     { type: 'childrenDrained', activeChildren: 0, manifestEntries: 0, pendingRecovery: 0 },
     { type: 'verification-result', children: 0, protocolEntries: 0, pendingRecovery: 0,

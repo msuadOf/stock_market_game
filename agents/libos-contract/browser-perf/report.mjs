@@ -5,7 +5,7 @@ export const profiles = Object.freeze({
   'spawn-join': { children: ['libos-perf-join'], operations: 1, windows: { 'spawn-join-result': 'elapsedNs', 'spawn-join-retired': 'retiredNs' } },
   'message-handoff': { children: ['libos-perf-handoff'], operations: 512, windows: { 'message-handoff': 'elapsedNs' } },
   'shutdown-wake': { children: ['libos-perf-stop', 'libos-perf-stop'], operations: 1, windows: { 'shutdown-wake': 'elapsedNs' } },
-  deferred: { children: ['engine-deferred-drop'], operations: 32, windows: { 'queued-drop-return': 'elapsedNs', 'queued-drop-complete': 'completedNs' } },
+  deferred: { children: ['libos-deferred-drop'], operations: 32, windows: { 'queued-drop-return': 'elapsedNs', 'queued-drop-complete': 'completedNs' } },
 });
 
 function key({ workerId, slot, gen }) {

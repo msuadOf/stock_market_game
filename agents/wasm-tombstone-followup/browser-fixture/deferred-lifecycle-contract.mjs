@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-const reclaimerName = 'engine-deferred-drop';
+const reclaimerName = 'libos-deferred-drop';
 const panicSentinel = 'LIBOS_RECLAIMER_PANIC_PROBE';
 
 export const deferredLifecycleModes = Object.freeze({

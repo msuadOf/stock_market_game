@@ -40,7 +40,7 @@ async function observe() {
   let reportGate!: () => void;
   const gateEntered = new Promise<void>((resolve) => { reportGate = resolve; });
   const supervisor = createEngineSupervisor({
-    engine,
+    primary: engine,
     createChildWorker() {
       const child = new Worker(new URL("./join-lifecycle-child.ts", import.meta.url), { type: "module" });
       children.push(observeTermination(child));
@@ -72,7 +72,7 @@ async function observe() {
   }
 
   try {
-    await exchange("ready", () => supervisor.bootstrapEngine({ type: "start" }));
+    await exchange("ready", () => supervisor.bootstrapPrimary({ type: "start" }));
     trace.stage = "configured";
     const { memory, layout } = supervisor.getSubstrate();
     const input = mode === "normal" ? 0xA701 : mode === "cleanup-failure" ? 0xA702 : 0xA703;
