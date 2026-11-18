@@ -61,11 +61,26 @@ WS4 是本轮唯一有真实语义风险的工作流。L0 要求**先 plan 再 T
 
 - wasm32 构建：`cargo +nightly-2026-09-05 build -p libos --target wasm32-unknown-unknown`
 - 验收基线：`cargo test -p libos` 91/0；
+  `cargo test -p libos --features verification-harness` 94/0；
   `cargo test -p libos --test terminology_guard` 5/5；
   `node --test scripts/libos-browser-boundary.test.mjs` 5/5。
-- 历史记录：browser 侧 deferred contract 的**运行入口已不存在**，需先重建；
-  WS0 基线里 deferred reclamation browser 合同**预期为红**。
-  请以当前树实测为准，不要照抄历史结论。
+- **⚠ `deferred_reclamation` 合同是 feature 门控的**：不带
+  `--features verification-harness` 时 `tests/deferred_reclamation_contract.rs`
+  编译出 **0 个用例**，极易误判为"没有测试/已通过"。你的一切判红/判绿
+  **必须显式带 `--features verification-harness`**。
+- **⚠ Chromium 实际可用**（L0 实测）：`/snap/bin/chromium`、
+  `/usr/bin/chromium-browser` 在 PATH 中，且
+  `~/.cache/ms-playwright/` 有 `chromium-1243` 与 headless shell。
+  旧记录里"环境缺 chromium"的阻塞项**不成立**，不得再以此为降级理由。
+- **⚠ browser 侧 deferred contract 运行入口确认不存在**（L0 实测）：
+  全仓 grep `deferred-contract` / `deferredContract` 零命中；`run.mjs` 只存在于
+  `agents/wasm-tombstone-followup/browser-fixture/` 与
+  `agents/libos-contract/browser-perf/`（后者是 perf harness，非合同入口）。
+  另 `scripts/fixtures/libos-wait-api-browser.mjs` 是**孤儿**（无调用方），
+  但它是可参考的真实 Chromium 合同 fixture 形态。
+- 因此 Q5（重建入口的成本）是本阶段**重点评估项**：若重建成本高，
+  按 D4 走显式豁免登记（Native 侧证据 + 豁免原因与影响），
+  **不得静默跳过，也不得以"缺 chromium"为由降级**。
 - 本机 load 45+（他人占用）；`cargo test -p libos` 全量可能很慢，
   优先定向跑 `--test deferred_reclamation` 之类的单合同（若存在）。
 
