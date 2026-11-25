@@ -13,7 +13,7 @@ use engine::runtime::publication::{
 use engine::runtime::{StockIdx, StockPublic};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::time::Instant;
+use libos::clock::Instant;
 
 /// 合成分片（recent_prices 512 档——B 口径量级的观测面负载）。
 /// 战役收袋维护注：字段面随 StockPublic 演进（刀 2b Arc 化+扩
@@ -95,7 +95,7 @@ fn main() {
     for _ in 0..readers {
         let publication = Arc::clone(&publication);
         let stop = Arc::clone(&stop);
-        handles.push(std::thread::spawn(move || {
+        handles.push(libos::thread_facade::Builder::new().spawn(move || {
             let mut latencies_ns: Vec<u64> = Vec::with_capacity(1 << 20);
             let mut last_tick = 0u64;
             let mut regressions = 0u64;
@@ -110,7 +110,7 @@ fn main() {
                 last_tick = last_tick.max(version.tick);
             }
             (latencies_ns, regressions)
-        }));
+        }).expect("启动读者"));
     }
     let started = Instant::now();
     for t in 1..=ticks {

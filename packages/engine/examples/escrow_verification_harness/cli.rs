@@ -80,7 +80,7 @@ impl Budget {
             Self::One => Ok(1),
             Self::Two => Ok(2),
             Self::Four => Ok(4),
-            Self::Auto => std::thread::available_parallelism()
+            Self::Auto => libos::thread_facade::available_parallelism()
                 .map(usize::from)
                 .map_err(|error| format!("cannot resolve auto thread budget: {error}")),
         }

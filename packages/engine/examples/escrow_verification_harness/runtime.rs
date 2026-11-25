@@ -1145,7 +1145,7 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
+    #[cfg(libos_unix)]
     #[test]
     fn workspace_path_validation_rejects_parent_escape_and_outside_symlink() {
         use std::os::unix::fs::symlink;

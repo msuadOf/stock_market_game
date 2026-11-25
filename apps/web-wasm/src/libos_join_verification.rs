@@ -20,7 +20,7 @@ pub fn verification_worker_handle_spawn(input: u32) -> Result<u32, JsValue> {
                 input ^ 0x5A5A
             })
             .map_err(|error| JsValue::from_str(&format!("WorkerHandle::spawn 失败：{error}")))?;
-        let join_index = handle.join_index();
+        let join_index = handle.join_index().ok_or_else(|| JsValue::from_str("Worker 缺少 join 槽位"))?;
         *owner = Some(handle);
         Ok(join_index)
     })

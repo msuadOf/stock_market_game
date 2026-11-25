@@ -175,13 +175,13 @@ impl<T: Send + 'static> WorkerHandle<T> {
     }
 
     /// 真实 Worker 故障验证读取实际槽号；产品 runtime 不看 slot。
-    /// Native 端不使用槽协议，返回 0；WASM 端返回实际配对 join 槽索引。
+    /// Native 为 None；WASM 为 Some(实际配对 join 槽索引)。
     #[cfg(feature = "verification-harness")]
-    pub fn join_index(&self) -> u32 {
+    pub fn join_index(&self) -> Option<u32> {
         #[cfg(target_family = "wasm")]
-        return self.0.join_index();
+        return Some(self.0.join_index());
         #[cfg(not(target_family = "wasm"))]
-        return 0;
+        return None;
     }
 }
 

@@ -7,6 +7,9 @@ fn main() {
     } else {
         flags.push("libos_native");
     }
+    if family.split(',').any(|f| f == "unix") {
+        flags.push("libos_unix");
+    }
     if os == "linux" {
         flags.push("libos_linux");
     }

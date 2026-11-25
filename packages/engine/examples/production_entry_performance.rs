@@ -12,10 +12,10 @@ use engine::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use libos::clock::Instant;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs, process,
-    time::Instant,
 };
 
 #[derive(Deserialize)]
