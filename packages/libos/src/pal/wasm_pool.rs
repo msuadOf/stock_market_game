@@ -7,12 +7,15 @@
 //! - G4：threads-xform 为每个实例分配的栈/TLS 是否足以避免踩栈。
 
 use core::num::NonZeroUsize;
-use core::sync::atomic::AtomicU32;
+use core::sync::atomic::{
+    AtomicU32, AtomicU64,
+    Ordering::{AcqRel, Acquire, Relaxed, Release},
+};
 use core::time::Duration;
 
 use super::ports::{
-    FaultRecord, FutexWaitOutcome, RawClock, RawEntry, RawFault, RawFutex, RawJoin, RawJoinFailure,
-    RawThread, RawThreadConfig, SleepFailure, SpawnFailure, WaitForbidden,
+    FaultCode, FaultRecord, FutexWaitOutcome, RawClock, RawEntry, RawFault, RawFutex, RawJoin,
+    RawJoinFailure, RawThread, RawThreadConfig, SleepFailure, SpawnFailure, WaitForbidden,
 };
 
 /// 浏览器 WASM 平台后端（零大小类型）。
@@ -117,16 +120,53 @@ impl RawThread for WasmPoolPal {
     }
 }
 
+// 每个故障码占一个永久候选槽，使竞争方可以代为发布已填好的根因。
+// 线程号 0 直接编码在公布字的高位，保留完整 u64 编号范围。
+const CODES: u32 = 1 << 16;
+static CANDIDATES: [AtomicU64; CODES as usize] = [const { AtomicU64::new(0) }; CODES as usize];
+static FAULT: AtomicU32 = AtomicU32::new(0);
+static REPORTS: AtomicU64 = AtomicU64::new(0);
+
 impl RawFault for WasmPoolPal {
-    fn report(_record: FaultRecord) {
-        todo!()
+    fn report(record: FaultRecord) {
+        REPORTS
+            .try_update(Relaxed, Relaxed, |n| {
+                Some((n + 1).min(1 + u64::from(u32::MAX)))
+            })
+            .unwrap();
+        if FAULT.load(Acquire) == 0 {
+            let code = u32::from(record.code.0);
+            let slot = if record.thread_id == 0 {
+                CODES + code
+            } else {
+                let _ = CANDIDATES[code as usize].compare_exchange(
+                    0,
+                    record.thread_id,
+                    AcqRel,
+                    Acquire,
+                );
+                code
+            };
+            let _ = FAULT.compare_exchange(0, slot + 1, AcqRel, Acquire);
+        }
+        Self::wake_all(&FAULT);
     }
 
     fn poll() -> Option<FaultRecord> {
-        todo!()
+        let value = FAULT.load(Acquire).checked_sub(1)?;
+        let code = value as u16;
+        Some(FaultRecord {
+            code: FaultCode(code),
+            thread_id: if value < CODES {
+                CANDIDATES[usize::from(code)].load(Relaxed)
+            } else {
+                0
+            },
+            cascade: (REPORTS.load(Relaxed) - 1) as u32,
+        })
     }
 
-    fn wait_while_healthy(_timeout: Option<Duration>) -> Result<FutexWaitOutcome, WaitForbidden> {
-        todo!("对共享内存里的熔断字等待")
+    fn wait_while_healthy(timeout: Option<Duration>) -> Result<FutexWaitOutcome, WaitForbidden> {
+        Self::wait32(&FAULT, 0, timeout)
     }
 }
