@@ -102,6 +102,16 @@ enum StopDelivery {
 }
 
 pub fn shutdown_wake(wrapped: bool) -> u64 {
+    shutdown_wake_observed(wrapped, |ready| ready.send(0).unwrap(), |_| {}, || {})
+}
+
+/// Observers in the standalone Chromium probe bracket the real stop protocol.
+pub fn shutdown_wake_observed(
+    wrapped: bool,
+    receiver_ready: impl Fn(&mpsc::Sender<usize>) + Copy + Send + 'static,
+    before_stop: impl FnOnce([usize; 2]),
+    after_stop: impl FnOnce(),
+) -> u64 {
     let abort = host_stop_word();
     let receive = move |rx: &Receiver<u32>, stop: &AtomicBool| {
         if wrapped {
@@ -125,15 +135,13 @@ pub fn shutdown_wake(wrapped: bool) -> u64 {
     let handles = [rx_a, rx_b].map(|rx| {
         let (ready, done, stop) = (ready_tx.clone(), done_tx.clone(), stop.clone());
         WorkerHandle::spawn(STOP_NAME.to_owned(), move || {
-            ready.send(()).expect("报告 worker 就绪");
+            receiver_ready(&ready);
             assert_eq!(receive(&rx, &stop), None, "哨兵不能作为业务值交付");
             done.send(rx).expect("报告硬停止完成");
         })
         .expect("必须启动真实 Worker")
     });
-    for _ in 0..2 {
-        ready_rx.recv().expect("未取得双 worker 就绪");
-    }
+    before_stop([0, 1].map(|_| ready_rx.recv().expect("未取得双 worker 就绪")));
     let start = Instant::now();
     match &mut delivery {
         StopDelivery::Facade(wake) => wake.sever(&stop, &mut a, &mut b),
@@ -149,6 +157,7 @@ pub fn shutdown_wake(wrapped: bool) -> u64 {
             b.clear();
         }
     }
+    after_stop();
     let stopped = [0, 1].map(|_| done_rx.recv().expect("缺少停止回执"));
     let elapsed = clock_ns(start);
     assert!(stop.load(Ordering::SeqCst) && a.is_empty() && b.is_empty());

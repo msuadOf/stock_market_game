@@ -11,9 +11,16 @@ self.onmessage = ({ data: { settings, port, test } }) => {
     if (test === 52) {
       wasm.init_channel_bench();
       result = {};
-      for (const [op, name] of ["clock-now","buffered-recv","idle-deadline","spawn-join","message-handoff","shutdown-wake"].entries()) {
-        const count = [65536, 8192, 64, 16, 256, 16][op];
+      for (const [op, name] of ["clock-now","buffered-recv","idle-deadline","spawn-join","message-handoff","shutdown-parked","shutdown-unparked"].entries()) {
+        const count = [65536, 8192, 64, 16, 256, 16, 16][op];
+        const before = wasm.checkedStops();
+        const stops = [];
         const sample = (facade) => {
+          if (op >= 5) {
+            const ns = Array.from({ length: count }, () => wasm.channel_batch(op, facade, 1));
+            stops.push({ facade, ns });
+            return ns.reduce((a, b) => a + b, 0) / count;
+          }
           if (op < 3) return wasm.libos_benchmark_batch([0,1,3][op], facade, count) / count;
           if (op === 3) {
             const start = performance.now();
@@ -30,7 +37,8 @@ self.onmessage = ({ data: { settings, port, test } }) => {
           else { direct = sample(0); facade = sample(1); }
           rows.push({ direct, facade });
         }
-        result[name] = { count, rows };
+        if (op >= 5 && wasm.checkedStops() - before !== (rows.length + 1) * 2 * count) throw new Error("missing verified stop");
+        result[name] = { count, rows, ...(op >= 5 && { stops }) };
       }
     } else if (test === 7) {
       result = {};

@@ -27,7 +27,8 @@ await once(server, "listening");
 let browser;
 let performancePassed = true;
 try {
-  browser = await chromium.launch({ executablePath: browserBin, headless: true });
+  browser = await chromium.launch({ executablePath: browserBin, headless: true,
+    args: !ids.length || ids.includes("52") ? ["--js-flags=--allow-natives-syntax"] : [] });
   console.log(JSON.stringify({ browser: browser.version(), wasmSha256: createHash("sha256").update(assets.get("/pal.wasm")[1]).digest("hex"), load: (await readFile("/proc/loadavg", "utf8")).trim(),
     affinity: (await readFile("/proc/self/status","utf8")).match(/^Cpus_allowed_list:\s+(.+)$/m)[1] }));
   const cases = ids.length ? ids.map(Number) : [

@@ -53,12 +53,44 @@ pub extern "C" fn channel_batch(op: u32, wrapped: bool, count: u32) -> f64 {
     if op == 4 {
         channel_bench::handoff(wrapped, count) as f64
     } else {
-        assert_eq!(op, 5);
-        (0..count).map(|_| channel_bench::shutdown_wake(wrapped) as f64).sum()
+        assert!(matches!(op, 5 | 6));
+        (0..count).map(|_| shutdown_sample(wrapped, op == 5) as f64).sum()
     }
 }
 
 #[no_mangle]
 pub extern "C" fn init_channel_bench() {
     libos::wait::init_wasm_wait(0, 0, 500, 500).unwrap();
+}
+
+fn shutdown_sample(wrapped: bool, parked: bool) -> u64 {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    extern "C" {
+        fn probe_current_wait_word() -> usize;
+    }
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn probe_check_waiters(first: usize, second: usize, parked: bool);
+    }
+    // One coordinator per probe memory; shutdown_wake_observed joins both
+    // receivers before the next sample. Spin only in the unparked fixture.
+    static MAY_RECEIVE: AtomicBool = AtomicBool::new(false);
+    MAY_RECEIVE.store(false, Ordering::Relaxed);
+    channel_bench::shutdown_wake_observed(
+        wrapped,
+        move |ready| {
+            ready.send(unsafe { probe_current_wait_word() }).unwrap();
+            if !parked {
+                while !MAY_RECEIVE.load(Ordering::Acquire) {
+                    std::hint::spin_loop();
+                }
+            }
+        },
+        |[a, b]| unsafe { probe_check_waiters(a, b, parked) },
+        || {
+            if !parked {
+                MAY_RECEIVE.store(true, Ordering::Release);
+            }
+        },
+    )
 }

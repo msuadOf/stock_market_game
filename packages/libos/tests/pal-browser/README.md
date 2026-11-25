@@ -15,6 +15,8 @@ node scripts/run-long-validation.mjs 300000 -- taskset -c 8,36,37,39,42,43,49,50
 
 性能组在同一实例内交替直连和 PAL，31 对，以每对相对差的中位数判定 5% 预算。直连 spawn/join 同样经过 Control Worker、创建独立实例、执行任务、销毁 TLS 和栈，收到回执后，用裸共享字解除等待。冷队列使用一槽 sync_channel，校验每个载荷及唤醒人数；100 Desk 压测包含额外一名 Group 参与者，观测每拍末位到达。二者分别运行 64 拍。
 
+公共门面的第 52 项将关停分开计量。独立探针的私有 std 暴露当前线程 parker 的真实等待字地址。Chromium 测试入口用 V8 的 AtomicsNumWaitersForTesting 只读观察：已阻塞组须在两个不同等待字上各看到一个 waiter；未阻塞组须看到两个零，且两名接收者在发送完停机消息后才获准进入收件。两组都从发布停机前计时至收到两名接收者的退出回执，线程 join 在计时窗外。每臂每对平均 16 次独立关停，原始纳秒值随收据输出。该测试专用 intrinsic 只在本地 Chromium 合同运行器开启。
+
 ### 宿主接线
 
 `wasm-pal-host` 启用冷路径宿主 ABI，`pal-probe` 另启用独立验证导出。RawThread 的闭包和完成槽始终在同一份共享内存中，传给宿主的是由 Rust 转移一次的执行引用。适配器负责为每个逻辑任务提供新的 wasm-bindgen 实例、同一共享内存以及独立的导入环境。Worker 可以执行多项任务，成功 join 以前必须完成 std TLS 析构和实例栈回收。池使用独立的 Control Worker，达到并发需求时扩池，空闲溢出 Worker 在 1 秒后回收。

@@ -31,8 +31,22 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
       };
     }
   }
-  const wasm = createInstance({ libos_pal: imports, env: { host_clock_now: () => performance.timeOrigin + performance.now(), benchmark_relative_now: () => performance.now() } }, { module, memory, thread_stack_size: stack });
-  return { ...wasm,
+  let checkedStops = 0;
+  function checkWaiters(first, second, parked) {
+    if (!first || !second || first === second || (first | second) % 4 !== 0) throw new Error("invalid std parker words");
+    const words = new Int32Array(memory.buffer);
+    const deadline = performance.now() + 5000;
+    for (;;) {
+      if (waiters(words, first >>> 2) === Number(parked) && waiters(words, second >>> 2) === Number(parked)) break;
+      if (!parked || performance.now() >= deadline) throw new Error("unexpected receiver waiter count");
+    }
+    checkedStops++;
+  }
+  // Chromium test intrinsic only in the loopback fixture. Unlike notify, this
+  // observation leaves both actual mpsc wait queues undisturbed.
+  const waiters = test === 52 ? new Function("view", "index", "return %AtomicsNumWaitersForTesting(view, index)") : null;
+  const wasm = createInstance({ libos_pal: imports, env: { probe_check_waiters: checkWaiters, host_clock_now: () => performance.timeOrigin + performance.now(), benchmark_relative_now: () => performance.now() } }, { module, memory, thread_stack_size: stack });
+  return { ...wasm, checkedStops: () => checkedStops,
     libos_pal_enter(token) {
       if ((test === 7 || test === 52) && token === 1) wasm.direct_run(); else wasm.libos_pal_enter(token);
     },
