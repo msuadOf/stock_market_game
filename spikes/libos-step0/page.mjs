@@ -15,6 +15,8 @@ function summary(values) {
 function translate(test, msg, busy, mode) {
   const { metrics: m, samples: rawSamples } = msg;
   switch (test) {
+    case "P3":
+      return { joined: m[0], samplesNs: rawSamples };
     case "A1":
       return { completed: m[0], released: m[1], canaryFaults: m[2], arrivedTogether: m[3],
         readyAfterSubmit: m[4], distinctTaskWorkers: m[5], latencyNs: summary(rawSamples), samplesNs: rawSamples };

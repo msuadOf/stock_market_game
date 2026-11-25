@@ -487,6 +487,12 @@ pub fn run_case(case_id: u32) {
         6 => tls_cleanup(&world),
         7 => fault_fanout(&world),
         8 => shrink(&world),
+        9 | 10 => {
+            let desks = if case_id == 9 { 1 } else { 50 };
+            let rows = wake_probe(desks);
+            record(0, rows.len() as u32);
+            samples(&rows.into_iter().flatten().collect::<Vec<_>>());
+        }
         _ => panic!("未知场景"),
     }
 }

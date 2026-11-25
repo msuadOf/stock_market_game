@@ -13,8 +13,21 @@ export const cases = [
   test("A5", "A5", 6), test("A7-R", "A7", 7), test("A9", "A9", 0),
 ];
 
+export const wakeCases = [
+  test("P3-two", "P3", 9, "R", "C"), test("P3-hundred", "P3", 10, "R", "C"),
+];
+
 export function verify({ test, mode, owner, caseId, busyMs }, data) {
   switch (test) {
+    case "P3": {
+      const actors = caseId === 9 ? 3 : 101;
+      assert.equal(data.joined, actors);
+      assert.equal(data.controlWorkers, 1);
+      assert.ok(data.peakWorkers >= actors + 1);
+      assert.equal(data.samplesNs.length, actors * 128);
+      assert.ok(data.samplesNs.every((n) => Number.isSafeInteger(n) && n >= 0));
+      break;
+    }
     case "A1":
       assert.equal(data.completed, 1000);
       assert.equal(data.released, 1000);

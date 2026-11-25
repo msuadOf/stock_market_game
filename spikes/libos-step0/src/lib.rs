@@ -22,6 +22,9 @@ use native as platform;
 #[cfg(target_arch = "wasm32")]
 use wasm as platform;
 
+mod wake_probe;
+pub use wake_probe::wake_probe;
+
 const FAULT_BIT: u32 = 1 << 31;
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 

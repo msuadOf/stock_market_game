@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { runBoundedCommand } from "../../scripts/run-with-deadline.mjs";
-import { cases, verify } from "./assertions.mjs";
+import { cases, verify, wakeCases } from "./assertions.mjs";
 
 const source = dirname(fileURLToPath(import.meta.url));
 const root = resolve(source, "../..");
@@ -148,7 +148,7 @@ async function server() {
 }
 
 async function browserCase(name, cpuSet) {
-  const settings = cases.find((entry) => entry.name === name);
+  const settings = [...cases, ...wakeCases].find((entry) => entry.name === name);
   assert.ok(settings, name);
   const { chromium } = await import(join(pw, "index.mjs"));
   const profile = process.env.TMPDIR;
@@ -161,7 +161,7 @@ async function browserCase(name, cpuSet) {
   const pidFile = join(profile, "chromium.pid");
   const argvFile = join(profile, "chromium.argv");
   const { server: service, url } = await server();
-  const record = { settings, cpuSet, temporary, alias, errors: [], processSamples: [] };
+  const record = { settings, loadBefore: (await read("/proc/loadavg")).trim(), cpuSet, temporary, alias, errors: [], processSamples: [] };
   let browser;
   let browserIdentity;
   let interval;
@@ -250,7 +250,8 @@ async function browserCase(name, cpuSet) {
         return await Promise.race([
           import("/page.mjs").then((page) => page.run(parameters)),
           new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error("页面场景未在 7500ms 内返回")), 7500);
+            const deadline = parameters.test === "P3" ? 45_000 : 7500;
+            timer = setTimeout(() => reject(new Error(`页面场景未在 ${deadline}ms 内返回`)), deadline);
           }),
         ]);
       } finally {
@@ -308,6 +309,7 @@ async function browserCase(name, cpuSet) {
       record.cleanupErrors = cleanupErrors.map(fault);
       event({ failedAt: "cleanup", message: cleanupErrors.map((error) => error.message).join("。") });
     }
+    record.loadAfter = (await read("/proc/loadavg")).trim();
     record.totalElapsedMs = performance.now() - started;
     const errors = primary ? [primary, ...cleanupErrors] : cleanupErrors;
     const combined = cleanupErrors.length
