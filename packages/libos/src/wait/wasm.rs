@@ -103,7 +103,7 @@ impl WaitRuntime for Runtime<'_> {
         if let Some(probe) = self.probe {
             probe.note_sleep();
         }
-        std::thread::sleep(duration);
+        crate::thread_facade::sleep_current(duration);
     }
     fn spin(&self) {
         #[cfg(feature = "verification-harness")]
@@ -113,7 +113,7 @@ impl WaitRuntime for Runtime<'_> {
         std::hint::spin_loop();
     }
     fn host_aborted(&self) -> bool {
-        GLOBAL_ABORT.load(Ordering::SeqCst)
+        GLOBAL_ABORT.load(Ordering::SeqCst) || !<crate::pal::Platform as crate::pal::RawFault>::is_healthy()
     }
     #[cfg(feature = "verification-harness")]
     fn before_blocking_recv(&self) {

@@ -198,12 +198,20 @@ pub fn default_inline_chunk_width() -> io::Result<std::num::NonZeroUsize> {
 #[cfg(not(target_family = "wasm"))]
 pub use crate::pal::native_facade::sleep_current;
 #[cfg(target_family = "wasm")]
-pub use std::thread::sleep as sleep_current;
+pub fn sleep_current(duration: std::time::Duration) {
+    use crate::pal::{Platform, RawClock, SleepFailure};
+    match Platform::sleep(duration) {
+        Ok(()) | Err(SleepFailure::WorldAborted(_)) => {}
+        Err(SleepFailure::Forbidden(_)) => panic!("当前宿主线程禁止阻塞休眠"),
+    }
+}
 /// 请求底座调度器让位；只是调度提示，不保证其他任务被执行，不用于协议正确性。
 #[cfg(not(target_family = "wasm"))]
 pub use crate::pal::native_facade::yield_hint;
 #[cfg(target_family = "wasm")]
-pub use std::thread::yield_now as yield_hint;
+pub fn yield_hint() {
+    <crate::pal::Platform as crate::pal::RawThread>::yield_now()
+}
 /// 当前线程是否正处于 panic 展开中（编译期符号别名，零运行期间接）。
 #[cfg(not(target_family = "wasm"))]
 pub use crate::pal::native_facade::panicking;

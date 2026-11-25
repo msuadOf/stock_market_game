@@ -15,7 +15,8 @@ use super::ports::{
 /// 浏览器 WASM 平台后端（零大小类型）。
 pub(crate) struct WasmPoolPal;
 
-#[link(wasm_import_module = "libos_pal")]
+#[cfg_attr(feature = "pal-probe", link(wasm_import_module = "libos_pal"))]
+#[cfg_attr(not(feature = "pal-probe"), link(wasm_import_module = "env"))]
 extern "C" {
     fn pal_blocking_worker() -> i32;
 }
@@ -76,12 +77,17 @@ impl RawClock for WasmPoolPal {
     #[inline]
     fn now_ns() -> u64 {
         // 宿主先减同一页面原点，避免把 epoch 毫秒转换为纳秒时损失低位。
-        #[link(wasm_import_module = "libos_pal")]
-        extern "C" {
-            fn pal_clock_ns() -> f64;
-        }
+        #[cfg(feature = "pal-probe")]
+        let local = {
+            #[link(wasm_import_module = "libos_pal")]
+            extern "C" {
+                fn pal_clock_ns() -> f64;
+            }
+            unsafe { pal_clock_ns() as u64 }
+        };
+        #[cfg(not(feature = "pal-probe"))]
+        let local = crate::clock::shared_line_nanos();
         static LAST: AtomicU64 = AtomicU64::new(0);
-        let local = unsafe { pal_clock_ns() } as u64;
         local.max(LAST.fetch_max(local, Relaxed))
     }
 

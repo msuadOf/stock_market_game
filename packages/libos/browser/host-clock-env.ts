@@ -47,3 +47,9 @@ export const {
   facade_worker_exit_notify,
   facade_terminate_child,
 } = threadBinding;
+
+/** 浏览器 UI、ServiceWorker 和 PAL 控制 Worker 均不能进入阻塞等待。 */
+export function pal_blocking_worker(): number {
+  return Number(typeof self !== "undefined" && self.constructor.name === "DedicatedWorkerGlobalScope" &&
+    Reflect.get(self, "name") !== "libos-control");
+}
