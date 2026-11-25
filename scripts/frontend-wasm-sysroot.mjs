@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { preparePinnedSysroot } from "./wasm-panic/prepare-sysroot.mjs";
+import { preparePalSysroot } from "../packages/libos/tools/prepare-pal-sysroot.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -14,7 +14,7 @@ async function resolvePinnedRustc() {
   return rustc;
 }
 
-export async function withFrontendWasmSysroot(command, run, { tempRoot = tmpdir(), environment = process.env, resolveRustc = resolvePinnedRustc, prepare = preparePinnedSysroot, compile = execFileAsync, host = process.platform } = {}) {
+export async function withFrontendWasmSysroot(command, run, { tempRoot = tmpdir(), environment = process.env, resolveRustc = resolvePinnedRustc, prepare = preparePalSysroot, compile = execFileAsync, host = process.platform } = {}) {
   if (environment.RUSTC_WRAPPER || command.env.RUSTC_WRAPPER || environment.RUSTC_WORKSPACE_WRAPPER || command.env.RUSTC_WORKSPACE_WRAPPER) throw new Error("existing RUSTC_WRAPPER or RUSTC_WORKSPACE_WRAPPER cannot be combined with the controlled sysroot");
   const temporary = await mkdtemp(path.join(tempRoot, "stock-wasm-sysroot-"));
   try {
