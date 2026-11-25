@@ -153,17 +153,25 @@ impl<A, B> ShutdownWake<A, B> {
             return None;
         }
         self.signal(shutdown);
-        Some(UntransferredCleanup { explicit_wake })
+        Some(UntransferredCleanup {
+            #[cfg(target_family = "wasm")]
+            explicit_wake,
+        })
     }
 }
 
 pub struct UntransferredCleanup {
+    #[cfg(target_family = "wasm")]
     explicit_wake: bool,
 }
 
 impl UntransferredCleanup {
     pub fn report(self, joined: usize, errors: &[String]) {
-        if cfg!(target_family = "wasm") && self.explicit_wake {
+        #[cfg(not(target_family = "wasm"))]
+        crate::pal::native_facade::report_untransferred_cleanup(joined, errors);
+
+        #[cfg(target_family = "wasm")]
+        if self.explicit_wake {
             // 普通 Err 已显式报告；遗漏出口不得假设浏览器可读取 stderr。
             if !errors.is_empty() {
                 panic!("构造guard遗漏显式清理，Drop附加错误={errors:?}");

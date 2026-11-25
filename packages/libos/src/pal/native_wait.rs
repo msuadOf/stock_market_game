@@ -118,7 +118,7 @@ pub fn wait_death_layout() -> Result<crate::wait::WaitWordLayout, String> {
 
 #[cfg(feature = "verification-harness")]
 pub fn verify_host_aborted() -> bool {
-    false
+    super::native_facade::host_aborted()
 }
 
 #[cfg(feature = "verification-harness")]
