@@ -377,7 +377,7 @@ pub(super) fn validate_day_ends(
     Ok(())
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod tests {
     use super::*;
     use crate::runtime::group::{CancelSpec, GroupScript, PlaceSpec, TickPlan};
@@ -767,10 +767,10 @@ mod tests {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 #[path = "diagnostics_report_fault_tests.rs"]
 pub(crate) mod report_fault_tests;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 #[path = "diagnostics_drain_tests.rs"]
 mod drain_tests;

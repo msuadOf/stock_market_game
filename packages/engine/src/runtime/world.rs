@@ -9,10 +9,10 @@
 //!
 //! 代码本体零线程数管理概念：线程数 = G+N(+调用线程)，由世界构造参数决定。
 
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, libos_native))]
 mod native_construction;
 mod prepared_stop;
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, libos_native))]
 pub(crate) use native_construction::{
     fail_next_spawn_after_for_test, fail_next_spawn_with_cleanup_error_for_test,
 };
@@ -1208,7 +1208,7 @@ impl World {
             state.install_plan_seed(prepared_plans.next().expect("全部组已预检"));
             state.install_repurchase_seeds(&initial_repurchase_projections);
             let rx = group_rxs.remove(0);
-            #[cfg(all(test, not(target_family = "wasm")))]
+            #[cfg(all(test, libos_native))]
             if let Some(worker_error) =
                 native_construction::inject_failure(construction.worker_count())
             {
@@ -1257,7 +1257,7 @@ impl World {
         for (s, stock_spec) in stocks.into_iter().enumerate() {
             let s = s as StockIdx;
             let rx = desk_rxs.remove(0);
-            #[cfg(all(test, not(target_family = "wasm")))]
+            #[cfg(all(test, libos_native))]
             if let Some(worker_error) =
                 native_construction::inject_failure(construction.worker_count())
             {
@@ -2970,7 +2970,7 @@ impl World {
             // D4：tick 起点先达交易部（FIFO 保证先于同 tick Ops）——
             // 每 tick 必推进 begin_tick（到期/清算/快照不再依赖 Ops 到达）。
             for tx in &self.desk_txs {
-                #[cfg(all(test, not(target_family = "wasm")))]
+                #[cfg(all(test, libos_native))]
                 crate::session::calendar_entry_cache_tests::record_entry_call(
                     crate::session::calendar_entry_cache_tests::EntryCall::Start,
                 );
@@ -4144,7 +4144,7 @@ impl World {
         )?;
         // ① Drain。
         for tx in &self.desk_txs {
-            #[cfg(all(test, not(target_family = "wasm")))]
+            #[cfg(all(test, libos_native))]
             crate::session::calendar_entry_cache_tests::record_entry_call(
                 crate::session::calendar_entry_cache_tests::EntryCall::Drain,
             );
@@ -4224,13 +4224,13 @@ impl World {
                     #[cfg(all(
                         test,
                         feature = "simulation-diagnostics",
-                        not(target_arch = "wasm32")
+                        libos_native
                     ))]
                     let mut drained_causal = drained_causal;
                     #[cfg(all(
                         test,
                         feature = "simulation-diagnostics",
-                        not(target_arch = "wasm32")
+                        libos_native
                     ))]
                     super::diagnostics::report_fault_tests::remove_drain_execution_once(
                         stock,
@@ -4436,7 +4436,7 @@ impl World {
             *stage = "Drain";
             if self.last_day_end_tick != Some(self.global.committed_tick) {
                 for tx in &self.desk_txs {
-                    #[cfg(all(test, not(target_family = "wasm")))]
+                    #[cfg(all(test, libos_native))]
                     crate::session::calendar_entry_cache_tests::record_entry_call(
                         crate::session::calendar_entry_cache_tests::EntryCall::Drain,
                     );
@@ -4693,7 +4693,7 @@ mod committed_calendar_tests;
 #[path = "group_roster_consumer_tests.rs"]
 mod group_roster_consumer_tests;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod failed_cleanup_tests {
     use super::*;
     use crate::runtime::decision::PendingOp;

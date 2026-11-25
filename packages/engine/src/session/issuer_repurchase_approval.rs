@@ -623,7 +623,7 @@ pub(super) fn approval_fault_pending() -> Option<ApprovalFault> {
     APPROVAL_FAULT.with(std::cell::Cell::get)
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 impl GameSession {
     pub(crate) fn approve_repurchase_for_runtime_test(
         &mut self,

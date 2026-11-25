@@ -116,7 +116,7 @@ fn assert_unchanged(session: &GameSession, before: &AuthorityFingerprint, contex
 fn v0_publication_failure_installs_nothing_and_keeps_session_steppable() {
     let (mut session, _batch) = filled_tick_session();
 
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(libos_wasm)]
     {
         let before = fingerprint(&session);
         let fatal = StepFatal::InvariantViolation {
@@ -152,7 +152,7 @@ fn v0_publication_failure_installs_nothing_and_keeps_session_steppable() {
         );
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(all(test, libos_native))]
     {
         session
             .construct_runtime_driver_lazy_for_test()

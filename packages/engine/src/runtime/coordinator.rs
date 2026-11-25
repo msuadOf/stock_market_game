@@ -241,7 +241,7 @@ pub(crate) fn converge_round(
                         ),
                     });
                 }
-                #[cfg(all(test, feature = "simulation-diagnostics", not(target_arch = "wasm32")))]
+                #[cfg(all(test, feature = "simulation-diagnostics", libos_native))]
                 let r = super::diagnostics::report_fault_tests::remove_execution_once(r);
                 #[cfg(feature = "simulation-diagnostics")]
                 if let Err(error) = super::diagnostics::validate_executions(
@@ -393,7 +393,7 @@ pub(crate) fn broadcast_start(
         stocks: std::sync::Arc::new(stocks.to_vec()),
     });
     for tx in group_txs {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         crate::session::calendar_entry_cache_tests::record_entry_call(
             crate::session::calendar_entry_cache_tests::EntryCall::Start,
         );

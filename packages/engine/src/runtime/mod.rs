@@ -29,7 +29,7 @@ pub type StockIdx = u16;
 /// 复合标识。
 pub type OrderRef = (StockIdx, u64);
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 #[path = "calendar_public_restore_fixture.rs"]
 pub(crate) mod calendar_public_restore_fixture;
 
@@ -45,7 +45,7 @@ mod entities;
 mod facts;
 mod protocol;
 mod worker_context;
-#[cfg(all(test, feature = "simulation-diagnostics", not(target_arch = "wasm32")))]
+#[cfg(all(test, feature = "simulation-diagnostics", libos_native))]
 pub(crate) use protocol::LifecycleKind;
 pub(crate) use protocol::{
     DeskExRightsRequest, RepurchasePreparePayload, RepurchaseProjectionInput, RuntimeError,
@@ -69,89 +69,89 @@ pub(crate) mod driver_sync;
 pub mod event_bridge;
 pub mod retail_lifecycle;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 pub(crate) mod bridge_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 pub(crate) use bridge_tests::setup_fixture as administrative_mirror_setup_for_test;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_cancel_all_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_chain_caller_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_day_end_authority_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_drain_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_group_day_end_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_misroute_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_postroll_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_projection_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_public_restore_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_raw_range_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod calendar_reopen_lifecycle_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod candle_retirement_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod day_end_public_views_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod day_end_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod decision_tests;
 /// 刀 2a desk 投影轮间缓存合同（协调者刀单裁决②，2026-10-19）。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod desk_projection_cache_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod drive_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod equivalence_tests;
 pub mod fees;
 pub mod group;
 /// P0 预存缺陷红证：多组名册偏移（组端坐标 vs 全局投影坐标）。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod group_roster_offset_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod inline_account_tests;
 /// B2 件 2：desk 分钟K观察面语义测试（对照 18725d07 MinuteBar 基线）。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod minute_bars_tests;
 pub(crate) mod personal_full_validation;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod plan_identity_tests;
 mod plan_ownership;
 pub mod plans;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod plans_tests;
 /// Q1 版化发布协议（方案 A·RwLock 先行版）：Arc<PublishedTick> 单点发布。
 pub mod publication;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod publication_tests;
 /// B2 件 4：保留历史快照链测试（18725d07 RetainedHistoryDay 基线）。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod retained_history_tests;
 /// Q2 Seal 收尾确认相位——行为合同测试（批 1 红先行）。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod seal_tests;
 pub(crate) mod source;
 /// P0 分段画像探针（视图内生战役）：driver 线程 step 各段 wall 计时。
 /// 默认零开销（探针显式 enable；生产恒关闭）。
 pub mod step_profile;
 /// B2 件 3：DeskTradeFact 双腿费用三分项测试（旧收据 actual_fees 基线）。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod trade_fee_split_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod treasury_autonomy_tests;
 /// 等待点分层账静态锚（wasm 线程抽象层 R4a 阶段 1——设计 §10.1/§11.1）。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod wait_ledger_tests;
 pub mod watchdog;
 /// B-1' 组线程等待分级自旋合同（协调者批 2026-10-19）。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod watchdog_spin_tests;
 #[cfg(feature = "verification-harness")]
 pub mod watchdog_verification;
@@ -171,7 +171,7 @@ pub use protocol::{
     continuous_minute_of_day, minute_bar_apply, CLOSING_AUCTION_BAR_MINUTE, OPEN_AUCTION_BAR_MINUTE,
 };
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod desk_semantics_tests;
 #[cfg(test)]
 mod entities_tests;
@@ -179,7 +179,7 @@ mod entities_tests;
 mod facts_tests;
 #[cfg(test)]
 mod protocol_tests;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod skeleton_tests;
 
 /// 产品只走 World。旧串行管线只用于具名验证入口及独立的 native engine 单测进程。
@@ -188,12 +188,12 @@ pub const fn step_runtime_enabled() -> bool {
     true
 }
 
-#[cfg(all(test, target_family = "wasm"))]
+#[cfg(all(test, libos_wasm))]
 pub const fn step_runtime_enabled() -> bool {
     true
 }
 
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, libos_native))]
 pub fn step_runtime_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {

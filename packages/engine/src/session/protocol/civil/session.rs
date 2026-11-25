@@ -182,7 +182,7 @@ impl ProtocolSession {
     }
 
     /// serial checkpoint、候选重试与旧管线决策合同使用原 exact case 验证；沿父 case 的外部十秒进程树预算。
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     pub(in crate::session) fn run_serial_checkpoint_probe_for_test() {
         assert!(
             crate::runtime::step_runtime_enabled(),
@@ -787,7 +787,7 @@ mod rollback_tests {
     use super::*;
 
     /// native callback 失败已经越过 World 提交；只核对未安装镜像，不公开绕过健康门的存档。
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     struct NativePublicationBaseline {
         save: crate::SaveSlot,
         business_hash: crate::session::StateHash,
@@ -799,7 +799,7 @@ mod rollback_tests {
         pending_saves: serde_json::Value,
     }
 
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     impl NativePublicationBaseline {
         fn capture(session: &ProtocolSession) -> Self {
             Self {
@@ -992,7 +992,7 @@ mod rollback_tests {
 
     #[test]
     fn checkpoint_restores_prior_candidates_and_frozen_save_after_two_civil_updates() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -1555,7 +1555,7 @@ mod rollback_tests {
 
     #[test]
     fn day_end_save_is_frozen_during_intraday_and_after_failed_day_end() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // 原完整回滚/重试合同仍由 serial exact 子进程执行；native 下继续核对终态零安装。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -1586,13 +1586,13 @@ mod rollback_tests {
         let later_key = session.latest_day_end_key().unwrap();
         assert_eq!(later_key.seq, latest_key.seq);
         assert_eq!(later_key.settled_date, latest_key.settled_date);
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         let native_baseline = crate::runtime::step_runtime_enabled()
             .then(|| NativePublicationBaseline::capture(&session));
         session.malformed_civil = true;
         let error = session.end_civil_day_update().unwrap_err();
         assert!(matches!(error, SessionError::Step(_)));
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if let Some(baseline) = native_baseline {
             let SessionError::Step(fatal) = error else {
                 panic!("预期 publication 首错：{error:?}")
@@ -1684,7 +1684,7 @@ mod rollback_tests {
 
     #[test]
     fn protocol_closed_january_first_freezes_exact_day_end_candidate() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -1740,7 +1740,7 @@ mod rollback_tests {
 
     #[test]
     fn protocol_consecutive_closed_days_keep_each_candidate_immutable_and_ordered() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -1822,7 +1822,7 @@ mod rollback_tests {
 
     #[test]
     fn protocol_rejected_malformed_civil_update_preserves_state_for_single_retry() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -1952,7 +1952,7 @@ mod rollback_tests {
 
     #[test]
     fn protocol_does_not_freeze_unfinished_trading_day_as_closed() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -2183,7 +2183,7 @@ mod rollback_tests {
 
     #[test]
     fn closed_day_archive_defers_active_npc_requests_and_restores_exactly() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // fixture 使用旧管线 attention/ledger seam，整段保持同一 serial authority。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2195,7 +2195,7 @@ mod rollback_tests {
 
     #[test]
     fn trading_day_archive_defers_active_npc_requests_and_restores_exactly() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // fixture 使用旧管线 attention/ledger seam，整段保持同一 serial authority。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2325,7 +2325,7 @@ mod rollback_tests {
 
     #[test]
     fn outer_rollback_across_close_and_weekend_restores_history_and_can_repeat() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -2482,7 +2482,7 @@ mod rollback_tests {
 
     #[test]
     fn malformed_civil_after_mutation_rolls_back_and_can_retry() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // 原完整回滚/重试合同仍由 serial exact 子进程执行；native 下继续核对终态零安装。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2495,7 +2495,7 @@ mod rollback_tests {
         }
         let before = serde_json::to_value(session.state.game.save().unwrap()).unwrap();
         let history = serde_json::to_value(&session.state.intraday).unwrap();
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         let native_baseline = crate::runtime::step_runtime_enabled()
             .then(|| NativePublicationBaseline::capture(&session));
         session.malformed_civil = true;
@@ -2503,7 +2503,7 @@ mod rollback_tests {
         let error = session.end_civil_day_update().unwrap_err();
 
         assert!(matches!(error, SessionError::Step(_)));
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if let Some(baseline) = native_baseline {
             let SessionError::Step(fatal) = error else {
                 panic!("预期 publication 首错：{error:?}")
@@ -2533,7 +2533,7 @@ mod rollback_tests {
     /// 泄漏及重试契约）。红态：失败后 day==day_before+1。
     #[test]
     fn solfinal1a_day_end_projection_failure_rolls_back_day() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // 原完整回滚/重试合同仍由 serial exact 子进程执行；native 下继续核对终态零安装。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2548,13 +2548,13 @@ mod rollback_tests {
         }
         let day_before = session.game().day();
         let before = serde_json::to_value(session.state.game.save().unwrap()).unwrap();
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         let native_baseline = crate::runtime::step_runtime_enabled()
             .then(|| NativePublicationBaseline::capture(&session));
         session.malformed_frame = true;
         let error = session.step_frame().unwrap_err();
         assert!(matches!(error, StepFatal::InvariantViolation { .. }));
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if let Some(baseline) = native_baseline {
             baseline.assert_terminal(&mut session, error);
             return;
@@ -2581,7 +2581,7 @@ mod rollback_tests {
 
     #[test]
     fn malformed_frame_after_mutation_rolls_back_game_history_and_fact_cursor() {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // 原完整回滚/重试合同仍由 serial exact 子进程执行；native 下继续核对终态零安装。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2590,7 +2590,7 @@ mod rollback_tests {
         // 本用例验证市场候选提交及回滚，首拍须为开市日。
         setup.start_date = crate::CivilDate::from_iso("2030-01-02").unwrap();
         let mut session = ProtocolSession::new(setup, 40).unwrap();
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             session
                 .state
@@ -2622,7 +2622,7 @@ mod rollback_tests {
         let history = serde_json::to_value(&session.state.intraday).unwrap();
         let fact_tick = session.state.fact_cursor.tick();
         let cursor_before = session.state.fact_cursor.clone();
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         let native_baseline = crate::runtime::step_runtime_enabled()
             .then(|| NativePublicationBaseline::capture(&session));
         session.malformed_frame = true;
@@ -2630,7 +2630,7 @@ mod rollback_tests {
         let error = session.step_frame().unwrap_err();
 
         assert!(matches!(error, StepFatal::InvariantViolation { .. }));
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         if let Some(baseline) = native_baseline {
             baseline.assert_terminal(&mut session, error);
             return;
