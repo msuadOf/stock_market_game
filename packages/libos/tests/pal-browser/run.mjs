@@ -31,7 +31,7 @@ try {
   console.log(JSON.stringify({ browser: browser.version(), wasmSha256: createHash("sha256").update(assets.get("/pal.wasm")[1]).digest("hex"), load: (await readFile("/proc/loadavg", "utf8")).trim(),
     affinity: (await readFile("/proc/self/status","utf8")).match(/^Cpus_allowed_list:\s+(.+)$/m)[1] }));
   const cases = ids.length ? ids.map(Number) : [
-    5, 0, 1, 2, 3, 4, ...Array.from({ length: 32 }, (_, i) => i + 20), 6, 6, 6, 6, 6, 7, 8, 9,
+    5, 0, 1, 2, 3, 4, ...Array.from({ length: 32 }, (_, i) => i + 20), 6, 6, 6, 6, 6, 7, 8, 9, 52,
   ];
   const scenarios = cases.flatMap((test) => {
     const sinks = test === 41 ? ["full", "contended"] :
@@ -45,9 +45,9 @@ try {
       await page.goto("http://127.0.0.1:" + server.address().port);
       const record = await page.evaluate(async ([id, sink]) => (await import("/tests/pal-browser/page.mjs")).run(id, sink), [test, sink]);
       const receipt = record?.receipt ?? record;
-      if (![7, 8, 9].includes(test)) assert.equal(receipt, 1);
+      if (![7, 8, 9, 52].includes(test)) assert.equal(receipt, 1);
       let budget;
-      if (test === 7) {
+      if (test === 7 || test === 52) {
         budget = {};
         for (const [name, { rows }] of Object.entries(receipt)) {
           assert.equal(rows.length, 31);

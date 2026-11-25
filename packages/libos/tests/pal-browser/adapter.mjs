@@ -26,26 +26,26 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
       };
     }
   }
-  const wasm = createInstance({ libos_pal: imports }, { module, memory, thread_stack_size: stack });
+  const wasm = createInstance({ libos_pal: imports, env: { host_clock_now: () => performance.timeOrigin + performance.now(), benchmark_relative_now: () => performance.now() } }, { module, memory, thread_stack_size: stack });
   return { ...wasm,
     libos_pal_enter(token) {
-      if (test === 7 && token === 1) wasm.direct_run(); else wasm.libos_pal_enter(token);
+      if ((test === 7 || test === 52) && token === 1) wasm.direct_run(); else wasm.libos_pal_enter(token);
     },
     libos_pal_stamp(token) {
-      if (test === 7 && token === 1) return;
-      if (test !== 7) wasm.exit_hook(1);
+      if ((test === 7 || test === 52) && token === 1) return;
+      if (test !== 7 && test !== 52) wasm.exit_hook(1);
       wasm.libos_pal_stamp(token);
-      if (test !== 7) wasm.exit_hook(2);
+      if (test !== 7 && test !== 52) wasm.exit_hook(2);
     },
     libos_pal_complete(token, failed) {
-      if (test === 7 && token === 1) {
+      if ((test === 7 || test === 52) && token === 1) {
         if (failed) throw new Error("直连任务未成功退出");
         wasm.direct_complete();
         return;
       }
       if (test === 48 || test === 49) Atomics.add(diagnostic, 0, 1);
       wasm.libos_pal_complete(token, failed);
-      if (test !== 7) wasm.physical_receipt();
+      if (test !== 7 && test !== 52) wasm.physical_receipt();
     },
   };
 }

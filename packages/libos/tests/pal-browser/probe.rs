@@ -40,3 +40,24 @@ pub fn direct_complete() {
 pub fn verify_failure_root(code: u16, id: u64) {
     libos::assert_failure_root(code, id);
 }
+
+#[allow(dead_code, unexpected_cfgs)]
+#[path = "../../examples/libos_boundary_cost.rs"]
+mod clock_queue_deadline;
+
+mod channel_bench;
+
+#[no_mangle]
+pub extern "C" fn channel_batch(op: u32, wrapped: bool, count: u32) -> f64 {
+    if op == 4 {
+        channel_bench::handoff(wrapped, count) as f64
+    } else {
+        assert_eq!(op, 5);
+        (0..count).map(|_| channel_bench::shutdown_wake(wrapped) as f64).sum()
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn init_channel_bench() {
+    libos::wait::init_wasm_wait(0, 0, 500, 500).unwrap();
+}

@@ -173,7 +173,7 @@ mod wasm_impl {
 
 #[cfg(target_family = "wasm")]
 pub use wasm_impl::Instant;
-#[cfg(all(target_family = "wasm", not(feature = "pal-probe")))]
+#[cfg(target_family = "wasm")]
 pub(crate) use wasm_impl::shared_line_nanos;
 
 #[cfg(test)]

@@ -8,7 +8,31 @@ self.onmessage = ({ data: { settings, port, test } }) => {
       port.postMessage(job);
     }));
     let result;
-    if (test === 7) {
+    if (test === 52) {
+      wasm.init_channel_bench();
+      result = {};
+      for (const [op, name] of ["clock-now","buffered-recv","idle-deadline","spawn-join","message-handoff","shutdown-wake"].entries()) {
+        const count = [65536, 8192, 64, 16, 256, 16][op];
+        const sample = (facade) => {
+          if (op < 3) return wasm.libos_benchmark_batch([0,1,3][op], facade, count) / count;
+          if (op === 3) {
+            const start = performance.now();
+            if (wasm.boundary(6, facade, count) !== BigInt(count)) throw new Error("spawn/join 次数不符");
+            return (performance.now() - start) * 1e6 / count;
+          }
+          return wasm.channel_batch(op, facade, count) / count;
+        };
+        sample(0); sample(1);
+        const rows = [];
+        for (let pair = 0; pair < 31; pair++) {
+          let direct, facade;
+          if (pair % 2) { facade = sample(1); direct = sample(0); }
+          else { direct = sample(0); facade = sample(1); }
+          rows.push({ direct, facade });
+        }
+        result[name] = { count, rows };
+      }
+    } else if (test === 7) {
       result = {};
       for (const [op, name] of ["wait-mismatch", "wake-all-empty", "clock", "fault-poll", "spawn-join", "fault-flag"].entries()) {
         const rows = [];

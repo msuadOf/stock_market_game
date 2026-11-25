@@ -8,11 +8,6 @@ use std::sync::{
 };
 use std::time::Duration;
 
-#[link(wasm_import_module = "libos_pal")]
-extern "C" {
-    fn pal_clock_ns() -> f64;
-}
-
 pub fn boundary(op: u32, facade: bool, count: u32) -> u64 {
     let word = AtomicU32::new(1);
     #[inline(always)]
@@ -38,7 +33,7 @@ pub fn boundary(op: u32, facade: bool, count: u32) -> u64 {
             u64::from(unsafe { memory_atomic_notify(black_box(&word).as_ptr().cast(), u32::MAX) })
         }),
         (2, true) => batch(count, Platform::now_ns),
-        (2, false) => batch(count, || unsafe { pal_clock_ns() as u64 }),
+        (2, false) => batch(count, crate::clock::shared_line_nanos),
         (3, true) => batch(count, || u64::from(Platform::poll().is_some())),
         (3, false) => batch(count, || {
             u64::from(super::wasm_pool::ROOT.load(Acquire) as u32 != 0)
@@ -48,18 +43,19 @@ pub fn boundary(op: u32, facade: bool, count: u32) -> u64 {
             u64::from(super::wasm_pool::ROOT.load(Acquire) as u32 != 0)
         }),
         (4, true) => batch(count, || {
-            Platform::spawn(
-                Default::default(),
-                Box::new(|| {
-                    EXECUTED.fetch_add(1, Relaxed);
-                }),
-            )
+            Platform::spawn(Default::default(), Box::new(direct_run)).unwrap().join().unwrap();
+            1
+        }),
+        (6, true) => batch(count, || {
+            crate::thread_facade::WorkerHandle::spawn(String::new(), || {
+                EXECUTED.fetch_add(1, Relaxed);
+            })
             .unwrap()
             .join()
             .unwrap();
             1
         }),
-        (4, false) => batch(count, || {
+        (4 | 6, false) => batch(count, || {
             #[link(wasm_import_module = "libos_pal")]
             extern "C" {
                 fn pal_submit(token: usize, stack: u32, name: *const u8, len: usize) -> u32;

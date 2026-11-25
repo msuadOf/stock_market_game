@@ -76,16 +76,6 @@ impl RawFutex for WasmPoolPal {
 impl RawClock for WasmPoolPal {
     #[inline]
     fn now_ns() -> u64 {
-        // 宿主先减同一页面原点，避免把 epoch 毫秒转换为纳秒时损失低位。
-        #[cfg(feature = "pal-probe")]
-        let local = {
-            #[link(wasm_import_module = "libos_pal")]
-            extern "C" {
-                fn pal_clock_ns() -> f64;
-            }
-            unsafe { pal_clock_ns() as u64 }
-        };
-        #[cfg(not(feature = "pal-probe"))]
         let local = crate::clock::shared_line_nanos();
         static LAST: AtomicU64 = AtomicU64::new(0);
         local.max(LAST.fetch_max(local, Relaxed))
