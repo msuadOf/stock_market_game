@@ -14,6 +14,7 @@ export const cases = [
 ];
 
 export const wakeCases = [
+  test("P3-reuse", "A1", 2, "R", "C"),
   test("P3-two", "P3", 9, "R", "C"), test("P3-hundred", "P3", 10, "R", "C"),
 ];
 
