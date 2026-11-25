@@ -16,6 +16,9 @@ repository = "https://github.com/msuadOf/stock_market_game"
 verification-harness = []
 native-async = ["dep:tokio"]
 
+[target.'cfg(all(unix, not(target_family = "wasm")))'.dependencies]
+libc = "0.2"
+
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 tikv-jemallocator = "0.6"
 
