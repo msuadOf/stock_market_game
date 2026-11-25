@@ -71,21 +71,29 @@ self.onmessage = async ({ data: { settings, port } }) => {
     const failed = (message, code = 1) => {
       if (!slots.has(slot)) return;
       reject(new Error(message));
-      if (slot.job) { control.libos_pal_complete(slot.job.token, code); settled(settings); }
+      if (slot.job) {
+        const { token } = slot.job;
+        slot.job = undefined;
+        control.libos_pal_complete(token, code);
+        settled(settings);
+      }
       remove(slot);
     };
     worker.onerror = (event) => {
+      if (dead || !slots.has(slot)) return;
       reject(new Error(event.message));
       if (slot.job) control.libos_pal_fatal_task(slot.job.token, 2);
       fatal(event.message);
     };
     const receive = (data) => {
       if (dead) return;
+      if (!slots.has(slot)) { fatal("已退役 Worker 再次发送消息"); return; }
       const invalidReceipt = () => {
         if (slot.job) control.libos_pal_fatal_task(slot.job.token, 2);
         fatal("Worker 回执与在途任务不一致");
       };
       if (data.error) {
+        if (!["registration", "entry", "receipt"].includes(data.stage)) { invalidReceipt(); return; }
         if (slot.ready && (!slot.job || data.sequence !== slot.sequence || data.token !== slot.job.token)) {
           invalidReceipt();
           return;
