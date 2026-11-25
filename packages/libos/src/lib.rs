@@ -47,6 +47,8 @@ pub mod lifecycle;
 #[cfg(all(not(target_family = "wasm"), feature = "native-async"))]
 pub mod native_async;
 pub mod observer_mailbox;
+// 平台适配层（骨架阶段，尚未接到门面）：唯一的平台选择点。
+mod pal;
 pub mod thread_facade;
 pub mod tls;
 pub mod wait;
