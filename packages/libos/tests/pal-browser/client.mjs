@@ -40,6 +40,8 @@ self.onmessage = ({ data: { settings, port, test } }) => {
         if (op >= 5 && wasm.checkedStops() - before !== (rows.length + 1) * 2 * count) throw new Error("missing verified stop");
         result[name] = { count, rows, ...(op >= 5 && { stops }) };
       }
+    } else if (test === 41) {
+      wasm.receipt_fault_with_peer();
     } else if (test === 7) {
       result = {};
       for (const [op, name] of ["wait-mismatch", "wake-all-empty", "clock", "fault-poll", "spawn-join", "fault-flag"].entries()) {

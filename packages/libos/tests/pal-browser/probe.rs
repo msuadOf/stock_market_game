@@ -94,3 +94,21 @@ fn shutdown_sample(wrapped: bool, parked: bool) -> u64 {
         },
     )
 }
+
+// Keep a real std receiver parked until the entire execution domain exits.
+#[no_mangle]
+pub extern "C" fn receipt_fault_with_peer() {
+    use libos::thread_facade::WorkerHandle;
+    use std::sync::mpsc;
+    extern "C" { fn probe_current_wait_word() -> usize; }
+    #[link(wasm_import_module = "env")]
+    extern "C" { fn probe_wait_for_peer(word: usize); }
+    let (ready, peer) = mpsc::channel();
+    let (_keep_open, blocked) = mpsc::channel::<()>();
+    let _handle = WorkerHandle::spawn("blocked-peer".into(), move || {
+        ready.send(unsafe { probe_current_wait_word() }).unwrap();
+        blocked.recv().unwrap();
+    }).unwrap();
+    unsafe { probe_wait_for_peer(peer.recv().unwrap()) };
+    libos::pal_case(41);
+}

@@ -10,7 +10,11 @@ export async function run(test, sink) {
   // 主实例先完成静态初始化；所有其它实例共享此线性内存。
   const main = instantiate(settings, palImports(settings, false, null));
   if (test === 5 || test === 40) return main.pal_case(test);
-  const pool = await startPool(settings, main);
+  let faultNotifications = 0;
+  const pool = await startPool(settings, { ...main, libos_pal_pool_failed() {
+    faultNotifications++;
+    main.libos_pal_pool_failed();
+  } });
   const worker = new Worker(new URL("./client.mjs", import.meta.url), { type: "module" });
   try {
     const result = new Promise((resolve, reject) => {
@@ -23,9 +27,10 @@ export async function run(test, sink) {
       if (Atomics.load(settings.diagnostic, 0) !== Number(test === 49)) throw new Error("错误回执消费了执行引用");
       return 1;
     }
-    if ([42, 43, 44].includes(test)) {
+    if ([41, 42, 43, 44].includes(test)) {
       await pool.terminated.then(() => { throw new Error("错误：故障池正常返回"); }, () => {});
-      main.verify_failure_root(test - 40, 1n);
+      main.verify_failure_root(test === 41 ? 2 : test - 40, test === 41 ? 2n : 1n);
+      if (faultNotifications !== 1 || (test === 41 && Atomics.load(settings.diagnostic, 1) !== 1)) throw new Error("missing domain termination or blocked peer");
       if (Atomics.load(settings.diagnostic, 0)) throw new Error("致命路径依赖诊断输出");
       return 1;
     }
@@ -39,6 +44,6 @@ export async function run(test, sink) {
     return { receipt, stats };
   } finally {
     worker.terminate();
-    if ([42, 43, 44, 48, 49].includes(test)) await pool.close().catch(() => {}); else await pool.close();
+    if ([41, 42, 43, 44, 48, 49].includes(test)) await pool.close().catch(() => {}); else await pool.close();
   }
 }

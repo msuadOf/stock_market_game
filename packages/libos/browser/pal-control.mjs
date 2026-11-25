@@ -75,17 +75,6 @@ self.onmessage = async ({ data: { settings, port } }) => {
     const ready = new Promise((ok, fail) => { accept = ok; reject = fail; });
     // 动态扩池故障经 TCB 回传；预热故障经 startPool 回传。
     ready.catch(() => {});
-    const failed = (message, code = 1) => {
-      if (!slots.has(slot)) return;
-      reject(new Error(message));
-      if (slot.job) {
-        const { token } = slot.job;
-        slot.job = undefined;
-        control.libos_pal_complete(token, code);
-        settled(settings);
-      }
-      remove(slot);
-    };
     worker.onerror = (event) => {
       if (dead || !slots.has(slot)) return;
       reject(new Error(event.message));
@@ -105,12 +94,12 @@ self.onmessage = async ({ data: { settings, port } }) => {
           invalidReceipt();
           return;
         }
-        if (slot.job && (data.stage === "registration" || data.stage === "entry")) {
-          control.libos_pal_fatal_task(slot.job.token, data.stage === "registration" ? 3 : 4);
-          fatal(data.error);
-        } else {
-          failed(data.error, data.stage === "receipt" ? 2 : 1);
+        if (slot.job) {
+          const code = { registration: 3, entry: 4, receipt: 2 }[data.stage];
+          control.libos_pal_fatal_task(slot.job.token, code);
         }
+        reject(new Error(data.error));
+        fatal(data.error);
         return;
       }
       if (data.ready) {
@@ -151,6 +140,7 @@ self.onmessage = async ({ data: { settings, port } }) => {
     };
     self.postMessage({ ready: true });
   } catch (error) {
+    if (dead) return;
     for (const slot of slots) remove(slot);
     self.postMessage({ error: String(error) });
     self.close();

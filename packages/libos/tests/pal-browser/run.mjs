@@ -28,7 +28,7 @@ let browser;
 let performancePassed = true;
 try {
   browser = await chromium.launch({ executablePath: browserBin, headless: true,
-    args: !ids.length || ids.includes("52") ? ["--js-flags=--allow-natives-syntax"] : [] });
+    args: !ids.length || ids.includes("52") || ids.includes("41") ? ["--js-flags=--allow-natives-syntax"] : [] });
   console.log(JSON.stringify({ browser: browser.version(), wasmSha256: createHash("sha256").update(assets.get("/pal.wasm")[1]).digest("hex"), load: (await readFile("/proc/loadavg", "utf8")).trim(),
     affinity: (await readFile("/proc/self/status","utf8")).match(/^Cpus_allowed_list:\s+(.+)$/m)[1] }));
   const cases = ids.length ? ids.map(Number) : [
@@ -42,9 +42,28 @@ try {
   for (const { test, sink } of scenarios) {
     const loadBefore = (await readFile("/proc/loadavg", "utf8")).trim();
     const page = await browser.newPage();
+    const live = new Set(), exited = new Set();
+    const cdp = test === 41 ? await browser.newBrowserCDPSession() : undefined;
+    if (cdp) {
+      cdp.on("Target.targetInfoChanged", ({ targetInfo }) => {
+        if (targetInfo.url.endsWith("/pal-executor.mjs")) live.add(targetInfo.targetId);
+      });
+      cdp.on("Target.targetCreated", ({ targetInfo }) => {
+        if (targetInfo.url.endsWith("/pal-executor.mjs")) live.add(targetInfo.targetId);
+      });
+      cdp.on("Target.targetDestroyed", ({ targetId }) => exited.add(targetId));
+      await cdp.send("Target.setDiscoverTargets", { discover: true });
+    }
     try {
       await page.goto("http://127.0.0.1:" + server.address().port);
       const record = await page.evaluate(async ([id, sink]) => (await import("/tests/pal-browser/page.mjs")).run(id, sink), [test, sink]);
+      if (cdp) {
+        const end = Date.now() + 5000;
+        while (live.size !== 2 || ![...live].every(id => exited.has(id))) {
+          if (Date.now() > end) throw new Error("missing physical executor destruction receipts: " + live.size);
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+      }
       const receipt = record?.receipt ?? record;
       if (![7, 8, 9, 52].includes(test)) assert.equal(receipt, 1);
       let budget;
@@ -59,7 +78,7 @@ try {
         }
       }
       console.log(JSON.stringify({ test, sink, receipt, budget, loadBefore, loadAfter: (await readFile("/proc/loadavg", "utf8")).trim(), stats: record?.stats }));
-    } finally { await page.close(); }
+    } finally { await cdp?.detach(); await page.close(); }
   }
   assert.ok(performancePassed, "至少一个操作的 31 对配对差中位数超过 5%");
 } finally { await browser?.close(); server.close(); }
