@@ -1,5 +1,10 @@
 import { palImports, pending, settled } from "./pal-imports.mjs";
 
+// The first transfer can fail before we have a submission port or a pool.
+self.onmessageerror = () => {
+  self.postMessage({ fatal: "无法解码池初始化消息" });
+  self.close();
+};
 self.onmessage = async ({ data: { settings, port } }) => {
   const slots = new Set();
   const idle = new Set();
@@ -15,6 +20,8 @@ self.onmessage = async ({ data: { settings, port } }) => {
     self.postMessage({ fatal: String(error) });
     self.close();
   }
+  port.onmessageerror = () => fatal("无法解码提交端口消息");
+  self.onmessageerror = () => fatal("无法解码池控制消息");
   const spawn = (job) => {
 
     // Reuse the already-running executor for serial tasks. Other idle workers
@@ -75,12 +82,14 @@ self.onmessage = async ({ data: { settings, port } }) => {
     const ready = new Promise((ok, fail) => { accept = ok; reject = fail; });
     // 动态扩池故障经 TCB 回传；预热故障经 startPool 回传。
     ready.catch(() => {});
-    worker.onerror = (event) => {
+    const transportFailure = (message) => {
       if (dead || !slots.has(slot)) return;
-      reject(new Error(event.message));
+      reject(new Error(message));
       if (slot.job) control.libos_pal_fatal_task(slot.job.token, 2);
-      fatal(event.message);
+      fatal(message);
     };
+    worker.onerror = (event) => transportFailure(event.message);
+    worker.onmessageerror = () => transportFailure("无法解码执行 Worker 消息");
     const receive = (data) => {
       if (dead) return;
       if (!slots.has(slot)) { fatal("已退役 Worker 再次发送消息"); return; }
@@ -130,9 +139,11 @@ self.onmessage = async ({ data: { settings, port } }) => {
   try {
     const adapter = await import(/* @vite-ignore */ settings.adapter);
     control = await adapter.instantiate(settings, palImports(settings, false, spawn));
+    if (dead) return;
     if (typeof control.libos_pal_teardown !== "function") throw new Error("锁定 sysroot 缺少 TLS 析构入口");
     const warming = Array.from({ length: settings.width }, () => create());
     await Promise.all(warming);
+    if (dead) return;
     port.onmessage = ({ data }) => { try { spawn(data); } catch (error) { fatal(error); } };
     self.onmessage = () => {
       closing = true;

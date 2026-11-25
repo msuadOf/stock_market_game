@@ -8,9 +8,11 @@ export async function startPool(settings, owner, { signal, observe } = {}) {
   if (owner && typeof owner.libos_pal_teardown !== "function") throw new Error("宿主缺少锁定的 TLS 析构入口");
   const worker = new Worker(new URL("./pal-control.mjs", import.meta.url), { type: "module", name: "libos-control" });
   const channel = new MessageChannel();
-  let cancel;
+  let cancel, released = false;
   const abort = () => cancel(signal.reason);
   function release() {
+    if (released) return;
+    released = true;
     signal?.removeEventListener("abort", abort);
     channel.port2.close();
     worker.terminate();
@@ -23,6 +25,7 @@ export async function startPool(settings, owner, { signal, observe } = {}) {
       worker.onmessage = ({ data }) => data.ready ? resolve() : reject(new Error(data.fatal ?? data.error));
       worker.onerror = (event) => reject(new Error(event.message));
     });
+    worker.onmessageerror = () => cancel(new Error("无法解码 Control Worker 消息"));
     worker.postMessage({ settings, port: channel.port1 }, [channel.port1]);
     await ready;
     let fail, closeReply, closeError;
