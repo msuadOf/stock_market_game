@@ -1,6 +1,6 @@
 import { instantiate as createInstance } from "./instance.mjs";
 // 合同制品无其它应用 JS 导入。产品绑定层可独立提供相同 instantiate 签名。
-export function instantiate({ module, memory, test, sink, diagnostic }, imports, stack = 1024 * 1024) {
+export function instantiate({ module, memory, test, sink, diagnostic }, imports, stack = 1024 * 1024, name) {
   if (sink && typeof document === "undefined") {
     console.error = console.warn = () => {
       Atomics.add(diagnostic, 0, 1);
@@ -9,6 +9,11 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
     };
   }
   if (globalThis.name === "libos-executor") {
+    if (test === 50) {
+      const index = ["detached", "first-session", "second-session"].indexOf(name);
+      if (index < 0) throw new Error("公共句柄的逻辑线程名在提交过程中丢失");
+      Atomics.or(diagnostic, 1, 1 << index);
+    }
     if (test === 48 || test === 49) {
       const send = self.postMessage.bind(self);
       self.postMessage = (msg) => {

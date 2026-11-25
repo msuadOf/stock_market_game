@@ -31,6 +31,7 @@ export async function run(test, sink) {
     }
     const receipt = await Promise.race([result, pool.terminated]);
     const stats = await pool.close();
+    if (test === 50 && Atomics.load(settings.diagnostic, 1) !== 7) throw new Error("缺少逻辑线程名");
     if (sink && Atomics.load(settings.diagnostic, 0)) throw new Error("恢复路径依赖诊断输出");
     if (test === 6 && (stats.completed !== 1000 || stats.peak < 16 || stats.mostOnOneWorker <= 1)) {
       throw new Error("缺少并行执行或物理 Worker 跨任务复用的证据");
