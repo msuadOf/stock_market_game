@@ -1,3 +1,4 @@
+import { monotonicNow, timeOrigin } from "../../../../packages/libos/browser/host-time.ts";
 import { acceptAuthorityExtensionResult } from "./authority-extension-result.ts";
 import { readArchiveShutdownFailure, type ArchiveShutdownFailure } from "./wasm-checkpoint-shutdown.ts";
 import { WASM_SHUTDOWN_BUDGET_MS } from "./wasm-shutdown-budget.ts";
@@ -342,7 +343,7 @@ export function createWorkerHost(
     function requestActualShutdown(until: number): Promise<Readonly<Record<string, unknown>>> {
       if (verificationShutdownUnknown !== null) return Promise.reject(verificationShutdownUnknown);
       if (verificationShutdownResponse !== null) return Promise.resolve(verificationShutdownResponse);
-      return requests.request({ type: "shutdown", requestId: requests.nextRequestId(), generation: currentGeneration, shutdownDeadline: performance.timeOrigin + until }, "shutdownCompleted", Math.max(1, until - performance.now()));
+      return requests.request({ type: "shutdown", requestId: requests.nextRequestId(), generation: currentGeneration, shutdownDeadline: timeOrigin() + until }, "shutdownCompleted", Math.max(1, until - monotonicNow()));
     }
     function observeAuthorityFailure(failure: HostFailure): void {
       if (authorityTerminal !== null) return;
@@ -375,7 +376,7 @@ export function createWorkerHost(
     const beginFailurePending = (failure: HostFailure) => {
       if (disposed || pendingFailure !== null) return;
       pendingFailure = failure;
-      const until = performance.now() + WASM_SHUTDOWN_BUDGET_MS;
+      const until = monotonicNow() + WASM_SHUTDOWN_BUDGET_MS;
       pendingDeadline = until;
       if (!closing) {
         closing = true;
@@ -402,7 +403,7 @@ export function createWorkerHost(
       const error = new Error(`${failure.code} @ ${failure.where}: ${failure.message}`, { cause: failure });
       const cleanupRequests: Promise<unknown>[] = [];
       let archiveShutdownFailure: ArchiveShutdownFailure | undefined;
-      const until = pendingDeadline ?? performance.now() + WASM_SHUTDOWN_BUDGET_MS;
+      const until = pendingDeadline ?? monotonicNow() + WASM_SHUTDOWN_BUDGET_MS;
       if (currentGeneration > 0) {
         try {
           if (pendingDeadline === null) requests.beginClosing("shutdown", error);
@@ -417,7 +418,7 @@ export function createWorkerHost(
       if (ingressRequests !== null && ingressGeneration > 0) {
         try {
           if (pendingDeadline === null) ingressRequests.beginClosing("quiesceIngress", error);
-          cleanupRequests.push(ingressRequests.request({ type: "quiesceIngress", requestId: ingressRequests.nextRequestId(), generation: ingressGeneration }, "ingressQuiescent", Math.max(1, until - performance.now())).then((response) => {
+          cleanupRequests.push(ingressRequests.request({ type: "quiesceIngress", requestId: ingressRequests.nextRequestId(), generation: ingressGeneration }, "ingressQuiescent", Math.max(1, until - monotonicNow())).then((response) => {
             if (Object.keys(response).sort().join(",") !== "generation,requestId,type") throw new Error("ingress quiescence ACK 字段无效");
           }));
         } catch (shutdownError) { cleanupRequests.push(Promise.reject(shutdownError)); }
@@ -503,7 +504,7 @@ export function createWorkerHost(
         const response = await scope.request({
           type: "quiescePublisher", requestId: scope.nextRequestId(), generation: publisherGeneration, observerLease: publisherLease,
           ...(retainObserver ? { retainObserver: true } : {}),
-        }, "publisherQuiescent", Math.max(1, until - performance.now()));
+        }, "publisherQuiescent", Math.max(1, until - monotonicNow()));
         if (Object.keys(response).sort().join(",") !== "generation,requestId,type") throw new Error("publisher quiescence ACK 字段无效");
       })();
     }
@@ -948,7 +949,7 @@ export function createWorkerHost(
           requests.beginClosing("shutdown", cancellation);
           ingressRequests?.beginClosing("quiesceIngress", cancellation);
           publisherRequests?.beginClosing("quiescePublisher", cancellation);
-          const until = performance.now() + WASM_SHUTDOWN_BUDGET_MS;
+          const until = monotonicNow() + WASM_SHUTDOWN_BUDGET_MS;
           disposal = (async () => {
             let observedReport: WasmSessionShutdown | undefined;
             let archiveFailure: ArchiveShutdownFailure | undefined;
@@ -965,7 +966,7 @@ export function createWorkerHost(
                 });
               const ingressQuiescent = ingressRequests === null || ingressWorker === null ? Promise.resolve() : (() => {
                 const scope = ingressRequests;
-                return scope.request({ type: "quiesceIngress", requestId: scope.nextRequestId(), generation: ingressGeneration }, "ingressQuiescent", Math.max(1, until - performance.now()))
+                return scope.request({ type: "quiesceIngress", requestId: scope.nextRequestId(), generation: ingressGeneration }, "ingressQuiescent", Math.max(1, until - monotonicNow()))
                   .then((response) => {
                     if (Object.keys(response).sort().join(",") !== "generation,requestId,type") throw new Error("ingress quiescence ACK 字段无效");
                   });
@@ -977,7 +978,7 @@ export function createWorkerHost(
               const [report] = await Promise.race([Promise.all([rustReply, ingressQuiescent, quiescePublisher(until)]), releaseRejected]);
               if (report.kind === "failure" && (report.completion === null || report.completion.joinedWorkers !== report.completion.ownedWorkers)) throw new Error(`Rust shutdown 失败：${report.primary.stage}: ${report.primary.detail}`, { cause: report });
               controlClient.completeShutdown();
-              const remaining = Math.max(1, until - performance.now());
+              const remaining = Math.max(1, until - monotonicNow());
               let releaseTimer: ReturnType<typeof setTimeout> | undefined;
               const release = await Promise.race([
                 controlClient.release,
@@ -1130,7 +1131,7 @@ export function createWorkerHost(
               verificationPacketObserver = null;
               if (packetTimer !== undefined) clearTimeout(packetTimer);
             }
-            await quiescePublisher(performance.now() + WASM_SHUTDOWN_BUDGET_MS, true);
+            await quiescePublisher(monotonicNow() + WASM_SHUTDOWN_BUDGET_MS, true);
             detachPublisher(new Error("验证：关闭实际旧publisher端口"));
             oldPort.close();
             publisherShutdown = null;
@@ -1145,7 +1146,7 @@ export function createWorkerHost(
               oldLease, newLease: publisherLease, installedOrdinal: acceptedPublicationOrdinal, packet: oldPacket }, assertions: { actualTransportReconnect: true } };
             } finally { callback = previousCallback; }
           }
-          await quiescePublisher(performance.now() + WASM_SHUTDOWN_BUDGET_MS, true);
+          await quiescePublisher(monotonicNow() + WASM_SHUTDOWN_BUDGET_MS, true);
           const requestedGeneration = currentGeneration;
           restoringGeneration = requestedGeneration;
           try {
@@ -1170,7 +1171,7 @@ export function createWorkerHost(
           if (disposed || closing || restoringGeneration !== null) throw new Error("合同验收需要有效的隔离会话");
           await control("stop", "stopped");
           // 先结束真实发布 Worker 的等待及线程副实例，再由验证脚本独占 Outbound。
-          await quiescePublisher(performance.now() + 2000, true);
+          await quiescePublisher(monotonicNow() + 2000, true);
           const requestedGeneration = currentGeneration;
           restoringGeneration = requestedGeneration;
           try {

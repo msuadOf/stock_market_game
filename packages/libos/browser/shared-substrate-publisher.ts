@@ -14,10 +14,14 @@ type WaitAsyncResult =
   | { readonly async: false; readonly value: "not-equal" }
   | { readonly async: true; readonly value: Promise<"ok"> };
 
-function readWaitAsync(): (array: Int32Array, index: number, value: number) => WaitAsyncResult {
+export function readWaitAsync(): (array: Int32Array, index: number, value: number) => WaitAsyncResult {
   const waitAsync: unknown = Reflect.get(Atomics, "waitAsync");
   if (typeof waitAsync !== "function") throw new Error("共享发布 Worker 需要 Atomics.waitAsync");
   return (array, index, value) => Reflect.apply(waitAsync, Atomics, [array, index, value]) as WaitAsyncResult;
+}
+
+export function readControlWord(view: Int32Array): number {
+  return Atomics.load(view, 0);
 }
 
 type Reader = {
@@ -126,7 +130,7 @@ export class SharedSubstratePublisher<T> {
   private async run(reader: Reader, token: number): Promise<void> {
     let sent = 0;
     while (!reader.stopped) {
-      const observed = Atomics.load(reader.signal, 0);
+      const observed = readControlWord(reader.signal);
       const value = this.ports.take(token);
       if (value !== null) {
         if (this.ports.deliver(value, reader.generation) === "stop") return;
@@ -134,7 +138,7 @@ export class SharedSubstratePublisher<T> {
         if (++sent === 64) { sent = 0; await this.ports.yieldTask(); }
       } else {
         sent = 0;
-        if (Atomics.load(reader.signal, 0) === observed && !reader.stopped) await this.wait(reader.signal, observed);
+        if (readControlWord(reader.signal) === observed && !reader.stopped) await this.wait(reader.signal, observed);
       }
     }
   }

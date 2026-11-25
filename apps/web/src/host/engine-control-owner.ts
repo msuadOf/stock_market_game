@@ -1,3 +1,4 @@
+import { monotonicNow, timeOrigin } from "../../../../packages/libos/browser/host-time.ts";
 import { sharedControlWord } from "../../../../packages/libos/browser/shared-substrate-publisher.ts";
 import { createEngineSupervisor } from "./engine-supervisor.ts";
 import type { WasmLifecycleObservation } from "./wasm-lifecycle-observation.ts";
@@ -113,10 +114,10 @@ function sendFailure(active: ActiveOwner, error: unknown, supervisorDisposed = f
   if (!supervisorDisposed && active.supervisor !== null) {
     try {
       const supervisorFailure = { code: "WASM_CONTROL_WORKER_FAILURE", where: "engine-control-worker", message: detail.message, cause: detail };
-      if (active.shutdownDeadline !== Infinity && performance.now() >= active.shutdownDeadline) active.supervisor.finishFailureAtDeadline(supervisorFailure);
+      if (active.shutdownDeadline !== Infinity && monotonicNow() >= active.shutdownDeadline) active.supervisor.finishFailureAtDeadline(supervisorFailure);
       else {
         if (active.shutdownDeadline === Infinity) {
-          active.shutdownDeadline = performance.now() + 2000;
+          active.shutdownDeadline = monotonicNow() + 2000;
           active.supervisor.setDeadline(active.shutdownDeadline);
         }
         active.supervisor.discard(supervisorFailure);
@@ -408,8 +409,8 @@ dependencies.addMessageListener((event: MessageEvent<unknown>) => {
       const active = owner;
       exact(request, ["type", "instanceId", "deadline"], "beginShutdown");
       if (typeof request.deadline !== "number" || !Number.isFinite(request.deadline)) throw new Error("beginShutdown deadlineUnixMs 无效");
-      const remaining = Math.max(0, request.deadline - performance.timeOrigin - performance.now());
-      owner.shutdownDeadline = Math.min(owner.shutdownDeadline, performance.now() + remaining);
+      const remaining = Math.max(0, request.deadline - timeOrigin() - monotonicNow());
+      owner.shutdownDeadline = Math.min(owner.shutdownDeadline, monotonicNow() + remaining);
       if (owner.ingress === null) owner.ingressQuiescent = true;
       if (owner.publisher === null) owner.publisherQuiescent = true;
       owner.supervisor!.beginShutdown(owner.shutdownDeadline);
@@ -419,7 +420,7 @@ dependencies.addMessageListener((event: MessageEvent<unknown>) => {
           const error = new Error("共享关停期限届满，缺少真实 engine/ingress/publisher quiescence 或 child drain 收据");
           sendFailure(active, error);
         }
-      }, Math.max(0, owner.shutdownDeadline - performance.now()));
+      }, Math.max(0, owner.shutdownDeadline - monotonicNow()));
       void active.supervisor!.waitForChildrenExit(active.shutdownDeadline).then(() => { active.childrenDrained = true; finalize(active); }, (error) => { if (active.failurePending) active.supervisor?.noteFailureDuringPending({ code: "WASM_SHUTDOWN_FAILURE", where: "engine-control-worker.shutdown", message: String(error) }); else sendFailure(active, error); });
       return;
     }

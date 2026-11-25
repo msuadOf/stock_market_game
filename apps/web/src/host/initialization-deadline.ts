@@ -1,8 +1,9 @@
+import { monotonicNow } from "../../../../packages/libos/browser/host-time.ts";
 export type InitializationPhase = "package" | "engine" | "restore";
 const phases: readonly InitializationPhase[] = ["package", "engine", "restore"];
 const labels: Record<InitializationPhase, string> = { package: "正在校验行情引擎", engine: "正在初始化行情引擎", restore: "正在建立市场会话" };
 type Timers = { now(): number; set(callback: () => void, milliseconds: number): number; clear(id: number): void };
-const timers: Timers = { now: () => performance.now(), set: (callback, milliseconds) => window.setTimeout(callback, milliseconds), clear: (id) => window.clearTimeout(id) };
+const timers: Timers = { now: () => monotonicNow(), set: (callback, milliseconds) => window.setTimeout(callback, milliseconds), clear: (id) => window.clearTimeout(id) };
 /** 每个真实阶段单独限时，总期限不随进度重置。 */
 export class InitializationDeadline {
   private phase: InitializationPhase | undefined;
