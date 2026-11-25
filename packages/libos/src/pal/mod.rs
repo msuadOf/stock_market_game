@@ -9,7 +9,7 @@
 //! | --- | --- | --- | --- |
 //! | [`RawFutex`] | 32 位原子字上的等待/唤醒 | `SYS_futex` | `memory.atomic.wait32/notify` |
 //! | [`RawClock`] | 跨线程单调纳秒时钟与休眠 | `CLOCK_MONOTONIC` | `performance.now` + `timeOrigin` 对齐 |
-//! | [`RawThread`] | 1:1 阻塞线程的创建与汇合 | `std::thread` | 弹性 Worker 池（形态待 Step 0a） |
+//! | [`RawThread`] | 1:1 阻塞线程的创建与汇合 | `std::thread` | Control Worker 扩池并复用 DedicatedWorker |
 //! | [`RawFault`] | 结构化故障记录与全员熔断唤醒 | panic hook / `catch_unwind` | Worker trap 捕获 |
 //!
 //! ## 分发方式
@@ -47,7 +47,7 @@ mod native;
 pub(crate) type Platform = native::NativePal;
 
 #[cfg(target_family = "wasm")]
-mod wasm_pool;
+pub(crate) mod wasm_pool;
 /// 当前编译目标的平台后端。
 #[cfg(target_family = "wasm")]
 pub(crate) type Platform = wasm_pool::WasmPoolPal;
@@ -60,3 +60,18 @@ pub(crate) type Platform = wasm_pool::WasmPoolPal;
     target_env = "gnu"
 ))]
 mod contract_tests;
+
+#[cfg(any(
+    all(
+        test,
+        target_os = "linux",
+        target_env = "gnu",
+        target_pointer_width = "64"
+    ),
+    all(feature = "pal-probe", target_arch = "wasm32")
+))]
+pub(crate) mod contracts;
+
+#[cfg(all(target_arch = "wasm32", feature = "pal-probe"))]
+#[path = "../../tests/pal-browser/measure.rs"]
+pub(crate) mod measure;

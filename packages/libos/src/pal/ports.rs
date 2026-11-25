@@ -161,7 +161,7 @@ pub(crate) enum RawJoinFailure {
 /// 3. **线程编号唯一**：[`RawJoin::thread_id`] 进程内严格递增，Worker 复用时也不回绕。
 /// 4. `join` 成功时，线程局部析构已经执行完。Native 指退出标记之前的 Rust ELF TLS 析构。
 ///    此标记位于 POSIX key 析构阶段，后续 key 析构和 libc 收尾可能仍在进行。
-///    WASM 析构的承载方式（Tcb 表，或"Worker 不复用"）待 Step 0a 的 R/S 结论。
+///    WASM 在该逻辑线程的独立实例中运行 std TLS 析构器，物理 Worker 可以复用。
 pub(crate) trait RawThread {
     type Handle: RawJoin;
 
@@ -204,6 +204,11 @@ pub(crate) trait RawFault {
     /// 报告根因候选。输入的 `cascade` 不参与计数。
     fn report(record: FaultRecord);
     fn poll() -> Option<FaultRecord>;
+
+    /// 只需要健康标志的热循环可省去根因解码。取根因仍调用 poll。
+    fn is_healthy() -> bool {
+        Self::poll().is_none()
+    }
 
     /// 健康时等待熔断通知。已熔断时返回 `ValueMismatch`，唤醒后以 `poll` 重验根因。
     fn wait_while_healthy(timeout: Option<Duration>) -> Result<FutexWaitOutcome, WaitForbidden>;

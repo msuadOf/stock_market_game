@@ -201,27 +201,17 @@ fn drain_child_output(mut pipe: impl Read + Send + 'static) -> thread::JoinHandl
 
 #[test]
 fn futex_value_mismatch_returns_without_blocking() {
-    let word = AtomicU32::new(1);
-    let outcome = Platform::wait32(&word, 0, Some(GUARD)).expect("测试线程可阻塞");
-    assert_eq!(outcome, FutexWaitOutcome::ValueMismatch);
+    super::contracts::futex_value_mismatch_returns_without_blocking();
 }
 
 #[test]
 fn futex_zero_timeout_only_compares() {
-    let word = AtomicU32::new(0);
-    let outcome = Platform::wait32(&word, 0, Some(Duration::ZERO)).expect("测试线程可阻塞");
-    assert_eq!(outcome, FutexWaitOutcome::TimedOut);
-    let mismatch = Platform::wait32(&word, 1, Some(Duration::ZERO)).expect("测试线程可阻塞");
-    assert_eq!(mismatch, FutexWaitOutcome::ValueMismatch);
+    super::contracts::futex_zero_timeout_only_compares();
 }
 
 #[test]
 fn futex_short_timeout_reports_timed_out() {
-    let word = AtomicU32::new(0);
-    let start = Platform::now_ns();
-    let outcome = Platform::wait32(&word, 0, Some(Duration::from_millis(20))).expect("可阻塞");
-    assert_eq!(outcome, FutexWaitOutcome::TimedOut);
-    assert!(Platform::now_ns() - start >= 20_000_000, "超时不得提前返回");
+    super::contracts::futex_short_timeout_reports_timed_out();
 }
 
 #[test]
@@ -249,80 +239,41 @@ fn futex_wake_one_releases_a_waiter() {
 
 #[test]
 fn test_thread_can_block() {
-    assert!(Platform::can_block_current_thread());
+    super::contracts::test_thread_can_block();
 }
 
 // ───────────── Clock ─────────────
 
 #[test]
 fn clock_is_monotonic_across_threads() {
-    let published = Arc::new(AtomicU64::new(0));
-    let writer = Arc::clone(&published);
-    spawn_plain(move || writer.store(Platform::now_ns(), Ordering::Release))
-        .join()
-        .expect("写入线程应正常结束");
-    let t1 = published.load(Ordering::Acquire);
-    assert!(Platform::now_ns() >= t1, "跨线程因果单调被破坏");
+    super::contracts::clock_is_monotonic_across_threads();
 }
 
 #[test]
 fn clock_sleep_lasts_at_least_duration() {
-    let start = Platform::now_ns();
-    Platform::sleep(Duration::from_millis(15)).expect("测试线程可休眠");
-    assert!(Platform::now_ns() - start >= 15_000_000);
+    super::contracts::clock_sleep_lasts_at_least_duration();
 }
 
 // ───────────── Thread ─────────────
 
 #[test]
 fn thread_runs_entry_and_joins() {
-    let ran = Arc::new(AtomicU32::new(0));
-    let flag = Arc::clone(&ran);
-    let handle = spawn_plain(move || {
-        flag.store(7, Ordering::Release);
-    });
-    handle.join().expect("应正常结束");
-    assert_eq!(ran.load(Ordering::Acquire), 7);
+    super::contracts::thread_runs_entry_and_joins();
 }
 
 #[test]
 fn thread_cannot_join_itself() {
-    let (send_handle, receive_handle) =
-        std::sync::mpsc::channel::<<Platform as RawThread>::Handle>();
-    let (send_result, receive_result) = std::sync::mpsc::channel();
-    let handle = spawn_plain(move || {
-        let own_handle = receive_handle.recv_timeout(GUARD).expect("接收自己的句柄");
-        send_result
-            .send(own_handle.join())
-            .expect("返回 self join 结果");
-    });
-    assert!(send_handle.send(handle).is_ok(), "可以移交线程自己的句柄");
-    assert_eq!(
-        receive_result.recv_timeout(GUARD),
-        Ok(Err(RawJoinFailure::SelfJoin))
-    );
+    super::contracts::self_join();
 }
 
 #[test]
 fn thread_ids_are_unique_and_increasing() {
-    let a = spawn_plain(|| {});
-    let b = spawn_plain(|| {});
-    assert!(b.thread_id() > a.thread_id(), "线程编号必须严格递增");
-    a.join().expect("a");
-    b.join().expect("b");
+    super::contracts::thread_ids_are_unique_and_increasing();
 }
 
 #[test]
 fn thread_zero_stack_is_structured_error() {
-    let config = RawThreadConfig {
-        name: None,
-        stack_size: Some(0),
-    };
-    let result = Platform::spawn(config, Box::new(|| {}));
-    assert!(matches!(
-        result,
-        Err(SpawnFailure::InvalidStackSize { requested: 0 })
-    ));
+    super::contracts::thread_zero_stack_is_structured_error();
 }
 
 #[test]
@@ -350,16 +301,7 @@ fn thread_panic_is_reported_as_structured_failure() {
 
 #[test]
 fn thread_accepts_minimal_nonzero_stack() {
-    Platform::spawn(
-        RawThreadConfig {
-            name: None,
-            stack_size: Some(1),
-        },
-        Box::new(|| {}),
-    )
-    .expect("Builder 应接收 1 字节并提升到宿主最小栈")
-    .join()
-    .expect("最小栈线程应正常结束");
+    super::contracts::thread_accepts_minimal_nonzero_stack();
 }
 
 #[test]
@@ -888,12 +830,7 @@ fn check_join_with_later_key(fault_first: bool, target_exits_first: bool) {
     joiner.join().expect("回收 joiner");
     // SAFETY：唯一使用该 key 的目标已物理退出。
     assert_eq!(unsafe { libc::pthread_key_delete(key) }, 0);
-    let expected = if fault_first {
-        Err(RawJoinFailure::WorldAborted(root))
-    } else {
-        Ok(())
-    };
-    assert_eq!(outcome, Ok(expected));
+    super::contracts::assert_join_order(outcome.expect("已取得 join 结果"), fault_first, root);
 }
 
 #[test]
@@ -1071,25 +1008,7 @@ mod fatal_tests;
 
 #[test]
 fn thread_successful_join_observes_tls_destruction() {
-    struct FlagOnDrop(Arc<AtomicU32>);
-    impl Drop for FlagOnDrop {
-        fn drop(&mut self) {
-            self.0.store(1, Ordering::Release);
-        }
-    }
-    thread_local! {
-        static FLAG: std::cell::OnceCell<FlagOnDrop> = const { std::cell::OnceCell::new() };
-    }
-    let done = Arc::new(AtomicU32::new(0));
-    let thread_flag = Arc::clone(&done);
-    spawn_plain(move || FLAG.with(|flag| assert!(flag.set(FlagOnDrop(thread_flag)).is_ok())))
-        .join()
-        .expect("线程应该正常完成");
-    assert_eq!(
-        done.load(Ordering::Acquire),
-        1,
-        "join 成功时 TLS 析构已完成"
-    );
+    super::contracts::thread_successful_join_observes_tls_destruction();
 }
 
 #[test]
@@ -1196,4 +1115,9 @@ fn fault_concurrent_reports_preserve_one_root_and_count_every_cascade() {
                 .all(|seen| (seen.thread_id, seen.code) == (root.thread_id, root.code))
         );
     });
+}
+
+#[test]
+fn 两个等待中的句柄都在目标解除阻塞前收到根因() {
+    run_in_fresh_fault_process(super::contracts::interrupt_two_joiners);
 }

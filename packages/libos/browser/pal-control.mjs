@@ -1,0 +1,129 @@
+import { palImports, pending, settled } from "./pal-pool.mjs";
+
+self.onmessage = async ({ data: { settings, port } }) => {
+  const slots = new Set();
+  const idle = new Set();
+  let control, closing = false, dead = false;
+  const stats = { created: 0, peak: 0, completed: 0, mostOnOneWorker: 0 };
+  function fatal(error) {
+    if (dead) return;
+    dead = true;
+    // 无最终回执的 token 仍可能被执行流借用。整域退场，保留它直到共享内存被释放。
+    for (const slot of slots) { clearTimeout(slot.timer); slot.worker.terminate(); }
+    port.close();
+    self.postMessage({ fatal: String(error) });
+    self.close();
+  }
+  const spawn = (job) => {
+
+    const slot = idle.values().next().value;
+    if (slot) {
+      idle.delete(slot);
+      clearTimeout(slot.timer);
+      dispatch(slot, job);
+    } else {
+      try { create(job); }
+      catch (error) {
+        control.libos_pal_fatal_task(job.token, 3);
+        fatal(error);
+      }
+    }
+  };
+  const remove = (slot) => {
+    clearTimeout(slot.timer);
+    idle.delete(slot);
+    slots.delete(slot);
+    slot.worker.terminate();
+    if (closing && slots.size === 0 && !pending(settings)) finish();
+  };
+  const finish = () => {
+    control.libos_pal_teardown();
+    control.__wbindgen_thread_destroy();
+    port.close();
+    self.postMessage({ closed: true, stats });
+    self.close();
+  };
+  const available = (slot) => {
+    if (closing) { remove(slot); return; }
+    idle.add(slot);
+    if (slots.size > settings.width) {
+      slot.timer = setTimeout(() => {
+        if (idle.has(slot) && slots.size > settings.width) remove(slot);
+      }, 1000);
+    }
+  };
+  const dispatch = (slot, job) => {
+    slot.job = job;
+    slot.worker.postMessage({ job });
+  };
+  function create(initialJob) {
+    const worker = new Worker(new URL("./pal-executor.mjs", import.meta.url), { type: "module", name: "libos-executor" });
+    const slot = { worker, job: initialJob, completed: 0 };
+    slots.add(slot);
+    ++stats.created;
+    stats.peak = Math.max(stats.peak, slots.size);
+    let accept, reject;
+    const ready = new Promise((ok, fail) => { accept = ok; reject = fail; });
+    // 动态扩池故障经 TCB 回传；预热故障经 startPool 回传。
+    ready.catch(() => {});
+    const failed = (message, code = 1) => {
+      if (!slots.has(slot)) return;
+      reject(new Error(message));
+      if (slot.job) { control.libos_pal_complete(slot.job.token, code); settled(settings); }
+      remove(slot);
+    };
+    worker.onerror = (event) => {
+      reject(new Error(event.message));
+      if (slot.job) control.libos_pal_fatal_task(slot.job.token, 2);
+      fatal(event.message);
+    };
+    const receive = (data) => {
+      if (data.error) {
+        if (slot.job && data.stage === "registration") {
+          control.libos_pal_fatal_task(slot.job.token, 3);
+          fatal(data.error);
+        } else {
+          failed(data.error, data.stage === "receipt" ? 2 : 1);
+        }
+        return;
+      }
+      if (data.ready) {
+        accept();
+        if (slot.job) dispatch(slot, slot.job); else available(slot);
+      } else if (data.type === "spawn") {
+        spawn(data);
+      } else if (data.done && slot.job?.token === data.token) {
+        control.libos_pal_complete(data.token, 0);
+        settled(settings);
+        ++stats.completed;
+        stats.mostOnOneWorker = Math.max(stats.mostOnOneWorker, ++slot.completed);
+        slot.job = undefined;
+        available(slot);
+      } else {
+        failed("Worker 回执与在途任务不一致");
+      }
+    };
+    worker.onmessage = ({ data }) => {
+      try { receive(data); } catch (error) { fatal(error); }
+    };
+    worker.postMessage({ settings });
+    return ready;
+  }
+  try {
+    const adapter = await import(settings.adapter);
+    control = await adapter.instantiate(settings, palImports(settings, false, spawn));
+    if (typeof control.libos_pal_teardown !== "function") throw new Error("锁定 sysroot 缺少 TLS 析构入口");
+    const warming = Array.from({ length: settings.width }, () => create());
+    await Promise.all(warming);
+    port.onmessage = ({ data }) => { try { spawn(data); } catch (error) { fatal(error); } };
+    self.onmessage = () => {
+      closing = true;
+      if (slots.size === 0 && !pending(settings)) finish(); else for (const slot of [...idle]) remove(slot);
+    };
+    self.postMessage({ ready: true });
+  } catch (error) {
+    for (const slot of slots) remove(slot);
+    self.postMessage({ error: String(error) });
+    self.close();
+  }
+};

@@ -1,0 +1,43 @@
+// 合同制品无其它应用 JS 导入。产品绑定层可独立提供相同 instantiate 签名。
+export function instantiate({ module, memory, test, sink, diagnostic }, imports, stack = 1024 * 1024) {
+  if (sink && typeof document === "undefined") {
+    console.error = console.warn = () => {
+      Atomics.add(diagnostic, 0, 1);
+      if (sink === "blocked" || sink === "contended") Atomics.wait(diagnostic, 1, 0, 2000);
+      if (sink !== "normal") throw new Error("诊断写入失败：" + sink);
+    };
+  }
+  if (globalThis.name === "libos-executor") {
+    if (test === 43) throw new Error("注入：无法登记目标执行实例");
+    if (test === 41 || test === 42) {
+      const send = self.postMessage.bind(self);
+      self.postMessage = (msg) => {
+        if (msg.done || (msg.stage === "receipt" && test === 42)) throw new Error("注入：退出回执通道拒绝写入");
+        send(msg);
+      };
+    }
+  }
+  const instance = new WebAssembly.Instance(module, { wbg: { memory }, libos_pal: imports });
+  instance.exports.__wbindgen_start(stack);
+  const wasm = instance.exports;
+  return { ...wasm,
+    libos_pal_enter(token) {
+      if (test === 7 && token === 1) wasm.direct_run(); else wasm.libos_pal_enter(token);
+    },
+    libos_pal_stamp(token) {
+      if (test === 7 && token === 1) return;
+      if (test !== 7) wasm.exit_hook(1);
+      wasm.libos_pal_stamp(token);
+      if (test !== 7) wasm.exit_hook(2);
+    },
+    libos_pal_complete(token, failed) {
+      if (test === 7 && token === 1) {
+        if (failed) throw new Error("直连任务未成功退出");
+        wasm.direct_complete();
+        return;
+      }
+      wasm.libos_pal_complete(token, failed);
+      if (test !== 7) wasm.physical_receipt();
+    },
+  };
+}

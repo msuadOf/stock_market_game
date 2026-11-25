@@ -340,6 +340,8 @@ mod early {
     /// 诊断记录属于辅助 Worker，也必须通知同一 Memory 的共享等待者。
     #[no_mangle]
     pub unsafe extern "C" fn wasm_tombstone_early(ptr: *const u8, len: usize, has_message: bool) {
+        #[cfg(feature="wasm-pal-host")]
+        crate::pal::wasm_pool::early_panic();
         DEAD.store(1, Ordering::SeqCst);
         core::arch::wasm32::memory_atomic_notify(
             (&DEAD as *const AtomicU32).cast_mut().cast::<i32>(),
