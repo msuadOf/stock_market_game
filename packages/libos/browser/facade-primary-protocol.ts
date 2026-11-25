@@ -57,10 +57,17 @@ function record(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("facade primary 控制消息必须为对象");
   return value as Record<string, unknown>;
 }
-export function parseFacadePrimaryConfigured(value: unknown): { readonly type: "facadePrimaryConfigured" } {
+interface PoolSubmission { port: MessagePort; width: number; lifecycle: Int32Array }
+export function parseFacadePrimaryConfigured(value: unknown): { type: "facadePrimaryConfigured"; pool?: PoolSubmission } {
   const source = record(value);
-  if (source.type !== "facadePrimaryConfigured" || Object.keys(source).length !== 1) throw new Error("facadePrimaryConfigured 形状非法");
-  return { type: "facadePrimaryConfigured" };
+  if (source.type !== "facadePrimaryConfigured") throw new Error("facadePrimaryConfigured 形状非法");
+  if (Object.keys(source).length === 1) return { type: "facadePrimaryConfigured" };
+  if (Object.keys(source).length !== 2) throw new Error("facadePrimaryConfigured 形状非法");
+  const pool = record(source.pool);
+  if (!(pool.port instanceof MessagePort) || !(pool.lifecycle instanceof Int32Array) ||
+      !(pool.lifecycle.buffer instanceof SharedArrayBuffer) || pool.lifecycle.length !== 1 ||
+      typeof pool.width !== "number" || !Number.isSafeInteger(pool.width) || pool.width < 1) throw new Error("R+C 提交端非法");
+  return { type: "facadePrimaryConfigured", pool: { port: pool.port, width: pool.width, lifecycle: pool.lifecycle } };
 }
 export function parseFacadePrimarySubstrate(value: unknown): FacadePrimarySubstrateMessage {
   const source = record(value);

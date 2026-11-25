@@ -621,6 +621,10 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           if (engineControlPort === undefined) throw new Error("engine transport controlPort 尚未绑定");
           await engineInitializer.initialize({ ...initializerMessage, controlPort: engineControlPort });
           if (closingSession) throw new Error("WASM 装配完成时实例已经关闭");
+          if (import.meta.env.DEV && E2E_STEP_ENABLED && import.meta.env.VITE_LIBOS_THREAD_CONTRACT === "1") {
+            const contract = wasmModule as unknown as { verification_product_thread_contract(): void };
+            contract.verification_product_thread_contract();
+          }
           startReclaimer();
           ctx.postMessage({ type: "ready" });
           return;

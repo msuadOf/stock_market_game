@@ -564,36 +564,4 @@ pub(super) fn interrupt_two_joiners() {
     }
 }
 
-pub(super) fn public_handle_contract() {
-    use crate::thread_facade::WorkerHandle;
-    #[derive(Debug, PartialEq)]
-    struct SessionError(u32);
-    struct OnExit(std::sync::mpsc::Sender<()>);
-    impl Drop for OnExit {
-        fn drop(&mut self) {
-            let mut guard = crate::lifecycle::ShutdownWake::<(), ()>::for_workers(&[], &[], || (), || ());
-            guard.drop_untransferred(&std::sync::atomic::AtomicBool::new(false), true)
-                .unwrap().report(1, &["cleanup".into()]);
-            self.0.send(()).unwrap();
-        }
-    }
-    let (finished, observed) = std::sync::mpsc::channel();
-    let detached =
-        WorkerHandle::spawn("detached".into(), move || finished.send(73).unwrap()).unwrap();
-    drop(detached);
-    assert_eq!(observed.recv().unwrap(), 73);
-    let (tx, rx) = std::sync::mpsc::channel();
-    let survivor =
-        WorkerHandle::spawn("second-session".into(), move || rx.recv().unwrap()).unwrap();
-    let (cleaned, cleanup) = std::sync::mpsc::channel();
-    let failing = WorkerHandle::spawn("first-session".into(), move || {
-        let _cleanup = OnExit(cleaned);
-        std::panic::panic_any(SessionError(73));
-    })
-    .unwrap();
-    let error = failing.join().unwrap_err().into_panic_payload().unwrap();
-    assert_eq!(*error.downcast::<SessionError>().unwrap(), SessionError(73));
-    cleanup.recv().unwrap();
-    tx.send(42).unwrap();
-    assert_eq!(survivor.join().unwrap(), 42);
-}
+pub(super) use crate::thread_facade::public_handle_contract;

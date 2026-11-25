@@ -1,4 +1,4 @@
-import { palImports, pending, settled } from "./pal-pool.mjs";
+import { palImports, pending, settled } from "./pal-imports.mjs";
 
 self.onmessage = async ({ data: { settings, port } }) => {
   const slots = new Set();
@@ -57,10 +57,11 @@ self.onmessage = async ({ data: { settings, port } }) => {
     slot.sequence += 1;
     if (!Number.isSafeInteger(slot.sequence)) throw new Error("Worker 任务序号耗尽");
     slot.worker.postMessage({ job, sequence: slot.sequence });
+    if (settings.observe) self.postMessage({ lifecycle: { type: "childSpawn", workerId: slot.id, slot: slot.id - 1, gen: slot.sequence, name: "libos-executor", runtimeName: job.name } });
   };
   function create(initialJob) {
     const worker = new Worker(new URL("./pal-executor.mjs", import.meta.url), { type: "module", name: "libos-executor" });
-    const slot = { worker, job: initialJob, completed: 0, sequence: 0, ready: false };
+    const slot = { id: stats.created + 1, worker, job: initialJob, completed: 0, sequence: 0, ready: false };
     slots.add(slot);
     ++stats.created;
     stats.peak = Math.max(stats.peak, slots.size);
@@ -116,6 +117,7 @@ self.onmessage = async ({ data: { settings, port } }) => {
       } else if (data.done && slot.job && slot.sequence === data.sequence && slot.job.token === data.token) {
         control.libos_pal_complete(data.token, 0);
         settled(settings);
+        if (settings.observe) self.postMessage({ lifecycle: { type: "childExit", workerId: slot.id, slot: slot.id - 1, gen: slot.sequence } });
         ++stats.completed;
         stats.mostOnOneWorker = Math.max(stats.mostOnOneWorker, ++slot.completed);
         slot.job = undefined;
@@ -131,7 +133,7 @@ self.onmessage = async ({ data: { settings, port } }) => {
     return ready;
   }
   try {
-    const adapter = await import(settings.adapter);
+    const adapter = await import(/* @vite-ignore */ settings.adapter);
     control = await adapter.instantiate(settings, palImports(settings, false, spawn));
     if (typeof control.libos_pal_teardown !== "function") throw new Error("锁定 sysroot 缺少 TLS 析构入口");
     const warming = Array.from({ length: settings.width }, () => create());

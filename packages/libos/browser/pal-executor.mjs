@@ -1,8 +1,8 @@
-import { palImports } from "./pal-pool.mjs";
+import { palImports } from "./pal-imports.mjs";
 
 self.onmessage = async ({ data: { settings } }) => {
   try {
-    const adapter = await import(settings.adapter);
+    const adapter = await import(/* @vite-ignore */ settings.adapter);
     const imports = palImports(settings, true, (message) => self.postMessage(message));
     self.onmessage = async ({ data: { job, sequence } }) => {
       let stage = "registration";

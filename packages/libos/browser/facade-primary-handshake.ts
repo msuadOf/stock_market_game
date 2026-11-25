@@ -1,3 +1,4 @@
+import { bindProductPool } from "./host-clock-env.ts";
 import type { FacadeControlMessage } from "./facade-thread-binding.ts";
 import type { FacadeSubstrate } from "./primary-supervisor.ts";
 import { parseFacadePrimaryConfigured } from "./facade-primary-protocol.ts";
@@ -15,6 +16,7 @@ export function createFacadePrimaryHandshake(options: { readonly port: MessagePo
     setTimeout: (callback: () => void, milliseconds: number) => globalThis.setTimeout(callback, milliseconds) as unknown as number,
     clearTimeout: (id: number) => globalThis.clearTimeout(id),
   } : options.timers;
+  let poolMemory: WebAssembly.Memory | undefined;
   let started = false, configured = false, closed = false;
   let memoryStarted = false, memoryRegistered = false;
   let deathStarted = false, deathRegistered = false;
@@ -52,8 +54,12 @@ export function createFacadePrimaryHandshake(options: { readonly port: MessagePo
         const done = resolve; resolve = undefined; reject = undefined; done?.();
         return;
       }
-      parseFacadePrimaryConfigured(event.data);
+      const reply = parseFacadePrimaryConfigured(event.data);
       if (!started || configured) throw new Error("facadePrimaryConfigured 提前或重复发送");
+      if (reply.pool) {
+        if (!poolMemory) throw new Error("R+C 配置缺少已登记 Memory");
+        bindProductPool({ ...reply.pool, memory: poolMemory, origin: performance.timeOrigin }, reply.pool.port);
+      }
       configured = true;
       if (timer !== undefined) { timers.clearTimeout(timer); timer = undefined; }
       const done = resolve; resolve = undefined; reject = undefined; done?.();
@@ -89,6 +95,7 @@ export function createFacadePrimaryHandshake(options: { readonly port: MessagePo
       if (started || closed) throw new Error("primary substrate 只允许发送一次");
       if (memoryStarted && !memoryRegistered) throw new Error("primary Memory 尚未由主侧确认");
       if (deathStarted && !deathRegistered) throw new Error("primary DEATH 尚未由主侧确认");
+      poolMemory = substrate.memory;
       started = true;
       return new Promise<void>((done, failed) => {
         resolve = done; reject = failed;

@@ -9,7 +9,7 @@ thread_local! {
 }
 
 #[wasm_bindgen]
-pub fn verification_worker_handle_spawn(input: u32) -> Result<u32, JsValue> {
+pub fn verification_worker_handle_spawn(input: u32) -> Result<Option<u32>, JsValue> {
     HANDLE.with(|slot| {
         let mut owner = slot.borrow_mut();
         if owner.is_some() {
@@ -20,7 +20,7 @@ pub fn verification_worker_handle_spawn(input: u32) -> Result<u32, JsValue> {
                 input ^ 0x5A5A
             })
             .map_err(|error| JsValue::from_str(&format!("WorkerHandle::spawn 失败：{error}")))?;
-        let join_index = handle.join_index().ok_or_else(|| JsValue::from_str("Worker 缺少 join 槽位"))?;
+        let join_index = handle.join_index();
         *owner = Some(handle);
         Ok(join_index)
     })
@@ -34,4 +34,9 @@ pub fn verification_worker_handle_join() -> Result<u32, JsValue> {
     handle
         .join()
         .map_err(|error| JsValue::from_str(&format!("WorkerHandle::join 失败：{error}")))
+}
+
+#[wasm_bindgen]
+pub fn verification_product_thread_contract() {
+    libos::thread_facade::public_handle_contract();
 }

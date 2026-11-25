@@ -7,17 +7,7 @@
 //! 两端差异：
 //! - **Native**：`pub use std::thread::{Builder, JoinHandle,
 //!   available_parallelism}`——编译期符号别名，零运行期间接。
-//! - **WASM**：经 `crate::facade_slot` 槽协议接线，`spawn` / `join` 走
-//!   共享内存 + Atomics，由宿主经 `WasmFacadePlatform` 提供 env import 面。
-//!   运行时前置：宿主 bootstrap 先调 `facade_slot_init`
-//!   （容量 2×(G+N+2)），之后才能 spawn。
-//!
-//! 除上述三项外，其余 std 同步原语在 wasm32-unknown-unknown 原生可用，
-//! LibOS 不再包一层——窄面是硬约束，不是偏好。
-// 设计锚：`.tmp/wasm-thread-abstraction-design-input.md` §0（窄面硬约束）/
-// §1.1（std::thread 生产使用面 = spawn/join/available_parallelism 三项）/
-// §1.3（其余 std 原语 wasm 原生可用——不得包一层）；native 逐指令等价由 asm
-// 对照留证（agents/wasm-thread-r4a/）；WASM 侧槽协议接线见设计 §12-14。
+//! - **WASM**：由 R+C 池执行闭包，join 等待独立实例释放后的完成回执。
 
 // ---------------------------------------------------------------------------
 // native：编译期符号别名（§0——零运行期间接；asm 对照留证于 agents 台账）。
@@ -149,28 +139,25 @@ pub fn join_worker<T: Send + 'static>(handle: JoinHandle<T>) -> Result<T, JoinFa
     #[cfg(not(target_family = "wasm"))]
     return handle.join().map_err(JoinFailure::NativePanic);
     #[cfg(target_family = "wasm")]
-    return handle.join().map_err(JoinFailure::from);
+    return handle.join();
 }
 
 /// 跨宿主的 worker 所有权句柄。底层句柄不暴露给 runtime，join 只可消费一次。
 #[repr(transparent)]
-pub struct WorkerHandle<T>(
-    #[cfg(not(all(target_family = "wasm", feature = "pal-probe")))] JoinHandle<T>,
-    #[cfg(all(target_family = "wasm", feature = "pal-probe"))] pooled::Handle<T>,
-);
+pub struct WorkerHandle<T>(JoinHandle<T>);
 
-#[cfg(all(target_family = "wasm", feature = "pal-probe"))]
+#[cfg(target_family = "wasm")]
 mod pooled {
     use super::*;
     use crate::pal::{Platform, RawJoin, RawThread, RawThreadConfig};
     use std::sync::{Arc, Mutex};
 
-    pub(super) struct Handle<T> {
+    pub struct JoinHandle<T> {
         thread: <Platform as RawThread>::Handle,
         result: Arc<Mutex<Option<std::thread::Result<T>>>>,
     }
 
-    impl<T: Send + 'static> Handle<T> {
+    impl<T: Send + 'static> JoinHandle<T> {
         pub(super) fn spawn(
             name: String,
             work: impl FnOnce() -> T + Send + 'static,
@@ -191,7 +178,7 @@ mod pooled {
             Ok(Self { thread, result })
         }
 
-        pub(super) fn join(self) -> Result<T, JoinFailure> {
+        pub fn join(self) -> Result<T, JoinFailure> {
             self.thread
                 .join()
                 .map_err(|e| JoinFailure::Transport(io::Error::other(format!("{e:?}"))))?;
@@ -209,17 +196,11 @@ impl<T: Send + 'static> WorkerHandle<T> {
     /// 两端分别交给 OS 线程和 Worker slot；本层不分配或另加调度。
     #[inline]
     pub fn spawn(name: String, work: impl FnOnce() -> T + Send + 'static) -> io::Result<Self> {
-        #[cfg(all(target_family = "wasm", feature = "pal-probe"))]
-        return pooled::Handle::spawn(name, work).map(Self);
-        #[cfg(not(all(target_family = "wasm", feature = "pal-probe")))]
         Builder::new().name(name).spawn(work).map(Self)
     }
 
     #[inline]
     pub fn join(self) -> Result<T, JoinFailure> {
-        #[cfg(all(target_family = "wasm", feature = "pal-probe"))]
-        return self.0.join();
-        #[cfg(not(all(target_family = "wasm", feature = "pal-probe")))]
         join_worker(self.0)
     }
 
@@ -229,17 +210,10 @@ impl<T: Send + 'static> WorkerHandle<T> {
         self.0.is_finished()
     }
 
-    /// 真实 Worker 故障验证读取实际槽号；产品 runtime 不看 slot。
-    /// Native 为 None；WASM 为 Some(实际配对 join 槽索引)。
+    /// R+C 完成回执与 Native 句柄都没有共享 arena 槽号。
     #[cfg(feature = "verification-harness")]
-    pub fn join_index(&self) -> Option<u32> {
-        #[cfg(all(target_family = "wasm", feature = "pal-probe"))]
-        return None;
-        #[cfg(all(target_family = "wasm", not(feature = "pal-probe")))]
-        return Some(self.0.join_index());
-        #[cfg(not(target_family = "wasm"))]
-        return None;
-    }
+    pub fn join_index(&self) -> Option<u32> { None }
+
 }
 
 /// 内联计算兼容层的逻辑分块宽度，不是实际线程数，也不用于规划 World。
@@ -313,12 +287,8 @@ mod wasm_impl {
     use crate::facade_slot::arena::SlotArena;
     use crate::facade_slot::codec::GEN_BITS_DEFAULT;
     use crate::facade_slot::platform::WasmFacadePlatform;
-    use crate::facade_slot::roles::{
-        join_typed, request_spawn, trampoline_run, SpawnFailure, SpawnJob, TrampolineExit,
-    };
-
-    /// ACK 超时（§8.2.1-3：10s，对齐 wasm-worker init timeout 先例）。
-    pub const SPAWN_ACK_TIMEOUT_MS: u64 = 10_000;
+    use crate::facade_slot::roles::{trampoline_run, TrampolineExit};
+    pub use super::pooled::JoinHandle;
 
     /// facade 运行时（arena 单例；容量由宿主按 2×(G+N+2) 传入——并行参数
     /// 不写死，无默认容量隐式初始化）。init 须在单线程期（facade init，
@@ -406,13 +376,7 @@ mod wasm_impl {
             F: FnOnce() -> T + Send + 'static,
             T: Send + 'static,
         {
-            let arena = runtime()?;
-            let named = self.name.unwrap_or_else(|| "<unnamed>".to_owned());
-            let job = SpawnJob::from_closure(f, named);
-            match request_spawn::<T, _>(&arena, &WasmFacadePlatform, job, SPAWN_ACK_TIMEOUT_MS) {
-                Ok(handle) => Ok(JoinHandle { inner: handle }),
-                Err(failure) => Err(map_failure(failure)),
-            }
+            JoinHandle::spawn(self.name.unwrap_or_default(), f)
         }
     }
 
@@ -422,59 +386,9 @@ mod wasm_impl {
         }
     }
 
-    /// spawn 失败面 → io::Error 映射（结构化消息携带 RA/RB 计数，§14.1）。
-    fn map_failure(failure: SpawnFailure) -> io::Error {
-        match failure {
-            SpawnFailure::SlotPoolExhausted {
-                retired_fail_unacked,
-                retired_gen_exhausted,
-            } => io::Error::new(
-                // ErrorKind::ResourceExhausted 在锁定工具链仍 unstable
-                // （io_error_more 部分）——kind 取 Other，结构化计数入消息。
-                io::ErrorKind::Other,
-                format!(
-                    "SLOT_POOL_EXHAUSTED{{retired_fail_unacked={retired_fail_unacked},retired_gen_exhausted={retired_gen_exhausted}}}（RA=垂死累积→查 R2-3；RB=健康耗尽→换实例，§13.3）"
-                ),
-            ),
-            SpawnFailure::AckTimeout => io::Error::new(
-                io::ErrorKind::TimedOut,
-                "SPAWN_ACK_TIMEOUT（10s 应答超时，取消成立自回收，§8.2.1-3）",
-            ),
-            SpawnFailure::WorkerFailed { errcode } => io::Error::other(format!(
-                "SPAWN_WORKER_FAILED{{errcode={errcode}}}（构造失败错误码已随 FAIL 载荷移交）"
-            )),
-        }
-    }
-
-    pub struct JoinHandle<T> {
-        inner: crate::facade_slot::roles::FacadeJoinHandle<T>,
-    }
-
-    impl<T> JoinHandle<T>
-    where
-        T: Send + 'static,
-    {
-        /// 配对 join 槽索引（验证/诊断面：宿主据此在共享内存中定位 join 字）。
-        pub fn join_index(&self) -> u32 {
-            self.inner.join_index
-        }
-        pub fn join(self) -> io::Result<T> {
-            join_typed::<T, _>(
-                &self.inner.arena,
-                &WasmFacadePlatform,
-                self.inner.join_index,
-                self.inner.gen,
-            )
-        }
-    }
-
-    /// 同阶段 1：显式 Unsupported（navigator.hardwareConcurrency 映射 =
-    /// §1.1 T3，非本批范围；真实 substrate 解封后接线）。
     pub fn available_parallelism() -> io::Result<NonZeroUsize> {
-        Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "wasm32 available_parallelism 未实施（§1.1 T3：navigator.hardwareConcurrency 门面，substrate 解封批接线）",
-        ))
+        use crate::pal::{Platform, RawThread};
+        Platform::available_parallelism().map_err(|error| io::Error::other(format!("{error:?}")))
     }
 
     /// 布局信息（宿主监督者建 Int32Array 视图用；wasm32 地址 u32）。
@@ -559,4 +473,39 @@ mod tests {
         let width = available_parallelism().expect("native 宽度探测不应失败");
         assert!(width.get() >= 1);
     }
+}
+
+#[cfg(any(test, feature = "verification-harness", feature = "pal-probe"))]
+pub fn public_handle_contract() {
+    use crate::thread_facade::WorkerHandle;
+    #[derive(Debug, PartialEq)]
+    struct SessionError(u32);
+    struct OnExit(std::sync::mpsc::Sender<()>);
+    impl Drop for OnExit {
+        fn drop(&mut self) {
+            let mut guard = crate::lifecycle::ShutdownWake::<(), ()>::for_workers(&[], &[], || (), || ());
+            guard.drop_untransferred(&std::sync::atomic::AtomicBool::new(false), true)
+                .unwrap().report(1, &["cleanup".into()]);
+            self.0.send(()).unwrap();
+        }
+    }
+    let (finished, observed) = std::sync::mpsc::channel();
+    let detached =
+        WorkerHandle::spawn("detached".into(), move || finished.send(73).unwrap()).unwrap();
+    drop(detached);
+    assert_eq!(observed.recv().unwrap(), 73);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let survivor =
+        WorkerHandle::spawn("second-session".into(), move || rx.recv().unwrap()).unwrap();
+    let (cleaned, cleanup) = std::sync::mpsc::channel();
+    let failing = WorkerHandle::spawn("first-session".into(), move || {
+        let _cleanup = OnExit(cleaned);
+        std::panic::panic_any(SessionError(73));
+    })
+    .unwrap();
+    let error = failing.join().unwrap_err().into_panic_payload().unwrap();
+    assert_eq!(*error.downcast::<SessionError>().unwrap(), SessionError(73));
+    cleanup.recv().unwrap();
+    tx.send(42).unwrap();
+    assert_eq!(survivor.join().unwrap(), 42);
 }

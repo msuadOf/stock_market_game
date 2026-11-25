@@ -13,7 +13,7 @@ const assets = new Map([["/", ["text/html", "<!doctype html><title>PAL</title>"]
   ["/pal.wasm", ["application/wasm", await readFile(artifact)]]]);
 assets.set("/tests/pal-browser/instance.mjs", ["text/javascript", instanceFactory(await readFile(resolve(artifact, "../pal_browser_contract.js"), "utf8"))]);
 for (const file of ["tests/pal-browser/page.mjs", "tests/pal-browser/client.mjs", "tests/pal-browser/adapter.mjs",
-  "browser/pal-control.mjs", "browser/pal-executor.mjs", "browser/pal-pool.mjs"]) {
+  "browser/pal-control.mjs", "browser/pal-executor.mjs", "browser/pal-pool.mjs", "browser/pal-imports.mjs"]) {
   assets.set("/" + file, ["text/javascript", await readFile(new URL("../../" + file, import.meta.url))]);
 }
 const server = createServer((req, res) => {

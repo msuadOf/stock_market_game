@@ -78,7 +78,8 @@ pub(super) fn interrupt_joins() {
     }
 }
 
-#[link(wasm_import_module = "libos_pal")]
+#[cfg_attr(feature = "pal-probe", link(wasm_import_module = "libos_pal"))]
+#[cfg_attr(not(feature = "pal-probe"), link(wasm_import_module = "env"))]
 extern "C" {
     fn pal_parallelism() -> u32;
     fn pal_submit(
