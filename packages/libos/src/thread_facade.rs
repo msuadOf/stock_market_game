@@ -23,7 +23,7 @@
 // native：编译期符号别名（§0——零运行期间接；asm 对照留证于 agents 台账）。
 // ---------------------------------------------------------------------------
 #[cfg(not(target_family = "wasm"))]
-pub use std::thread::{available_parallelism, Builder, JoinHandle};
+pub use crate::pal::native_facade::{available_parallelism, Builder, JoinHandle};
 
 use std::{any::Any, fmt, io};
 
@@ -195,10 +195,19 @@ pub fn default_inline_chunk_width() -> io::Result<std::num::NonZeroUsize> {
 }
 
 /// 当前 Worker 的阻塞睡眠；Browser 须由支持原子等待的 Worker 调用。
+#[cfg(not(target_family = "wasm"))]
+pub use crate::pal::native_facade::sleep_current;
+#[cfg(target_family = "wasm")]
 pub use std::thread::sleep as sleep_current;
 /// 请求底座调度器让位；只是调度提示，不保证其他任务被执行，不用于协议正确性。
+#[cfg(not(target_family = "wasm"))]
+pub use crate::pal::native_facade::yield_hint;
+#[cfg(target_family = "wasm")]
 pub use std::thread::yield_now as yield_hint;
 /// 当前线程是否正处于 panic 展开中（编译期符号别名，零运行期间接）。
+#[cfg(not(target_family = "wasm"))]
+pub use crate::pal::native_facade::panicking;
+#[cfg(target_family = "wasm")]
 pub use std::thread::panicking;
 
 /// 借用任务的内联执行器。两端均在调用线程立即完成，不创建池、不分配或隐式派发。

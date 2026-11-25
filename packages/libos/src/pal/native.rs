@@ -698,6 +698,7 @@ impl RawThread for NativePal {
         })
     }
 
+    #[inline]
     fn yield_now() {
         thread::yield_now();
     }
