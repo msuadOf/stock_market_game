@@ -1,6 +1,6 @@
 //! Native 使用 std 通道：协调者限时等待；空闲 worker 裸 recv，由消息或断连唤醒。
 
-use super::{SpinConfig, WaitFailure};
+use crate::wait::{SpinConfig, WaitFailure};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::OnceLock;
@@ -107,12 +107,12 @@ pub fn init_wait_config(
 }
 
 #[cfg(feature = "verification-harness")]
-pub fn wait_abort_layout() -> Result<super::WaitWordLayout, String> {
+pub fn wait_abort_layout() -> Result<crate::wait::WaitWordLayout, String> {
     Err("native 端不使用共享内存 abort 布局".to_owned())
 }
 
 #[cfg(feature = "verification-harness")]
-pub fn wait_death_layout() -> Result<super::WaitWordLayout, String> {
+pub fn wait_death_layout() -> Result<crate::wait::WaitWordLayout, String> {
     Err("native 端不使用共享内存 death 布局".to_owned())
 }
 
@@ -126,7 +126,7 @@ pub fn verify_coordinator_recv<T>(
     rx: &Receiver<T>,
     limit: Duration,
     coarse: bool,
-    _probe: &dyn super::WaitObserver,
+    _probe: &dyn crate::wait::WaitObserver,
 ) -> Result<T, WaitFailure> {
     recv_deadline(rx, limit, coarse)
 }
@@ -136,7 +136,7 @@ pub fn verify_worker_recv<T>(
     rx: &Receiver<T>,
     shutdown: &AtomicBool,
     spin: SpinConfig,
-    probe: &dyn super::WaitObserver,
+    probe: &dyn crate::wait::WaitObserver,
 ) -> Result<Option<T>, WaitFailure> {
     if is_stopped(shutdown) {
         return Ok(None);

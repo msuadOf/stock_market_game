@@ -33,6 +33,8 @@ mod ports;
 
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod native_facade;
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod native_wait;
 
 pub(crate) use ports::{
     FaultCode, FaultRecord, FutexWaitOutcome, RawClock, RawEntry, RawFault, RawFutex, RawJoin,

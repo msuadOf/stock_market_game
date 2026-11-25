@@ -44,14 +44,12 @@ pub trait WaitObserver {
 }
 
 #[cfg(not(target_family = "wasm"))]
-mod native;
-#[cfg(not(target_family = "wasm"))]
-pub use native::{
+pub use crate::pal::native_wait::{
     recv_deadline, require_wait_initialized, spin_config, spin_us_from_str, worker_recv,
     worker_recv_spin,
 };
 #[cfg(all(not(target_family = "wasm"), feature = "verification-harness"))]
-pub use native::{
+pub use crate::pal::native_wait::{
     init_wait_config, verify_coordinator_recv, verify_host_aborted, verify_worker_recv,
     wait_abort_layout, wait_death_layout,
 };
