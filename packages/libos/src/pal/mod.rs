@@ -20,7 +20,8 @@
 //!
 //! ## 现状
 //!
-//! - 本层尚未接到 `thread_facade` / `wait` / `clock`，现有门面行为不变。
+//! - Native 门面的 std 兼容面由 `native_facade` 提供，保持既有类型与所有权合同。
+//! - Linux GNU 64 位的受管端口另提供裸 futex、退出标记及进程级熔断。
 //! - Linux GNU 64 位启用 Native 后端与 `contract_tests`。其他 Native 目标待补后端。
 //! - std 优先（用户 2026-11-23 批准）：`Mutex`/`Condvar`/`mpsc` 不在本层重写；
 //!   是否自写，要等 Step 0b 的 Native A/B 结论（门禁 G1）。
@@ -29,6 +30,9 @@
 #![allow(dead_code, unused_imports)]
 
 mod ports;
+
+#[cfg(not(target_family = "wasm"))]
+pub(crate) mod native_facade;
 
 pub(crate) use ports::{
     FaultCode, FaultRecord, FutexWaitOutcome, RawClock, RawEntry, RawFault, RawFutex, RawJoin,

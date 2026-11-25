@@ -25,7 +25,7 @@
 // native：编译期同义 re-export（§0——零运行期间接；asm 对照留证）。
 // ---------------------------------------------------------------------------
 #[cfg(not(target_family = "wasm"))]
-pub use std::time::Instant;
+pub use crate::pal::native_facade::Instant;
 
 // ---------------------------------------------------------------------------
 // wasm32：env.host_clock_now（f64 绝对 ms）→ 协调者共享时间线 Instant。
