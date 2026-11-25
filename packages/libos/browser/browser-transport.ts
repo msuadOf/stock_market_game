@@ -77,6 +77,11 @@ export function cancelTimeout(handle: TimeoutHandle): void {
   globalThis.clearTimeout(handle);
 }
 
+export function scheduleDeadline(milliseconds: number, onExpire: () => void): () => void {
+  const timer = scheduleTimeout(onExpire, milliseconds);
+  return () => cancelTimeout(timer);
+}
+
 export function scheduleInterval(callback: () => void, delay: number): IntervalHandle {
   return globalThis.setInterval(callback, delay);
 }

@@ -1,3 +1,4 @@
+import { scheduleDeadline } from "../../../../packages/libos/browser/browser-transport.ts";
 import { monotonicNow, timeOrigin } from "../../../../packages/libos/browser/host-time.ts";
 import { sharedControlWord } from "../../../../packages/libos/browser/shared-substrate-publisher.ts";
 import { createEngineSupervisor } from "./engine-supervisor.ts";
@@ -45,7 +46,7 @@ type ActiveOwner = {
   failing: boolean;
   failurePending: boolean;
   configured: boolean;
-  shutdownTimer?: ReturnType<typeof setTimeout>;
+  cancelShutdownDeadline?: () => void;
 };
 
 export function createEngineControlOwner(dependencies: EngineControlOwnerDependencies): void {
@@ -67,8 +68,8 @@ function listen(active: ActiveOwner, target: EventTarget, type: string, listener
   active.listeners.push([target, type, listener]);
 }
 function dropReferences(active: ActiveOwner): void {
-  if (active.shutdownTimer !== undefined) clearTimeout(active.shutdownTimer);
-  active.shutdownTimer = undefined;
+  active.cancelShutdownDeadline?.();
+  active.cancelShutdownDeadline = undefined;
   const errors: unknown[] = [];
   for (const [target, type, listener] of active.listeners) {
     try { target.removeEventListener(type, listener); } catch (error) { errors.push(error); }
@@ -414,13 +415,13 @@ dependencies.addMessageListener((event: MessageEvent<unknown>) => {
       if (owner.ingress === null) owner.ingressQuiescent = true;
       if (owner.publisher === null) owner.publisherQuiescent = true;
       owner.supervisor!.beginShutdown(owner.shutdownDeadline);
-      if (owner.shutdownTimer !== undefined) clearTimeout(owner.shutdownTimer);
-      owner.shutdownTimer = setTimeout(() => {
+      owner.cancelShutdownDeadline?.();
+      owner.cancelShutdownDeadline = scheduleDeadline(Math.max(0, owner.shutdownDeadline - monotonicNow()), () => {
         if (!active.terminal && (!active.engineQuiescent || !active.ingressQuiescent || !active.publisherQuiescent || !active.childrenDrained)) {
           const error = new Error("共享关停期限届满，缺少真实 engine/ingress/publisher quiescence 或 child drain 收据");
           sendFailure(active, error);
         }
-      }, Math.max(0, owner.shutdownDeadline - monotonicNow()));
+      });
       void active.supervisor!.waitForChildrenExit(active.shutdownDeadline).then(() => { active.childrenDrained = true; finalize(active); }, (error) => { if (active.failurePending) active.supervisor?.noteFailureDuringPending({ code: "WASM_SHUTDOWN_FAILURE", where: "engine-control-worker.shutdown", message: String(error) }); else sendFailure(active, error); });
       return;
     }

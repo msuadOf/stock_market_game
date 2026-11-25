@@ -1,3 +1,4 @@
+import { scheduleDeadline } from "../../../../packages/libos/browser/browser-transport.ts";
 import { monotonicNow, timeOrigin } from "../../../../packages/libos/browser/host-time.ts";
 import { acceptAuthorityExtensionResult } from "./authority-extension-result.ts";
 import { readArchiveShutdownFailure, type ArchiveShutdownFailure } from "./wasm-checkpoint-shutdown.ts";
@@ -979,11 +980,13 @@ export function createWorkerHost(
               if (report.kind === "failure" && (report.completion === null || report.completion.joinedWorkers !== report.completion.ownedWorkers)) throw new Error(`Rust shutdown 失败：${report.primary.stage}: ${report.primary.detail}`, { cause: report });
               controlClient.completeShutdown();
               const remaining = Math.max(1, until - monotonicNow());
-              let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+              let cancelReleaseDeadline: (() => void) | undefined;
               const release = await Promise.race([
                 controlClient.release,
-                new Promise<never>((_resolve, reject) => { releaseTimer = setTimeout(() => reject(new Error("controlWorker terminal release 在共享关停期限内未到达；资源归属未知")), remaining); }),
-              ]).finally(() => { if (releaseTimer !== undefined) clearTimeout(releaseTimer); });
+                new Promise<never>((_resolve, reject) => {
+                  cancelReleaseDeadline = scheduleDeadline(remaining, () => reject(new Error("controlWorker terminal release 在共享关停期限内未到达；资源归属未知")));
+                }),
+              ]).finally(() => cancelReleaseDeadline?.());
               controlClient.terminateAfterRelease();
               if (release.kind !== "released" && release.kind !== "not-allocated") throw new Error("controlWorker release kind 无效");
               memoryReleased = true;
