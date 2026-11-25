@@ -447,12 +447,18 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
     void pool.terminated.catch(error => { if (!disposed) fatal(failure("WASM_POOL_FATAL", "pool", error)); });
     const { lifecycle, width } = pool.settings;
     port.postMessage({ type: "facadePrimaryConfigured", pool: { lifecycle, width, port: pool.port } }, [pool.port]);
+    observePrimaryConfigured();
+  }
+  function observePrimaryConfigured() {
+    options.onLifecycleObservation?.({ type: "allocationConfigured", allocationId: 1, role: "primary", workerId: null, slot: null, gen: null });
   }
   function confirmConfiguration(port: MessagePort, configured: FacadeSubstrate) {
     if (WebAssembly.Module.imports(configured.module).some(entry => entry.module === "env" && entry.name === "pal_submit")) {
       void configurePool(port, configured).catch(error => { if (!disposed) fatal(failure("WASM_POOL_INIT", "pool", error)); });
     } else {
+      if (WebAssembly.Module.exports(configured.module).some(entry => entry.name === "facade_child_trampoline")) throw new Error("产品 WASM 缺少 R+C 提交端");
       port.postMessage({ type: "facadePrimaryConfigured" });
+      observePrimaryConfigured();
     }
   }
   function dispatch(resource: Resource, message: FacadeSupervisorControlMessage, global: boolean): void {
@@ -480,7 +486,6 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
       const waitAbort = message.waitAbort === undefined ? undefined : parseWasmWaitAbortLayout(message.waitAbort, allocatedMemory);
       installSubstrate({ module: message.module, memory: allocatedMemory, layout: message.layout, diagnostics: message.diagnostics, ...(waitAbort === undefined ? {} : { waitAbort }), ...(message.waitDeath === undefined ? {} : { waitDeath: message.waitDeath as WasmWaitDeathLayout }) });
       confirmConfiguration(resource.port, substrate!);
-      options.onLifecycleObservation?.({ type: "allocationConfigured", allocationId: 1, role: "primary", workerId: null, slot: null, gen: null });
       return;
     }
     if (message.type === "facadePrimarySubstrate") {
@@ -488,7 +493,6 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
       if (allocatedMemory !== undefined || requireWaitAbort) throw new Error("已登记 Memory 或 runtime true 必须使用 allocation configuration，禁止重传 Memory");
       installSubstrate(message);
       confirmConfiguration(resource.port, substrate!);
-      options.onLifecycleObservation?.({ type: "allocationConfigured", allocationId: 1, role: "primary", workerId: null, slot: null, gen: null });
       return;
     }
     if (message.type === "facadeBootstrapFailure") {
