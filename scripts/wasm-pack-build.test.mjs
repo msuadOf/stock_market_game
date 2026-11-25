@@ -10,13 +10,14 @@ async function fixture(run) {
   const root = await mkdtemp(path.join(scratch, "w0l-license-"));
   try {
     await mkdir(path.join(root, "apps/web-wasm"), { recursive: true });
-    await writeFile(path.join(root, "apps/web-wasm/Cargo.toml"), '[package]\nlicense-file = "../../LICENSE"\n');
+    await writeFile(path.join(root, "apps/web-wasm/Cargo.toml"), '[package]\nlicense-file = "../../LICENSE"\n[dependencies]\nwasm-bindgen = "=0.2.122"\n');
     await writeFile(path.join(root, "LICENSE"), "MIT fixture license\n");
     for (const relative of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml", "apps/web-wasm/.cargo/config.toml", "apps/web-wasm/src/lib.rs", "packages/engine/Cargo.toml", "packages/engine/src/lib.rs", "packages/libos/Cargo.toml", "packages/libos/src/lib.rs"]) {
       const filename = path.join(root, relative);
       await mkdir(path.dirname(filename), { recursive: true });
       await writeFile(filename, "// fixture\n");
     }
+    await writeFile(path.join(root, "Cargo.lock"), '[[package]]\nname = "wasm-bindgen"\nversion = "0.2.122"\n');
     await run(root);
   } finally { await rm(root, { recursive: true, force: true }); }
 }
@@ -35,6 +36,12 @@ function wasmPackageFixture(omit) {
   return { wasm: Buffer.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, ...type, ...functions, ...exports, ...code]), glue: `export function ${names.join("() {}\nexport function ")}() {}\n` };
 }
 
+
+test("锁文件与固定 CLI 版本不符时终止构建", async () => fixture(async (root) => {
+  await writeFile(path.join(root, "Cargo.lock"), '[[package]]\nname = "wasm-bindgen"\nversion = "0.2.93"\n');
+  const { executeWasmPackBuild } = await api();
+  await assert.rejects(executeWasmPackBuild(root, command(root, "pkg"), assert.fail), /exact wasm-bindgen/);
+}));
 
 test("成功的默认 release wasm-pack 构建生成精确绑定实际 pkg bytes 的共享 metadata", { timeout: 10000 }, async () => fixture(async (root) => {
   const { executeWasmPackBuild } = await api();

@@ -9,7 +9,7 @@ path = "probe.rs"
 crate-type = ["cdylib"]
 [dependencies]
 libos = {path = "../..", features = ["pal-probe"]}
-wasm-bindgen = "=0.2.130"
+wasm-bindgen = "=0.2.122"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(wasm_bindgen_unstable_test_coverage)"] }

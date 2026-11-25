@@ -11,7 +11,7 @@ rustc +1.96.1 "$repo/scripts/wasm-panic/rustc-wrapper.rs" -o "$out/wrapper"
 export RUSTC_WRAPPER="$out/wrapper" WASM_PANIC_SYSROOT="$out/sysroot" CARGO_TARGET_DIR="$out/target"
 cargo +nightly-2026-09-05 --config "$repo/apps/web-wasm/.cargo/config.toml" build \
   --locked --release --target wasm32-unknown-unknown -j "${CARGO_BUILD_JOBS:-8}"
-bindgen=${WASM_BINDGEN:-"$HOME/.cache/.wasm-pack/wasm-bindgen-cargo-install-0.2.130/wasm-bindgen"}
-test "$("$bindgen" --version)" = "wasm-bindgen 0.2.130"
+bindgen=${WASM_BINDGEN:-"$HOME/.cache/.wasm-pack/wasm-bindgen-cargo-install-0.2.122/wasm-bindgen"}
+test "$("$bindgen" --version)" = "wasm-bindgen 0.2.122"
 "$bindgen" --keep-lld-exports --target web --out-dir "$out/pkg" \
   "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/pal_browser_contract.wasm"

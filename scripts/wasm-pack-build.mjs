@@ -3,6 +3,8 @@ import { copyFile, lstat, mkdir, readFile, realpath, stat, rm, writeFile } from 
 import path from "node:path";
 import { captureWasmBuildSourceIdentity, invalidateWasmPackageMetadata, isDefaultFeaturesRelease, produceWasmPackageMetadata, wasmBuildSourceSha256 } from "./wasm-package-capability.mjs";
 
+export const LOCKED_WASM_BINDGEN = "0.2.122";
+
 async function licenseSnapshot(filename) {
   try {
     const metadata = await stat(filename);
@@ -42,6 +44,13 @@ export async function executeWasmPackBuild(root, command, commandRunner) {
   }
   const manifest = await readFile(path.join(crate, "Cargo.toml"), "utf8");
   if (!/^license-file\s*=\s*"\.\.\/\.\.\/LICENSE"\s*$/m.test(manifest)) throw new Error(`LICENSE gate requires apps/web-wasm/Cargo.toml license-file = "../../LICENSE"; update the gate for a changed manifest.`);
+  // wasm-pack 按 Cargo.lock 选择 CLI，并在缺少对应版本时安装。
+  const lock = await readFile(path.join(root, "Cargo.lock"), "utf8");
+  const versions = [...lock.matchAll(/^name = "wasm-bindgen"\r?\nversion = "([^"]+)"/gm)];
+  if (versions.length !== 1 || versions[0][1] !== LOCKED_WASM_BINDGEN ||
+      !manifest.split(/\r?\n/).includes(`wasm-bindgen = "=${LOCKED_WASM_BINDGEN}"`)) {
+    throw new Error(`wasm-pack requires the exact wasm-bindgen CLI and crate version ${LOCKED_WASM_BINDGEN}`);
+  }
   // wasm-pack 0.13.1 先将 out-dir 与 crate 拼接并 clean，再原样拼接 license-file。
   // 这里显式使用 resolve：Node path.join 对绝对参数的行为与 Rust Path::join 不同。
   const outDir = path.resolve(crate, command.args[outIndex + 1]);
