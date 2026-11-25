@@ -112,6 +112,9 @@ function parseWasmImports(bytes) {
         } else if (kind === 0x00) {
           const typeIndex = readLeb32Unsigned(bytes, entry);
           entry = typeIndex.cursor;
+        } else if (kind === 0x04) {
+          if (bytes[entry++] !== 0) throw new Error("WASM exception tag attribute 非法");
+          entry = readLeb32Unsigned(bytes, entry).cursor;
         } else if (kind === 0x01 || kind === 0x03) {
           let walk = entry;
           for (let round = 0; round < 2; round += 1) {

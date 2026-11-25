@@ -7,7 +7,7 @@ const signature = `fn panic_with_hook(
 const anchor = `${signature}\n    let must_abort = panic_count::increase(true);`;
 const marker = "wasm_tombstone_early";
 const replacement = `${signature}
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", panic = "abort"))]
     {
         unsafe extern "C" { fn wasm_tombstone_early(ptr: *const u8, len: usize, has_message: bool); }
         // panic_any 与动态格式可能没有免分配的字符串；不得推测其内容。

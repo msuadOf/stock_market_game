@@ -7,7 +7,7 @@ import { main, combineGateResults, LOCKED_WASM_BINDGEN, LOCKED_TOOLCHAIN, LOCKED
 test("锁定矩阵常量与设计 §6.3 R3-1 一致", () => {
   assert.equal(LOCKED_TOOLCHAIN, "nightly-2026-09-05");
   assert.equal(LOCKED_WASM_PACK, "wasm-pack 0.13.1");
-  assert.equal(LOCKED_WASM_BINDGEN, "0.2.93");
+  assert.equal(LOCKED_WASM_BINDGEN, "0.2.130");
 });
 
 test("wasm-bindgen 锁版解析接受精确锁定并拒绝浮动/未锁形态", () => {

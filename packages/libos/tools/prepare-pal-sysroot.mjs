@@ -25,7 +25,7 @@ export async function preparePalSysroot(rustc, destination) {
     await appendFile(tls, tlsPatch);
     for (const [file, digest] of [
       [tls, "801062144d66e816be832cd317d02d5644c80a803d088c9d2022672db348a679"],
-      [join(std, "panicking.rs"), "de3b2b7fe2f61c2a477290941f724013ba5c567de70bae88641872bf368ebf3a"],
+      [join(std, "panicking.rs"), "ed40ab33ab8f8bb1e30af15d03b7d82679a5a8ffb8804baf8c9301f9c7d2082c"],
     ]) {
       if (createHash("sha256").update(await readFile(file)).digest("hex") !== digest) {
         throw new Error("私有 std 补丁产物摘要不匹配: " + file);
