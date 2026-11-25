@@ -1,9 +1,6 @@
 //! 永久停止的执行层协议。调用方决定何时永久停止并提供唤醒消息；
 //! LibOS 不了解任何业务阶段或可重试 Abort。
-//! 两端差异：`ShutdownWake` 的构造、`sever` 与 `drop_*` 语义在两端**完全同源**，
-//! 没有平台分支；唯一差别在诊断出口——`UntransferredCleanup::report` 在 WASM 上
-//! 以 panic 报告遗漏的显式清理（浏览器读不到 stderr），Native 则写 stderr
-//! 且不覆盖 unwind 中的原始 panic。
+//! 两端使用同一套停止及清理协议。清理中的诊断不能覆盖正在展开的原始 payload。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -153,37 +150,19 @@ impl<A, B> ShutdownWake<A, B> {
             return None;
         }
         self.signal(shutdown);
-        Some(UntransferredCleanup {
-            #[cfg(target_family = "wasm")]
-            explicit_wake,
-        })
+        Some(UntransferredCleanup)
     }
 }
 
-pub struct UntransferredCleanup {
-    #[cfg(target_family = "wasm")]
-    explicit_wake: bool,
-}
+pub struct UntransferredCleanup;
 
 impl UntransferredCleanup {
     pub fn report(self, joined: usize, errors: &[String]) {
-        #[cfg(not(target_family = "wasm"))]
-        crate::pal::native_facade::report_untransferred_cleanup(joined, errors);
-
-        #[cfg(target_family = "wasm")]
-        if self.explicit_wake {
-            // 普通 Err 已显式报告；遗漏出口不得假设浏览器可读取 stderr。
-            if !errors.is_empty() {
-                panic!("构造guard遗漏显式清理，Drop附加错误={errors:?}");
-            }
-        } else {
-            use std::io::Write;
-            // Native 已在 unwind 时，清理诊断不得覆盖其原始 panic。
-            let _ = writeln!(
-                std::io::stderr(),
-                "native construction 未显式移交，已 join {joined} 个 worker；错误={errors:?}"
-            );
-        }
+        use std::io::Write;
+        let _ = writeln!(
+            std::io::stderr(),
+            "construction 未显式移交，已 join {joined} 个 worker；错误={errors:?}"
+        );
     }
 }
 

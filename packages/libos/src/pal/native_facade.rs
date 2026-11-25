@@ -14,16 +14,6 @@ pub fn yield_hint() {
 #[cfg(not(all(target_os = "linux", target_pointer_width = "64", target_env = "gnu")))]
 pub use std::thread::yield_now as yield_hint;
 
-/// 施工失败的诊断保留调用方的错误与 unwind。
-pub(crate) fn report_untransferred_cleanup(joined: usize, errors: &[String]) {
-    use std::io::Write;
-    // 清理诊断不得覆盖 unwind 中的原始 panic。
-    let _ = writeln!(
-        std::io::stderr(),
-        "native construction 未显式移交，已 join {joined} 个 worker；错误={errors:?}"
-    );
-}
-
 #[cfg(feature = "verification-harness")]
 pub(crate) fn host_aborted() -> bool {
     #[cfg(all(target_os = "linux", target_pointer_width = "64", target_env = "gnu"))]

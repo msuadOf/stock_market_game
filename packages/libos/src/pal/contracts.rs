@@ -571,6 +571,9 @@ pub(super) fn public_handle_contract() {
     struct OnExit(std::sync::mpsc::Sender<()>);
     impl Drop for OnExit {
         fn drop(&mut self) {
+            let mut guard = crate::lifecycle::ShutdownWake::<(), ()>::for_workers(&[], &[], || (), || ());
+            guard.drop_untransferred(&std::sync::atomic::AtomicBool::new(false), true)
+                .unwrap().report(1, &["cleanup".into()]);
             self.0.send(()).unwrap();
         }
     }
