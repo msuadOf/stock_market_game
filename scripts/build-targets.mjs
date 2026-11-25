@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { access, cp, copyFile, lstat, mkdir, mkdtemp, readdir, readlink, realpath, rename, rm, symlink } from "node:fs/promises";
+import { cp, copyFile, lstat, mkdir, mkdtemp, readdir, readlink, realpath, rename, rm, symlink } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ import { runBoundedCommand } from "./run-with-deadline.mjs";
 import { verifyWebReleaseWasm } from "./check-web-release-wasm.mjs";
 import { createFrontendCommands } from "./frontend-build-plan.mjs";
 import { executeWasmPackBuild } from "./wasm-pack-build.mjs";
+import { wasmOptBin } from "./wasm-opt-bin.mjs";
 import { withFrontendWasmSysroot } from "./frontend-wasm-sysroot.mjs";
 
 const rootDirectory = path.resolve(import.meta.dirname, "..");
@@ -342,8 +343,7 @@ export async function executeBuildCommand(command) {
   const environment = compilerEnvironment(command.env);
   if (command.command === "wasm-pack") {
     // wasm-pack otherwise falls back to an unpinned downloaded optimizer.
-    const bin = path.join(command.cwd, "node_modules", ".bin");
-    await access(path.join(bin, process.platform === "win32" ? "wasm-opt.cmd" : "wasm-opt"));
+    const bin = await wasmOptBin(command.cwd);
     environment.PATH = bin + path.delimiter + environment.PATH;
   }
   return new Promise((resolve, reject) => {
