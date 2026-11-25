@@ -13,6 +13,12 @@ static SETTINGS: OnceLock<WaitConfig> = OnceLock::new();
 // AtomicBool 只允许宿主使用同 memory 的 Uint8Array 原子写入 1；绝不以 Int32Array 跨字覆盖。
 static GLOBAL_ABORT: AtomicBool = AtomicBool::new(false);
 
+// Both the supervisor and a fatal PAL fault permanently close this memory's
+// receive path. Writer-side publication keeps one check on the hot path.
+pub(crate) fn abort_receivers() {
+    GLOBAL_ABORT.store(true, Ordering::SeqCst);
+}
+
 /// 所有时长单位为微秒；首次 World spawn/收件前显式调用，同实例不允许重复或重置。
 /// 引擎不选生产政策值，调用者须明确给出 spin/quiet/fine/coarse。
 pub fn init_wasm_wait(
@@ -91,12 +97,14 @@ impl WaitRuntime for Runtime<'_> {
     }
     #[inline]
     fn first_sample(&self) -> Result<Duration, PollFailure> {
-        let previous = self.started.wait_sample();
-        let observed = self.now();
-        if observed < previous {
-            return Err(PollFailure::ClockRegressed { previous, observed });
+        let observed = crate::clock::Instant::now();
+        if observed < self.started {
+            return Err(PollFailure::ClockRegressed {
+                previous: self.started.wait_sample(),
+                observed: observed.wait_sample(),
+            });
         }
-        Ok(observed)
+        Ok(observed.wait_sample())
     }
     fn sleep(&self, duration: Duration) {
         #[cfg(feature = "verification-harness")]
@@ -113,7 +121,7 @@ impl WaitRuntime for Runtime<'_> {
         std::hint::spin_loop();
     }
     fn host_aborted(&self) -> bool {
-        GLOBAL_ABORT.load(Ordering::SeqCst) || !<crate::pal::Platform as crate::pal::RawFault>::is_healthy()
+        GLOBAL_ABORT.load(Ordering::SeqCst)
     }
     #[cfg(feature = "verification-harness")]
     fn before_blocking_recv(&self) {

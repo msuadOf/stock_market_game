@@ -59,6 +59,8 @@ mod wasm;
 #[cfg(target_family = "wasm")]
 mod wasm_mechanism;
 #[cfg(target_family = "wasm")]
+pub(crate) use wasm::abort_receivers;
+#[cfg(target_family = "wasm")]
 pub use wasm::{
     init_wasm_wait, recv_deadline, require_wait_initialized, spin_config, wasm_wait_abort_layout,
     wasm_wait_death_layout, worker_recv, worker_recv_spin,

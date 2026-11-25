@@ -112,6 +112,7 @@ static FAULT_SIGNAL: AtomicU32 = AtomicU32::new(0);
 
 impl RawFault for WasmPoolPal {
     fn report(record: FaultRecord) {
+        crate::wait::abort_receivers();
         let mut snapshot = ROOT.load(Acquire);
         let mut first = 0;
         if snapshot == 0 {

@@ -154,13 +154,13 @@ pub fn recv_worker<T, R: WaitRuntime>(
             }
             Err(TryRecvError::Empty) => {}
         }
-        if clock.sample(runtime)? - started >= spin {
+        if spin.is_zero() || clock.sample(runtime)? - started >= spin {
             break;
         }
         runtime.spin();
     }
     let quiet_started = clock.previous;
-    loop {
+    while !config.quiet.is_zero() {
         if stopped(shutdown, runtime)? {
             return Ok(None);
         }
