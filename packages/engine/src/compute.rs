@@ -1024,7 +1024,7 @@ pub(crate) fn join<A: Send, B: Send>(
     (left(), right())
 }
 
-thread_local! {
+libos::tls::declare! {
     /// install 深度（串行垫片的 is_worker 判据）。
     static INSTALL_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }

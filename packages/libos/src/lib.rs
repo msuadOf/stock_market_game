@@ -48,6 +48,7 @@ pub mod lifecycle;
 pub mod native_async;
 pub mod observer_mailbox;
 pub mod thread_facade;
+pub mod tls;
 pub mod wait;
 pub mod wake_epoch;
 
