@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { cp, copyFile, lstat, mkdir, mkdtemp, readdir, readlink, realpath, rename, rm, symlink } from "node:fs/promises";
+import { access, cp, copyFile, lstat, mkdir, mkdtemp, readdir, readlink, realpath, rename, rm, symlink } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -338,10 +338,17 @@ function compilerEnvironment(overrides) {
   return environment;
 }
 
-export function executeBuildCommand(command) {
+export async function executeBuildCommand(command) {
+  const environment = compilerEnvironment(command.env);
+  if (command.command === "wasm-pack") {
+    // wasm-pack otherwise falls back to an unpinned downloaded optimizer.
+    const bin = path.join(command.cwd, "node_modules", ".bin");
+    await access(path.join(bin, process.platform === "win32" ? "wasm-opt.cmd" : "wasm-opt"));
+    environment.PATH = bin + path.delimiter + environment.PATH;
+  }
   return new Promise((resolve, reject) => {
     const capture = command.action === "native-target";
-    const child = spawn(command.command, command.args, { cwd: command.cwd, env: compilerEnvironment(command.env), stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit", windowsHide: true, detached: false });
+    const child = spawn(command.command, command.args, { cwd: command.cwd, env: environment, stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit", windowsHide: true, detached: false });
     let stdout = "";
     if (capture) child.stdout.on("data", (chunk) => { stdout += chunk; });
     child.once("error", (error) => reject(new Error(`cannot start ${command.command}: ${error.message}; repair the build prerequisites.`)));
