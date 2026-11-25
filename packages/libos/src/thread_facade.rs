@@ -150,11 +150,17 @@ pub struct WorkerHandle<T>(JoinHandle<T>);
 mod pooled {
     use super::*;
     use crate::pal::{Platform, RawJoin, RawThread, RawThreadConfig};
-    use std::sync::{Arc, Mutex};
+    use std::cell::UnsafeCell;
+    use std::sync::Arc;
+
+    // As in std::thread's result packet, only the child writes. The owning
+    // handle may read only after RawJoin has acquired the completion receipt.
+    struct Packet<T>(UnsafeCell<Option<std::thread::Result<T>>>);
+    unsafe impl<T: Send> Sync for Packet<T> {}
 
     pub struct JoinHandle<T> {
         thread: <Platform as RawThread>::Handle,
-        result: Arc<Mutex<Option<std::thread::Result<T>>>>,
+        result: Arc<Packet<T>>,
     }
 
     impl<T: Send + 'static> JoinHandle<T> {
@@ -162,7 +168,7 @@ mod pooled {
             name: String,
             work: impl FnOnce() -> T + Send + 'static,
         ) -> io::Result<Self> {
-            let result = Arc::new(Mutex::new(None));
+            let result = Arc::new(Packet(UnsafeCell::new(None)));
             let writer = result.clone();
             let thread = Platform::spawn(
                 RawThreadConfig {
@@ -171,7 +177,8 @@ mod pooled {
                 },
                 Box::new(move || {
                     let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
-                    *writer.lock().unwrap() = Some(value);
+                    // This FnOnce owns the only writer, including on unwind.
+                    unsafe { *writer.0.get() = Some(value) };
                 }),
             )
             .map_err(|e| io::Error::other(format!("{e:?}")))?;
@@ -182,10 +189,10 @@ mod pooled {
             self.thread
                 .join()
                 .map_err(|e| JoinFailure::Transport(io::Error::other(format!("{e:?}"))))?;
-            self.result
-                .lock()
-                .unwrap()
-                .take()
+            Arc::into_inner(self.result)
+                .expect("物理退出前必须释放线程的结果引用")
+                .0
+                .into_inner()
                 .expect("完成回执必须晚于结果发布")
                 .map_err(JoinFailure::NativePanic)
         }
