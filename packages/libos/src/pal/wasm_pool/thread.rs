@@ -299,7 +299,7 @@ extern "C" fn libos_pal_pool_failed() {
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 unsafe extern "C" fn libos_pal_fatal_task(token: *const Task, code: u16) {
     let task = unsafe { &*token };
-    task.word.store(ABORTED, Release);
+    task.word.store(if code == 4 { TRAPPED } else { ABORTED }, Release);
     WasmPoolPal::report(FaultRecord {
         code: FaultCode(code),
         thread_id: task.id,

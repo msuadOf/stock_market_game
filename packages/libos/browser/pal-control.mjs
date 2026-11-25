@@ -90,8 +90,8 @@ self.onmessage = async ({ data: { settings, port } }) => {
           invalidReceipt();
           return;
         }
-        if (slot.job && data.stage === "registration") {
-          control.libos_pal_fatal_task(slot.job.token, 3);
+        if (slot.job && (data.stage === "registration" || data.stage === "entry")) {
+          control.libos_pal_fatal_task(slot.job.token, data.stage === "registration" ? 3 : 4);
           fatal(data.error);
         } else {
           failed(data.error, data.stage === "receipt" ? 2 : 1);
