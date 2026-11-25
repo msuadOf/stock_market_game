@@ -3,6 +3,7 @@ import { palImports, pending, settled } from "./pal-imports.mjs";
 self.onmessage = async ({ data: { settings, port } }) => {
   const slots = new Set();
   const idle = new Set();
+  let lastIdle;
   let control, closing = false, dead = false;
   const stats = { created: 0, peak: 0, completed: 0, mostOnOneWorker: 0 };
   function fatal(error) {
@@ -16,7 +17,10 @@ self.onmessage = async ({ data: { settings, port } }) => {
   }
   const spawn = (job) => {
 
-    const slot = idle.values().next().value;
+    // Reuse the already-running executor for serial tasks. Other idle workers
+    // remain available immediately when the producer submits concurrent work.
+    const slot = lastIdle ?? idle.values().next().value;
+    lastIdle = undefined;
     if (slot) {
       idle.delete(slot);
       clearTimeout(slot.timer);
@@ -30,6 +34,7 @@ self.onmessage = async ({ data: { settings, port } }) => {
     }
   };
   const remove = (slot) => {
+    if (lastIdle === slot) lastIdle = undefined;
     clearTimeout(slot.timer);
     idle.delete(slot);
     slots.delete(slot);
@@ -46,6 +51,7 @@ self.onmessage = async ({ data: { settings, port } }) => {
   const available = (slot) => {
     if (closing) { remove(slot); return; }
     idle.add(slot);
+    lastIdle = slot;
     if (slots.size > settings.width) {
       slot.timer = setTimeout(() => {
         if (idle.has(slot) && slots.size > settings.width) remove(slot);
