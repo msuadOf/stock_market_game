@@ -282,7 +282,7 @@ pub fn verify_wait_boundary(mode: u32, probe: std::sync::Arc<WaitProbe>) -> Resu
         },
     )
     .map_err(|error| format!("真实等待 worker spawn 失败：{error}"))?;
-    probe.words[4].store(handle.join_index(), std::sync::atomic::Ordering::SeqCst);
+    probe.words[4].store(handle.join_index().unwrap_or(u32::MAX), std::sync::atomic::Ordering::SeqCst);
     probe.words[8].store(0, std::sync::atomic::Ordering::SeqCst);
     probe.words[3].store(1, std::sync::atomic::Ordering::SeqCst);
     let watched = match mode {

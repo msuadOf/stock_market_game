@@ -42,7 +42,7 @@ impl WorldStopProbe {
     ) {
         assert_eq!(handles.len(), 4, "fixture必须拥有2组2部真实handles");
         for (index, (who, handle)) in handles.iter().enumerate() {
-            self.words[4 + index].store(handle.join_index(), Ordering::SeqCst);
+            self.words[4 + index].store(handle.join_index().unwrap_or(u32::MAX), Ordering::SeqCst);
             self.words[8 + index].store(
                 match who {
                     WorkerId::Group(g) => u32::from(*g),
