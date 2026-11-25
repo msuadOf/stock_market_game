@@ -1,0 +1,8 @@
+[frontend build] jobs=48; shared deadline=300000ms; output=/data1/baiyifan/workplace/stock_market_game/apps/web/dist
+pnpm install --frozen-lockfile
+wasm-pack build apps/web-wasm --target web --release --out-dir /data1/baiyifan/workplace/stock_market_game/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg
+/home/linuxbrew/.linuxbrew/Cellar/node/25.8.2/bin/node /data1/baiyifan/workplace/stock_market_game/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg
+copy-wasm /data1/baiyifan/workplace/stock_market_game/apps/web
+/home/linuxbrew/.linuxbrew/Cellar/node/25.8.2/bin/node /data1/baiyifan/workplace/stock_market_game/apps/web/node_modules/typescript/bin/tsc --build --force
+/home/linuxbrew/.linuxbrew/Cellar/node/25.8.2/bin/node /data1/baiyifan/workplace/stock_market_game/apps/web/node_modules/vite/bin/vite.js build --outDir /data1/baiyifan/workplace/stock_market_game/apps/web/dist
+/home/linuxbrew/.linuxbrew/Cellar/node/25.8.2/bin/node /data1/baiyifan/workplace/stock_market_game/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/apps/web/dist

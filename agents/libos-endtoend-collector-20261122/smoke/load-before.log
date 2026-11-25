@@ -1,0 +1,149 @@
+== date
+2026-11-22T14:17:09+08:00
+== uptime
+ 14:17:09 up 17 days, 18:52, 12 users,  load average: 26.95, 18.32, 15.47
+== ps top15 by pcpu
+    PID %CPU COMMAND
+4173364  593 firtool
+4164118  246 java
+4165133  105 yosys
+4145942  101 sim
+4122535  100 sim
+ 685138 99.5 qemu-riscv64
+4161312 56.2 java
+4072070 20.6 python3
+4072076 19.5 python3
+4072086 19.3 python3
+4072082 19.2 python3
+4072075 16.5 python3
+4072069 16.2 python3
+4072085 16.1 python3
+== per-CPU busy over 5s (/proc/stat delta)
+cpu0 busy=16.9%
+cpu1 busy=7.9%
+cpu2 busy=3.9%
+cpu3 busy=3.2%
+cpu4 busy=18.7%
+cpu5 busy=10.4%
+cpu6 busy=5.2%
+cpu7 busy=9.6%
+cpu8 busy=32.3%
+cpu9 busy=43.4%
+cpu10 busy=9.0%
+cpu11 busy=5.2%
+cpu12 busy=13.1%
+cpu13 busy=4.4%
+cpu14 busy=4.6%
+cpu15 busy=3.4%
+cpu16 busy=12.5%
+cpu17 busy=15.0%
+cpu18 busy=16.9%
+cpu19 busy=4.2%
+cpu20 busy=38.6%
+cpu21 busy=17.6%
+cpu22 busy=2.8%
+cpu23 busy=1.8%
+cpu24 busy=4.4%
+cpu25 busy=6.4%
+cpu26 busy=3.0%
+cpu27 busy=1.8%
+cpu28 busy=9.1%
+cpu29 busy=11.4%
+cpu30 busy=8.6%
+cpu31 busy=5.6%
+cpu32 busy=0.2%
+cpu33 busy=100.0%
+cpu34 busy=0.8%
+cpu35 busy=0.2%
+cpu36 busy=1.0%
+cpu37 busy=0.8%
+cpu38 busy=64.5%
+cpu39 busy=0.4%
+cpu40 busy=5.0%
+cpu41 busy=2.4%
+cpu42 busy=2.6%
+cpu43 busy=2.4%
+cpu44 busy=2.2%
+cpu45 busy=24.6%
+cpu46 busy=2.2%
+cpu47 busy=2.6%
+cpu48 busy=92.6%
+cpu49 busy=0.2%
+cpu50 busy=0.2%
+cpu51 busy=0.2%
+cpu52 busy=8.0%
+cpu53 busy=2.4%
+cpu54 busy=2.2%
+cpu55 busy=1.8%
+cpu56 busy=1.0%
+cpu57 busy=0.8%
+cpu58 busy=2.0%
+cpu59 busy=0.6%
+cpu60 busy=3.6%
+cpu61 busy=1.6%
+cpu62 busy=1.4%
+cpu63 busy=5.7%
+cpu64 busy=1.4%
+cpu65 busy=1.0%
+cpu66 busy=1.4%
+cpu67 busy=2.0%
+cpu68 busy=1.0%
+cpu69 busy=2.8%
+cpu70 busy=3.2%
+cpu71 busy=1.8%
+cpu72 busy=6.4%
+cpu73 busy=5.8%
+cpu74 busy=6.8%
+cpu75 busy=18.2%
+cpu76 busy=2.8%
+cpu77 busy=1.8%
+cpu78 busy=3.0%
+cpu79 busy=4.4%
+cpu80 busy=2.8%
+cpu81 busy=3.2%
+cpu82 busy=6.8%
+cpu83 busy=9.6%
+cpu84 busy=17.1%
+cpu85 busy=2.0%
+cpu86 busy=4.2%
+cpu87 busy=2.6%
+cpu88 busy=2.8%
+cpu89 busy=8.4%
+cpu90 busy=2.8%
+cpu91 busy=3.2%
+cpu92 busy=14.5%
+cpu93 busy=6.9%
+cpu94 busy=9.4%
+cpu95 busy=7.3%
+cpu96 busy=0.4%
+cpu97 busy=0.6%
+cpu98 busy=0.2%
+cpu99 busy=0.2%
+cpu100 busy=0.8%
+cpu101 busy=1.2%
+cpu102 busy=1.4%
+cpu103 busy=28.5%
+cpu104 busy=9.6%
+cpu105 busy=2.6%
+cpu106 busy=0.8%
+cpu107 busy=1.8%
+cpu108 busy=1.8%
+cpu109 busy=15.4%
+cpu110 busy=3.2%
+cpu111 busy=1.4%
+cpu112 busy=7.8%
+cpu113 busy=0.6%
+cpu114 busy=0.4%
+cpu115 busy=0.2%
+cpu116 busy=1.0%
+cpu117 busy=2.0%
+cpu118 busy=2.4%
+cpu119 busy=4.0%
+cpu120 busy=100.0%
+cpu121 busy=0.6%
+cpu122 busy=0.6%
+cpu123 busy=0.6%
+cpu124 busy=9.0%
+cpu125 busy=2.2%
+cpu126 busy=1.4%
+cpu127 busy=2.0%

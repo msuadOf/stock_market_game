@@ -1,0 +1,161 @@
+✖ T1 planPairs 返回三对交错顺序且 pairId 唯一 (2.123029ms)
+✖ T2 CPU 校验要求恰好 16 个升序且无重复的逻辑 CPU (0.210836ms)
+✖ T3 参数校验：相对路径、未知、重复、缺失参数均拒绝 (0.190255ms)
+✖ T3b 源码根必须是 git 仓库根；输出目录已存在则拒绝且不启动任何运行 (13.674606ms)
+✖ T4 假运行器注入下完整走 3 对并写出两份通过校验的收据 (2.349535ms)
+✖ T5 同一假数据经判定器通过；浏览器耗时放大 1.5 倍则吞吐门失败 (5.846471ms)
+✖ T6 两侧 features 或 toolchain 不一致：仍写收据、stderr 警告、退出码 0 (2.518509ms)
+✖ T7 两侧 artifactSha256 相同则拒绝写收据 (2.309214ms)
+✖ T8 测量中源码树摘要变化则拒绝写收据 (1.964204ms)
+✖ T9 某次运行失败：停止后续运行、退出码 2、保留已写 evidence、不写收据 (2.090987ms)
+✖ T10 采集器复用的 identity、sha、exactJson 已导出且可调用 (0.736461ms)
+✖ T11 两侧 toolchain 原文分别记录到 parameters.json，收据中为各自单行归一值，不合并 (2.046027ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 0
+ℹ fail 12
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 196.793841
+
+✖ failing tests:
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:137:1
+✖ T1 planPairs 返回三对交错顺序且 pairId 唯一 (2.123029ms)
+  Error: 未实现：planPairs
+      at file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:2:38
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:138:20)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.start (node:internal/test_runner/test:1096:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:385:17)
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:145:1
+✖ T2 CPU 校验要求恰好 16 个升序且无重复的逻辑 CPU (0.210836ms)
+  Error: 未实现：validateCpuSet
+      at file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:2:38
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:147:20)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:385:3)
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:154:1
+✖ T3 参数校验：相对路径、未知、重复、缺失参数均拒绝 (0.190255ms)
+  Error: 未实现：parseArgs
+      at file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:2:38
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:156:20)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:164:1
+✖ T3b 源码根必须是 git 仓库根；输出目录已存在则拒绝且不启动任何运行 (13.674606ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /仓库根目录/u. Input:
+  
+  'Error: 未实现：checkSourceRoot'
+  
+      at async TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:167:3)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: Error: 未实现：checkSourceRoot
+        at checkSourceRoot (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:7:52)
+        at file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:167:30
+        at waitForActual (node:assert:607:21)
+        at strict.rejects (node:assert:744:31)
+        at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:167:16)
+        at async Test.run (node:internal/test_runner/test:1208:7)
+        at async Test.processPendingSubtests (node:internal/test_runner/test:831:7),
+    expected: /仓库根目录/u,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:176:1
+✖ T4 假运行器注入下完整走 3 对并写出两份通过校验的收据 (2.349535ms)
+  Error: 未实现：runCli
+      at runCli (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:6:43)
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:179:22)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:213:1
+✖ T5 同一假数据经判定器通过；浏览器耗时放大 1.5 倍则吞吐门失败 (5.846471ms)
+  Error: 未实现：runCli
+      at runCli (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:6:43)
+      at collectWith (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:218:24)
+      at async TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:227:16)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:237:1
+✖ T6 两侧 features 或 toolchain 不一致：仍写收据、stderr 警告、退出码 0 (2.518509ms)
+  Error: 未实现：runCli
+      at runCli (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:6:43)
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:240:22)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:250:1
+✖ T7 两侧 artifactSha256 相同则拒绝写收据 (2.309214ms)
+  Error: 未实现：runCli
+      at runCli (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:6:43)
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:254:22)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:259:1
+✖ T8 测量中源码树摘要变化则拒绝写收据 (1.964204ms)
+  Error: 未实现：runCli
+      at runCli (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:6:43)
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:262:22)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:267:1
+✖ T9 某次运行失败：停止后续运行、退出码 2、保留已写 evidence、不写收据 (2.090987ms)
+  Error: 未实现：runCli
+      at runCli (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:6:43)
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:271:22)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:282:1
+✖ T10 采集器复用的 identity、sha、exactJson 已导出且可调用 (0.736461ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  + actual - expected
+  
+  + 'undefined'
+  - 'function'
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:283:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1201:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:831:18)
+      at Test.postRun (node:internal/test_runner/test:1330:19)
+      at Test.run (node:internal/test_runner/test:1258:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'undefined',
+    expected: 'function',
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-collect-end-to-end.test.mjs:289:1
+✖ T11 两侧 toolchain 原文分别记录到 parameters.json，收据中为各自单行归一值，不合并 (2.046027ms)
+  Error: 未实现：runCli
+      at runCli (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.mjs:6:43)
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/scripts/performance/libos-collect-end-to-end.test.mjs:292:22)
+      at async Test.run (node:internal/test_runner/test:1208:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:831:7)
+exit=1

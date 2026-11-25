@@ -1,0 +1,149 @@
+== date
+2026-11-22T14:24:49+08:00
+== uptime
+ 14:24:49 up 17 days, 18:59, 12 users,  load average: 31.93, 33.52, 23.79
+== ps top15 by pcpu
+    PID %CPU COMMAND
+ 867539 2000 ps
+ 867526  550 ps
+ 861950  106 yosys
+ 858027  103 verilator_bin
+ 853584  102 yosys
+ 850731  101 yosys
+ 848638  101 yosys
+ 833901  100 yosys
+ 808009  100 yosys
+ 800864  100 yosys
+ 745892  100 yosys
+ 745890  100 yosys
+ 745460  100 yosys
+ 745749  100 yosys
+== per-CPU busy over 5s (/proc/stat delta)
+cpu0 busy=48.0%
+cpu1 busy=2.4%
+cpu2 busy=16.0%
+cpu3 busy=41.2%
+cpu4 busy=44.3%
+cpu5 busy=44.2%
+cpu6 busy=3.8%
+cpu7 busy=15.1%
+cpu8 busy=3.8%
+cpu9 busy=81.2%
+cpu10 busy=3.8%
+cpu11 busy=15.4%
+cpu12 busy=16.8%
+cpu13 busy=2.2%
+cpu14 busy=1.8%
+cpu15 busy=86.4%
+cpu16 busy=3.0%
+cpu17 busy=3.2%
+cpu18 busy=3.4%
+cpu19 busy=13.8%
+cpu20 busy=14.5%
+cpu21 busy=3.6%
+cpu22 busy=6.2%
+cpu23 busy=23.4%
+cpu24 busy=44.2%
+cpu25 busy=0.2%
+cpu26 busy=10.0%
+cpu27 busy=0.6%
+cpu28 busy=13.8%
+cpu29 busy=4.4%
+cpu30 busy=2.4%
+cpu31 busy=1.8%
+cpu32 busy=100.0%
+cpu33 busy=100.0%
+cpu34 busy=0.4%
+cpu35 busy=0.2%
+cpu36 busy=96.2%
+cpu37 busy=1.0%
+cpu38 busy=1.0%
+cpu39 busy=0.4%
+cpu40 busy=1.6%
+cpu41 busy=1.8%
+cpu42 busy=0.8%
+cpu43 busy=0.2%
+cpu44 busy=12.2%
+cpu45 busy=70.5%
+cpu46 busy=1.4%
+cpu47 busy=1.4%
+cpu48 busy=7.0%
+cpu49 busy=0.6%
+cpu50 busy=48.1%
+cpu51 busy=8.4%
+cpu52 busy=74.4%
+cpu53 busy=22.6%
+cpu54 busy=2.4%
+cpu55 busy=1.0%
+cpu56 busy=4.0%
+cpu57 busy=1.0%
+cpu58 busy=1.2%
+cpu59 busy=5.0%
+cpu60 busy=1.8%
+cpu61 busy=1.4%
+cpu62 busy=77.2%
+cpu63 busy=2.0%
+cpu64 busy=0.6%
+cpu65 busy=3.0%
+cpu66 busy=1.8%
+cpu67 busy=1.4%
+cpu68 busy=1.6%
+cpu69 busy=2.2%
+cpu70 busy=1.0%
+cpu71 busy=7.0%
+cpu72 busy=1.0%
+cpu73 busy=19.8%
+cpu74 busy=1.2%
+cpu75 busy=1.6%
+cpu76 busy=3.8%
+cpu77 busy=2.0%
+cpu78 busy=1.6%
+cpu79 busy=14.2%
+cpu80 busy=9.6%
+cpu81 busy=6.8%
+cpu82 busy=21.2%
+cpu83 busy=4.8%
+cpu84 busy=4.6%
+cpu85 busy=6.8%
+cpu86 busy=13.7%
+cpu87 busy=7.0%
+cpu88 busy=56.0%
+cpu89 busy=6.8%
+cpu90 busy=1.2%
+cpu91 busy=0.4%
+cpu92 busy=87.2%
+cpu93 busy=2.8%
+cpu94 busy=2.0%
+cpu95 busy=10.9%
+cpu96 busy=0.0%
+cpu97 busy=0.0%
+cpu98 busy=0.2%
+cpu99 busy=0.2%
+cpu100 busy=0.2%
+cpu101 busy=0.8%
+cpu102 busy=0.4%
+cpu103 busy=7.8%
+cpu104 busy=1.2%
+cpu105 busy=0.4%
+cpu106 busy=1.2%
+cpu107 busy=100.0%
+cpu108 busy=15.5%
+cpu109 busy=30.1%
+cpu110 busy=1.6%
+cpu111 busy=1.6%
+cpu112 busy=0.6%
+cpu113 busy=1.4%
+cpu114 busy=52.3%
+cpu115 busy=2.2%
+cpu116 busy=26.1%
+cpu117 busy=77.8%
+cpu118 busy=1.2%
+cpu119 busy=0.6%
+cpu120 busy=1.4%
+cpu121 busy=1.4%
+cpu122 busy=3.2%
+cpu123 busy=95.2%
+cpu124 busy=1.4%
+cpu125 busy=2.0%
+cpu126 busy=23.6%
+cpu127 busy=1.4%

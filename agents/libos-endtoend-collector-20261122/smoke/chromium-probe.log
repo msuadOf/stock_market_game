@@ -1,0 +1,12 @@
+== candidate 1: /home/baiyifan/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome
+Google Chrome for Testing 153.0.8010.12 
+exit=0
+== candidate 1 headless launch dump-dom
+<html><head></head><body></body></html>
+exit=
+== candidate 2: /usr/bin/chromium-browser
+Chromium 157.0.8103.38 snap
+exit=0
+== candidate 3: /snap/bin/chromium
+Chromium 157.0.8103.38 snap
+exit=0
