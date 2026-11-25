@@ -76,14 +76,33 @@ impl RawFutex for WasmPoolPal {
 }
 
 impl RawClock for WasmPoolPal {
+    #[inline]
     fn now_ns() -> u64 {
-        todo!(
-            "performance.now + 每个 Worker 的 timeOrigin 偏移 + 全局 fetch_max 夹紧（Carbon §5.1）"
-        )
+        // 宿主先减同一页面原点，避免把 epoch 毫秒转换为纳秒时损失低位。
+        #[link(wasm_import_module = "libos_pal")]
+        extern "C" {
+            fn pal_clock_ns() -> f64;
+        }
+        static LAST: AtomicU64 = AtomicU64::new(0);
+        let local = unsafe { pal_clock_ns() } as u64;
+        local.max(LAST.fetch_max(local, Relaxed))
     }
 
-    fn sleep(_duration: Duration) -> Result<(), SleepFailure> {
-        todo!("通过 wait_while_healthy 休眠，熔断可以打断休眠")
+    fn sleep(duration: Duration) -> Result<(), SleepFailure> {
+        if !Self::can_block_current_thread() {
+            return Err(SleepFailure::Forbidden(WaitForbidden));
+        }
+        let start = Self::now_ns();
+        loop {
+            if let Some(root) = Self::poll() {
+                return Err(SleepFailure::WorldAborted(root));
+            }
+            let remaining = duration.saturating_sub(Duration::from_nanos(Self::now_ns() - start));
+            if remaining.is_zero() {
+                return Ok(());
+            }
+            Self::wait_while_healthy(Some(remaining)).map_err(SleepFailure::Forbidden)?;
+        }
     }
 }
 
