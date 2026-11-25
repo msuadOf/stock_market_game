@@ -223,6 +223,15 @@ fn check(source: &str, production: bool) -> Vec<String> {
                     {
                         report(errors);
                     }
+                    if word == "extern"
+                        && tokens.get(i + 1..i + 4).is_some_and(|suffix| {
+                            suffix.iter().zip(["crate", "std", "as"]).all(|(token, expected)| {
+                                matches!(token, TokenTree::Ident(id) if id.to_string().trim_start_matches("r#") == expected)
+                            })
+                        })
+                    {
+                        report(errors);
+                    }
                     if word == "std" {
                         let mut names = vec![word.clone()];
                         let mut j = i + 1;
@@ -306,6 +315,14 @@ fn manifest_ok(text: &str) -> bool {
             if deps.iter().any(|(k, v)| {
                 ["web-sys", "js-sys", "wasm-bindgen"]
                     .contains(&v.get("package").and_then(|p| p.as_str()).unwrap_or(k))
+                    || v.get("features")
+                        .and_then(|f| f.as_array())
+                        .is_some_and(|features| {
+                            features
+                                .iter()
+                                .filter_map(|f| f.as_str())
+                                .any(platform_name)
+                        })
             }) {
                 return false;
             }
@@ -374,6 +391,7 @@ fn forbidden_patterns_are_rejected() {
         "fn f(){let _=std::\n time::Instant::now();}",
         "#[cfg(target_arch=\"wasm32\")] fn f(){}",
         "use js_sys::Array;",
+        "extern crate std as host; fn f() { host::thread::yield_now() }",
     ] {
         assert!(!check(source, true).is_empty(), "{source}");
     }
@@ -390,4 +408,17 @@ fn forbidden_patterns_are_rejected() {
     ] {
         assert!(!manifest_ok(manifest), "{manifest}");
     }
+}
+
+#[test]
+fn dependency_platform_features_are_rejected() {
+    for manifest in [
+        "[dependencies]\nlibos = { path = '../libos', features = ['wasm-pal-host'] }",
+        "[build-dependencies.alias]\npackage='libos'\nfeatures=['wasm-pal-host']",
+    ] {
+        assert!(!manifest_ok(manifest), "{manifest}");
+    }
+    assert!(manifest_ok(
+        "[dependencies]\nlibos = { path = '../libos', features = ['verification-harness'] }"
+    ));
 }
