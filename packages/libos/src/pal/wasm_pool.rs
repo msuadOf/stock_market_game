@@ -18,25 +18,57 @@ use super::ports::{
 /// 浏览器 WASM 平台后端（零大小类型）。
 pub(crate) struct WasmPoolPal;
 
+#[link(wasm_import_module = "libos_pal")]
+extern "C" {
+    fn pal_blocking_worker() -> i32;
+}
+
+thread_local! {
+    // 宿主角色在实例生命周期内固定。主线程和 Control Worker 均不可阻塞。
+    static BLOCKABLE: bool = unsafe { pal_blocking_worker() != 0 };
+}
+
 impl RawFutex for WasmPoolPal {
+    #[inline]
     fn can_block_current_thread() -> bool {
-        todo!("主线程返回 false；判定方式由填充者实测确定并登记")
+        BLOCKABLE.with(|allowed| *allowed)
     }
 
+    #[inline]
     fn wait32(
-        _atom: &AtomicU32,
-        _expected: u32,
-        _timeout: Option<Duration>,
+        atom: &AtomicU32,
+        expected: u32,
+        timeout: Option<Duration>,
     ) -> Result<FutexWaitOutcome, WaitForbidden> {
-        todo!("core::arch::wasm32::memory_atomic_wait32；主线程返回 WaitForbidden")
+        if !Self::can_block_current_thread() {
+            return Err(WaitForbidden);
+        }
+        let nanos = timeout.map_or(-1, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
+        // SAFETY：AtomicU32 位于本实例共享线性内存中，地址满足 wait32 对齐要求。
+        Ok(
+            match unsafe {
+                core::arch::wasm32::memory_atomic_wait32(
+                    atom.as_ptr().cast(),
+                    expected as i32,
+                    nanos,
+                )
+            } {
+                0 => FutexWaitOutcome::Woken,
+                1 => FutexWaitOutcome::ValueMismatch,
+                2 => FutexWaitOutcome::TimedOut,
+                _ => unreachable!("wait32 返回无效状态"),
+            },
+        )
     }
 
-    fn wake_one(_atom: &AtomicU32) -> u32 {
-        todo!("memory_atomic_notify(_, 1)")
+    #[inline]
+    fn wake_one(atom: &AtomicU32) -> u32 {
+        unsafe { core::arch::wasm32::memory_atomic_notify(atom.as_ptr().cast(), 1) }
     }
 
-    fn wake_all(_atom: &AtomicU32) -> u32 {
-        todo!("memory_atomic_notify(_, u32::MAX)")
+    #[inline]
+    fn wake_all(atom: &AtomicU32) -> u32 {
+        unsafe { core::arch::wasm32::memory_atomic_notify(atom.as_ptr().cast(), u32::MAX) }
     }
 }
 
