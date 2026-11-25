@@ -173,6 +173,11 @@ pub fn collect_lifecycle(facts: &[DeskLifecycleFact], receipts: &[DeskReceipt]) 
         out.rejections
             .push((r.owner, r.order.0, r.order.1, rejection_reason(r.kind)));
     }
+    // Both tick and day-end publication merge Desk reports here. Keep the
+    // existing event categories and preserve emission order within each Desk.
+    out.cancels.sort_by_key(|&(_, stock, ..)| stock);
+    out.accepts.sort_by_key(|&(_, stock, ..)| stock);
+    out.rejections.sort_by_key(|&(_, stock, ..)| stock);
     out
 }
 
