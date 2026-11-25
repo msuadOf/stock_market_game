@@ -12,13 +12,17 @@ export function palImports(settings, blocking, submit) {
     pal_blocking_worker: () => Number(blocking),
     pal_parallelism: () => submit && accepting(settings) ? settings.width : 0,
     pal_clock_ns: () => (offset + performance.now()) * 1e6,
-    pal_submit(token, stack) {
+    pal_submit(token, stack, namePtr, nameLen) {
       if (!submit) return 0;
       let n = Atomics.load(settings.lifecycle, 0);
       while (n < CLOSED - 1) {
         const old = Atomics.compareExchange(settings.lifecycle, 0, n, n + 1);
         if (old === n) {
-          try { submit({ type: "spawn", token, stack }); return 1; }
+          try {
+            const name = nameLen ? new TextDecoder().decode(new Uint8Array(settings.memory.buffer, namePtr, nameLen).slice()) : "";
+            submit({ type: "spawn", token, stack, name });
+            return 1;
+          }
           catch { settled(settings); return 0; }
         }
         n = old;

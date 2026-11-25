@@ -7,7 +7,7 @@ self.onmessage = async ({ data: { settings } }) => {
     self.onmessage = async ({ data: { job, sequence } }) => {
       let stage = "registration";
       try {
-        const wasm = await adapter.instantiate(settings, imports, job.stack);
+        const wasm = await adapter.instantiate(settings, imports, job.stack, job.name);
         stage = "entry";
         wasm.libos_pal_enter(job.token);
         wasm.libos_pal_teardown();

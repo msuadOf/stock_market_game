@@ -81,7 +81,7 @@ pub(super) fn interrupt_joins() {
 #[link(wasm_import_module = "libos_pal")]
 extern "C" {
     fn pal_parallelism() -> u32;
-    fn pal_submit(task: *const core::ffi::c_void, stack_size: u32) -> u32;
+    fn pal_submit(task: *const core::ffi::c_void, stack_size: u32, name: *const u8, name_len: usize) -> u32;
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -183,7 +183,8 @@ impl RawThread for WasmPoolPal {
             word: claim(),
         });
         let token = Arc::into_raw(task.clone());
-        if unsafe { pal_submit(token.cast(), stack as u32) } == 0 {
+        let name = config.name.as_deref().unwrap_or_default();
+        if unsafe { pal_submit(token.cast(), stack as u32, name.as_ptr(), name.len()) } == 0 {
             unsafe {
                 drop(Arc::from_raw(token));
             }
