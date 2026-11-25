@@ -123,7 +123,7 @@ mod tests {
         assert!(error.contains("closed reader"));
     }
 
-    #[cfg(unix)]
+    #[cfg(libos_unix)]
     #[test]
     fn non_utf8_process_argument_is_a_typed_argument_error() {
         use std::os::unix::ffi::OsStringExt;

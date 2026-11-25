@@ -1191,9 +1191,12 @@ version = "0.1.0"
 dependencies = [
  "libos",
  "num-bigint",
+ "proc-macro2",
  "serde",
  "serde_json",
+ "syn 2.0.118",
  "thiserror 2.0.18",
+ "toml 0.9.12+spec-1.1.0",
  "ts-rs",
 ]
 

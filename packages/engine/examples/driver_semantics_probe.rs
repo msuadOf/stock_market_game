@@ -18,7 +18,8 @@
 //! threads 参数退役——CPU 约束
 //! 走 OS 级 cgroup/taskset）。
 use engine::{GameSession, SessionSetup};
-use std::{collections::BTreeMap, env, fs, time::Instant};
+use std::{collections::BTreeMap, env, fs};
+use libos::clock::Instant;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();
@@ -61,7 +62,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut civil_ns: u128 = 0;
         for _ in 0..ticks {
             loop {
-                let t0 = std::time::Instant::now();
+                let t0 = libos::clock::Instant::now();
                 let due_now =
                     game.day() == game.civil_clock().completed_trading_sessions_expected()?;
                 civil_ns += t0.elapsed().as_nanos();

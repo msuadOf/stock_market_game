@@ -60,3 +60,6 @@ ts-rs = { workspace = true }
 [dev-dependencies]
 libos = { path = "../libos", features = ["verification-harness"] }
 ts-rs = { workspace = true, features = ["format"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "2", features = ["full", "visit"] }
+toml = "0.9"
