@@ -528,14 +528,7 @@ fn verify_fatal_observation(failure: Failure, thread_id: u64, queued_on_waitv: b
             "pthread_setspecific",
         ),
     };
-    assert_eq!(
-        Platform::poll(),
-        Some(FaultRecord {
-            code,
-            thread_id,
-            cascade: 0
-        })
-    );
+    super::super::contracts::assert_failure_root(code.0, thread_id);
     let diagnostic = fatal_diagnostic();
     assert_eq!(diagnostic >> 63, operation as u64);
     assert_eq!((diagnostic >> 32) as u32 & i32::MAX as u32, tid() as u32);

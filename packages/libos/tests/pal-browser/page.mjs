@@ -1,0 +1,38 @@
+import { instantiate } from "./adapter.mjs";
+import { startPool, palImports } from "../../browser/pal-pool.mjs";
+
+export async function run(test, sink) {
+  const settings = {
+    test, sink, diagnostic: new Int32Array(new SharedArrayBuffer(8)), module: await WebAssembly.compileStreaming(fetch("/pal.wasm")),
+    memory: new WebAssembly.Memory({ initial: 256, maximum: 32768, shared: true }),
+    origin: performance.timeOrigin, width: 2, adapter: new URL("./adapter.mjs", import.meta.url).href,
+  };
+  // 主实例先完成静态初始化；所有其它实例共享此线性内存。
+  const main = instantiate(settings, palImports(settings, false, null));
+  if (test === 5 || test === 40) return main.pal_case(test);
+  const pool = await startPool(settings, main);
+  const worker = new Worker(new URL("./client.mjs", import.meta.url), { type: "module" });
+  try {
+    const result = new Promise((resolve, reject) => {
+      worker.onerror = (e) => reject(new Error(e.message));
+      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.result);
+    });
+    worker.postMessage({ settings: pool.settings, port: pool.port, test }, [pool.port]);
+    if (test === 42 || test === 43) {
+      await pool.terminated.then(() => { throw new Error("错误：故障池正常返回"); }, () => {});
+      main.verify_failure_root(test === 42 ? 2 : 3, 1n);
+      if (Atomics.load(settings.diagnostic, 0)) throw new Error("致命路径依赖诊断输出");
+      return 1;
+    }
+    const receipt = await Promise.race([result, pool.terminated]);
+    const stats = await pool.close();
+    if (sink && Atomics.load(settings.diagnostic, 0)) throw new Error("恢复路径依赖诊断输出");
+    if (test === 6 && (stats.completed !== 1000 || stats.peak < 16 || stats.mostOnOneWorker <= 1)) {
+      throw new Error("缺少并行执行或物理 Worker 跨任务复用的证据");
+    }
+    return { receipt, stats };
+  } finally {
+    worker.terminate();
+    if (test === 42 || test === 43) await pool.close().catch(() => {}); else await pool.close();
+  }
+}

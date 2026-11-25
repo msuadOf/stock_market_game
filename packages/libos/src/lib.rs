@@ -59,3 +59,16 @@ pub mod wake_epoch;
 mod facade_slot;
 #[cfg(any(target_arch = "wasm32", test))]
 mod wasm_tombstone;
+
+#[cfg(all(target_arch = "wasm32", feature = "pal-probe"))]
+#[doc(hidden)]
+pub use pal::{
+    contracts::{
+        assert_failure_root, exit_hook as pal_exit_hook, pal_case,
+        physical_receipt as pal_physical_receipt,
+    },
+    measure::{
+        boundary as pal_boundary, cold_queue as pal_cold_queue, direct_complete, direct_run,
+        wake as pal_wake,
+    },
+};
