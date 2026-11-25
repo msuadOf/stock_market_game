@@ -8,6 +8,14 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
     };
   }
   if (globalThis.name === "libos-executor") {
+    if (test === 48 || test === 49) {
+      const send = self.postMessage.bind(self);
+      self.postMessage = (msg) => {
+        if (msg.done && test === 48) return send({ ...msg, token: msg.token + 4 });
+        send(msg);
+        if (msg.done && test === 49) send(msg);
+      };
+    }
     if (test === 43) throw new Error("注入：无法登记目标执行实例");
     if (test === 41 || test === 42) {
       const send = self.postMessage.bind(self);
@@ -36,6 +44,7 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
         wasm.direct_complete();
         return;
       }
+      if (test === 48 || test === 49) Atomics.add(diagnostic, 0, 1);
       wasm.libos_pal_complete(token, failed);
       if (test !== 7) wasm.physical_receipt();
     },

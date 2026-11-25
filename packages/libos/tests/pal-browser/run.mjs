@@ -29,7 +29,7 @@ try {
   console.log(JSON.stringify({ browser: browser.version(), wasmSha256: createHash("sha256").update(assets.get("/pal.wasm")[1]).digest("hex"), load: (await readFile("/proc/loadavg", "utf8")).trim(),
     affinity: (await readFile("/proc/self/status","utf8")).match(/^Cpus_allowed_list:\s+(.+)$/m)[1] }));
   const cases = ids.length ? ids.map(Number) : [
-    5, 0, 1, 2, 3, 4, ...Array.from({ length: 28 }, (_, i) => i + 20), 6, 6, 6, 6, 6, 7, 8, 9,
+    5, 0, 1, 2, 3, 4, ...Array.from({ length: 30 }, (_, i) => i + 20), 6, 6, 6, 6, 6, 7, 8, 9,
   ];
   const scenarios = cases.flatMap((test) => {
     const sinks = test === 41 ? ["full", "contended"] :

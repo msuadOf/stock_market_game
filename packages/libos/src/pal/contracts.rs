@@ -237,6 +237,21 @@ pub fn pal_case(case: u32) -> u32 {
             );
         }
         47 => interrupt_two_joiners(),
+        #[cfg(target_arch = "wasm32")]
+        48 | 49 => {
+            let (ready, started) = std::sync::mpsc::sync_channel(0);
+            let (_hold_open, blocked) = std::sync::mpsc::channel::<()>();
+            let _blocked_worker = spawn(move || {
+                ready.send(()).unwrap();
+                blocked.recv().unwrap();
+            });
+            started.recv().unwrap();
+            let _receipt_target = spawn(|| {});
+            loop {
+                Platform::sleep(Duration::from_secs(60)).ok();
+                if Platform::poll().is_some() { break; }
+            }
+        }
         _ => panic!("未知的 PAL 合同"),
     }
     1

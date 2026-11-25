@@ -54,11 +54,13 @@ self.onmessage = async ({ data: { settings, port } }) => {
   };
   const dispatch = (slot, job) => {
     slot.job = job;
-    slot.worker.postMessage({ job });
+    slot.sequence += 1;
+    if (!Number.isSafeInteger(slot.sequence)) throw new Error("Worker 任务序号耗尽");
+    slot.worker.postMessage({ job, sequence: slot.sequence });
   };
   function create(initialJob) {
     const worker = new Worker(new URL("./pal-executor.mjs", import.meta.url), { type: "module", name: "libos-executor" });
-    const slot = { worker, job: initialJob, completed: 0 };
+    const slot = { worker, job: initialJob, completed: 0, sequence: 0, ready: false };
     slots.add(slot);
     ++stats.created;
     stats.peak = Math.max(stats.peak, slots.size);
@@ -78,7 +80,16 @@ self.onmessage = async ({ data: { settings, port } }) => {
       fatal(event.message);
     };
     const receive = (data) => {
+      if (dead) return;
+      const invalidReceipt = () => {
+        if (slot.job) control.libos_pal_fatal_task(slot.job.token, 2);
+        fatal("Worker 回执与在途任务不一致");
+      };
       if (data.error) {
+        if (slot.ready && (!slot.job || data.sequence !== slot.sequence || data.token !== slot.job.token)) {
+          invalidReceipt();
+          return;
+        }
         if (slot.job && data.stage === "registration") {
           control.libos_pal_fatal_task(slot.job.token, 3);
           fatal(data.error);
@@ -88,11 +99,13 @@ self.onmessage = async ({ data: { settings, port } }) => {
         return;
       }
       if (data.ready) {
+        if (slot.ready) { invalidReceipt(); return; }
+        slot.ready = true;
         accept();
         if (slot.job) dispatch(slot, slot.job); else available(slot);
       } else if (data.type === "spawn") {
         spawn(data);
-      } else if (data.done && slot.job?.token === data.token) {
+      } else if (data.done && slot.job && slot.sequence === data.sequence && slot.job.token === data.token) {
         control.libos_pal_complete(data.token, 0);
         settled(settings);
         ++stats.completed;
@@ -100,7 +113,7 @@ self.onmessage = async ({ data: { settings, port } }) => {
         slot.job = undefined;
         available(slot);
       } else {
-        failed("Worker 回执与在途任务不一致");
+        invalidReceipt();
       }
     };
     worker.onmessage = ({ data }) => {

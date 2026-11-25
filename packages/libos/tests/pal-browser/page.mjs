@@ -18,6 +18,11 @@ export async function run(test, sink) {
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.result);
     });
     worker.postMessage({ settings: pool.settings, port: pool.port, test }, [pool.port]);
+    if (test === 48 || test === 49) {
+      await pool.terminated.then(() => { throw new Error("错误回执未终止故障域"); }, () => {});
+      if (Atomics.load(settings.diagnostic, 0) !== Number(test === 49)) throw new Error("错误回执消费了执行引用");
+      return 1;
+    }
     if (test === 42 || test === 43) {
       await pool.terminated.then(() => { throw new Error("错误：故障池正常返回"); }, () => {});
       main.verify_failure_root(test === 42 ? 2 : 3, 1n);
@@ -33,6 +38,6 @@ export async function run(test, sink) {
     return { receipt, stats };
   } finally {
     worker.terminate();
-    if (test === 42 || test === 43) await pool.close().catch(() => {}); else await pool.close();
+    if ([42, 43, 48, 49].includes(test)) await pool.close().catch(() => {}); else await pool.close();
   }
 }
