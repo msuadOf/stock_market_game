@@ -69,10 +69,11 @@ impl<A, B> ShutdownWake<A, B> {
         shutdown.store(true, Ordering::SeqCst);
         if let Some(wake) = self.retained.take() {
             // 每个接收者独立尝试；一个已经退出不阻止其余 worker 被唤醒。
-            for sender in wake.first {
+            // 先唤醒两组接收者，再释放保留的通道和数组。
+            for sender in &wake.first {
                 let _ = sender.send((wake.wake_first)());
             }
-            for sender in wake.second {
+            for sender in &wake.second {
                 let _ = sender.send((wake.wake_second)());
             }
         }
