@@ -102,6 +102,11 @@ async function bootstrap(raw: unknown): Promise<void> {
     try { await repo?.close(); }
     finally {
       bindings.market_archive_release();
+      // 与池执行器相同，先运行 Rust TLS 析构，再释放实例栈并确认退场。
+      if (!("libos_pal_teardown" in exports) || typeof exports.libos_pal_teardown !== "function") {
+        throw new Error("归档 Worker 缺少 TLS 析构入口");
+      }
+      exports.libos_pal_teardown();
       exports.__wbindgen_thread_destroy(0, 0, 0);
       clean = true;
     }
