@@ -509,6 +509,59 @@ fn lifecycle_facts_map_to_engine_event_types() {
 }
 
 #[test]
+fn desk_lifecycle_identity_is_independent_of_batch_arrival() {
+    use super::event_bridge::{
+        collect_lifecycle, event_facts_with_stable_keys, project_lifecycle_events,
+    };
+    use super::protocol::{DeskLifecycleFact, LifecycleKind};
+    use super::{DeskReceipt, ReceiptKind};
+    use crate::orderbook::Side;
+
+    let batch = |stock| {
+        // Reverse serial order to ensure the merge preserves Desk emission order.
+        [7, 3].map(|order_serial| DeskLifecycleFact {
+            stock,
+            owner: (0, 5),
+            order_serial,
+            remaining: 100,
+            side: Side::Buy,
+            price: 1000,
+            kind: if stock == 2 {
+                LifecycleKind::Expired
+            } else {
+                LifecycleKind::Cancelled
+            },
+        })
+    };
+    let project = |stocks: [super::StockIdx; 3]| {
+        let facts = stocks.into_iter().flat_map(batch).collect::<Vec<_>>();
+        let receipts = stocks.map(|stock| DeskReceipt {
+            order: (stock, 11),
+            owner: (0, 5),
+            kind: ReceiptKind::PriceOutOfBand,
+        });
+        let lifecycle = collect_lifecycle(&facts, &receipts);
+        assert_eq!(lifecycle.cancels, [0, 1, 2].into_iter()
+            .flat_map(batch)
+            .map(|fact| (fact.owner, fact.stock, fact.order_serial, fact.remaining))
+            .collect::<Vec<_>>());
+        let mut with_accepts = facts.clone();
+        with_accepts.extend(facts.into_iter().map(|fact| DeskLifecycleFact {
+            kind: LifecycleKind::Accepted,
+            ..fact
+        }));
+        let lifecycle = collect_lifecycle(&with_accepts, &receipts);
+        event_facts_with_stable_keys(project_lifecycle_events(&lifecycle, &mut 0))
+    };
+
+    let expected = project([0, 1, 2]);
+    assert_eq!(expected.len(), 15);
+    for order in [[0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+        assert_eq!(project(order), expected, "Desk arrival order {order:?}");
+    }
+}
+
+#[test]
 fn driver_day_end_advances_runtime_and_civil_together() {
     use super::drive::RuntimeDriver;
     // ticks_per_day=240：驱动 240 tick（一个交易日）→ day_end：
