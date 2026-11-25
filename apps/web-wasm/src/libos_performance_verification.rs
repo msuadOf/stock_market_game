@@ -1,7 +1,6 @@
 //! 仅验证制品：两臂运行于同一真实 WASM Worker 底座，产品不能访问探针。
 use libos::clock::Instant;
 use libos::deferred_drop::{self, Submission};
-#[path = "../../../packages/libos/tests/pal-browser/channel_bench.rs"]
 mod channel_bench;
 use channel_bench::{handoff, shutdown_wake};
 use libos::thread_facade::{Builder, WorkerHandle};

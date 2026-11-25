@@ -45,6 +45,7 @@ pub fn verify_failure_root(code: u16, id: u64) {
 #[path = "../../examples/libos_boundary_cost.rs"]
 mod clock_queue_deadline;
 
+#[path = "../../../../apps/web-wasm/src/libos_performance_verification/channel_bench.rs"]
 mod channel_bench;
 
 #[no_mangle]
