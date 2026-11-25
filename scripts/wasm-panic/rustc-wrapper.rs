@@ -25,7 +25,21 @@ fn run() -> Result<ExitCode, String> {
     }) {
         return Err("禁止覆盖 WASM_PANIC_SYSROOT".into());
     }
-    let status = Command::new(rustc)
+    // Cargo 可通过符号链接或解析后的绝对路径编译私有 std。
+    let canonical = std::fs::canonicalize(&sysroot)
+        .map_err(|error| format!("无法解析私有 sysroot：{error}"))?;
+    let remap = |path: &OsStr| {
+        let mut arg = std::ffi::OsString::from("--remap-path-prefix=");
+        arg.push(path);
+        arg.push("=/rust/libos-sysroot");
+        arg
+    };
+    let mut compiler = Command::new(rustc);
+    compiler.arg(remap(&sysroot));
+    if canonical.as_os_str() != sysroot {
+        compiler.arg(remap(canonical.as_os_str()));
+    }
+    let status = compiler
         .arg("--sysroot")
         .arg(sysroot)
         .args(args)
