@@ -370,8 +370,6 @@ fn information_world() -> World {
         spec,
         information_fixture::calendar_source(),
         information_fixture::calendar_bindings(),
-        #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-        None,
     )
     .unwrap()
 }

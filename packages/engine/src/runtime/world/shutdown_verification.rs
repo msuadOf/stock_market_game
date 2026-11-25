@@ -143,7 +143,7 @@ fn spawn(probe: &WorldStopProbe) -> Result<World, RuntimeError> {
     )
     .expect("短fixture Calendar来源合法");
     probe.stage(10);
-    World::spawn_with_calendar_source(spec, source, bindings, Some(probe))
+    World::spawn_with_calendar_source_with_probe(spec, source, bindings, probe)
 }
 
 /// 0=fatal Start，1=sever后Drop，2=直接Drop，3=prepared回收，4=Calendar构造错误。

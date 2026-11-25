@@ -22,10 +22,10 @@ mod shutdown_completion;
 pub use shutdown_completion::{
     ShutdownCompletion, ShutdownFailure, ShutdownIssue, ShutdownWorkerResult,
 };
-#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+#[cfg(feature = "verification-harness")]
 mod shutdown_verification;
 mod worker_lifecycle;
-#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+#[cfg(feature = "verification-harness")]
 pub use shutdown_verification::{verify_world_stop, WorldStopProbe};
 
 type WorldConstructionGuard = worker_lifecycle::ConstructionGuard<
@@ -76,7 +76,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
-#[cfg(any(test, all(target_family = "wasm", feature = "verification-harness")))]
+#[cfg(any(test, feature = "verification-harness"))]
 use std::time::Duration;
 
 /// 每股交易部规格（类别差异显式建模：主板/创业板）。
@@ -807,21 +807,43 @@ impl World {
         .map_err(|error| RuntimeError::ProtocolInvariant {
             detail: error.to_string(),
         })?;
-        Self::spawn_with_calendar_source(
-            spec,
-            source,
-            bindings,
-            #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-            None,
-        )
+        Self::spawn_with_calendar_source(spec, source, bindings)
     }
 
     pub(crate) fn spawn_with_calendar_source(
         spec: WorldSpec,
         calendar_source: Arc<crate::session::market_calendar_context::MarketCalendarSource>,
         calendar_bindings: Vec<(crate::StockId, crate::calendar::CalendarExchange)>,
-        #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-        construction_probe: Option<&WorldStopProbe>,
+    ) -> Result<Self, RuntimeError> {
+        Self::spawn_with_calendar_source_inner(
+            spec,
+            calendar_source,
+            calendar_bindings,
+            #[cfg(feature = "verification-harness")]
+            None,
+        )
+    }
+
+    #[cfg(feature = "verification-harness")]
+    pub(super) fn spawn_with_calendar_source_with_probe(
+        spec: WorldSpec,
+        calendar_source: Arc<crate::session::market_calendar_context::MarketCalendarSource>,
+        calendar_bindings: Vec<(crate::StockId, crate::calendar::CalendarExchange)>,
+        construction_probe: &WorldStopProbe,
+    ) -> Result<Self, RuntimeError> {
+        Self::spawn_with_calendar_source_inner(
+            spec,
+            calendar_source,
+            calendar_bindings,
+            Some(construction_probe),
+        )
+    }
+
+    fn spawn_with_calendar_source_inner(
+        spec: WorldSpec,
+        calendar_source: Arc<crate::session::market_calendar_context::MarketCalendarSource>,
+        calendar_bindings: Vec<(crate::StockId, crate::calendar::CalendarExchange)>,
+        #[cfg(feature = "verification-harness")] construction_probe: Option<&WorldStopProbe>,
     ) -> Result<Self, RuntimeError> {
         let mut actual_bindings = std::collections::BTreeMap::new();
         for (index, stock) in spec.stocks.iter().enumerate() {
@@ -1315,7 +1337,7 @@ impl World {
         // 世界不持上行发送端：全部 worker 退出后 recv 才会断连（显式失败面）。
         drop(up_tx);
         // Q1 发布槽 v0：初始公共态即第一个一致读点（tick=initial）。
-        #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+        #[cfg(feature = "verification-harness")]
         if let Some(probe) = construction_probe {
             probe.record_handles(construction.handles_for_verification());
             if probe.mode() == 4 {
@@ -1335,7 +1357,7 @@ impl World {
                 })
                 .is_err()
             {
-                #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+                #[cfg(feature = "verification-harness")]
                 if let Some(probe) = construction_probe {
                     probe.note_bind_failure();
                 }

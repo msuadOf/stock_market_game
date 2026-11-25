@@ -153,9 +153,9 @@ pub mod watchdog;
 /// B-1' 组线程等待分级自旋合同（协调者批 2026-10-19）。
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod watchdog_spin_tests;
-#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+#[cfg(feature = "verification-harness")]
 pub mod watchdog_verification;
-#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+#[cfg(feature = "verification-harness")]
 pub mod watchdog_wait_verification;
 // 所有产品宿主使用相同的 World；WASM 的 worker 底座由宿主预装配。
 pub mod world;

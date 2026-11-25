@@ -785,8 +785,6 @@ impl RuntimeDriver {
             spec,
             std::sync::Arc::clone(session.market_calendar_source()),
             session.market_calendar_bindings().map_err(|error| error.to_string())?,
-            #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-            None,
         ).map_err(|error| RuntimeDriverConstructionError {
             cleanup_failed: matches!(&error, super::RuntimeError::ConstructionFailure { cleanup_errors, .. } if !cleanup_errors.is_empty()),
             description: format!("驱动器世界构造失败：{error}"),

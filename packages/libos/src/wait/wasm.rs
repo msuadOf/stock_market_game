@@ -1,6 +1,8 @@
 //! wasm 三收件入口的实际装配；显式 settings 与同 memory 的单向宿主 abort 分离于 tick Abort。
 use super::wasm_mechanism::{self, WaitConfig, WaitFailure as PollFailure, WaitRuntime};
-use super::{SpinConfig, WaitFailure};
+#[cfg(feature = "verification-harness")]
+use super::WaitObserver;
+use super::{SpinConfig, WaitFailure, WaitWordLayout};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::sync::OnceLock;
@@ -44,12 +46,6 @@ pub fn require_wait_initialized() -> Result<(), String> {
     settings().map(|_| ())
 }
 
-/// 宿主只能对 address 的 bytes=1 字节原子写入 1；不提供复位接口，不能唤醒裸 mpsc recv。
-pub struct WaitWordLayout {
-    pub address: u32,
-    pub bytes: u32,
-}
-
 pub fn wasm_wait_abort_layout() -> Result<WaitWordLayout, String> {
     require_wait_initialized()?;
     assert_eq!(
@@ -68,13 +64,6 @@ pub fn wasm_wait_death_layout() -> Result<WaitWordLayout, String> {
     let address = u32::try_from(crate::wasm_tombstone::death_word() as usize)
         .map_err(|_| "wasm DEAD 地址超出 wasm32 范围".to_owned())?;
     Ok(WaitWordLayout { address, bytes: 4 })
-}
-
-#[cfg(feature = "verification-harness")]
-pub trait WaitObserver {
-    fn note_sleep(&self);
-    fn note_spin(&self);
-    fn note_raw_recv_selected(&self);
 }
 
 struct Runtime<'a> {

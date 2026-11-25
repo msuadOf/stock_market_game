@@ -486,8 +486,6 @@ mod tests {
             spec,
             fixture::calendar_source(),
             fixture::calendar_bindings(),
-            #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-            None,
         )
         .unwrap();
         let roster = rows
@@ -885,8 +883,6 @@ mod tests {
                 spec,
                 fixture::calendar_source(),
                 fixture::calendar_bindings(),
-                #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-                None,
             )
             .unwrap();
             world.install_personal_presence(

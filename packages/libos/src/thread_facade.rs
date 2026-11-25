@@ -175,9 +175,13 @@ impl<T: Send + 'static> WorkerHandle<T> {
     }
 
     /// 真实 Worker 故障验证读取实际槽号；产品 runtime 不看 slot。
-    #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+    /// Native 端不使用槽协议，返回 0；WASM 端返回实际配对 join 槽索引。
+    #[cfg(feature = "verification-harness")]
     pub fn join_index(&self) -> u32 {
-        self.0.join_index()
+        #[cfg(target_family = "wasm")]
+        return self.0.join_index();
+        #[cfg(not(target_family = "wasm"))]
+        return 0;
     }
 }
 
@@ -194,6 +198,8 @@ pub fn default_inline_chunk_width() -> io::Result<std::num::NonZeroUsize> {
 pub use std::thread::sleep as sleep_current;
 /// 请求底座调度器让位；只是调度提示，不保证其他任务被执行，不用于协议正确性。
 pub use std::thread::yield_now as yield_hint;
+/// 当前线程是否正处于 panic 展开中（编译期符号别名，零运行期间接）。
+pub use std::thread::panicking;
 
 /// 借用任务的内联执行器。两端均在调用线程立即完成，不创建池、不分配或隐式派发。
 /// 需要并发进度的业务应使用独立的持久 `WorkerHandle`，不能假定这里另有消费线程。

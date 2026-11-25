@@ -30,12 +30,30 @@ pub enum WaitFailure {
     Uninitialized(String),
 }
 
+/// 宿主共享等待状态字布局（WASM 端由宿主用同 memory 原子操作写入）。
+pub struct WaitWordLayout {
+    pub address: u32,
+    pub bytes: u32,
+}
+
+#[cfg(feature = "verification-harness")]
+pub trait WaitObserver {
+    fn note_sleep(&self);
+    fn note_spin(&self);
+    fn note_raw_recv_selected(&self);
+}
+
 #[cfg(not(target_family = "wasm"))]
 mod native;
 #[cfg(not(target_family = "wasm"))]
 pub use native::{
     recv_deadline, require_wait_initialized, spin_config, spin_us_from_str, worker_recv,
     worker_recv_spin,
+};
+#[cfg(all(not(target_family = "wasm"), feature = "verification-harness"))]
+pub use native::{
+    init_wait_config, verify_coordinator_recv, verify_host_aborted, verify_worker_recv,
+    wait_abort_layout, wait_death_layout,
 };
 
 #[cfg(target_family = "wasm")]
@@ -45,10 +63,14 @@ mod wasm_mechanism;
 #[cfg(target_family = "wasm")]
 pub use wasm::{
     init_wasm_wait, recv_deadline, require_wait_initialized, spin_config, wasm_wait_abort_layout,
-    wasm_wait_death_layout, worker_recv, worker_recv_spin, WaitWordLayout,
+    wasm_wait_death_layout, worker_recv, worker_recv_spin,
 };
 #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-pub use wasm::{verify_coordinator_recv, verify_host_aborted, verify_worker_recv, WaitObserver};
+pub use wasm::{
+    init_wasm_wait as init_wait_config, verify_coordinator_recv, verify_host_aborted,
+    verify_worker_recv, wasm_wait_abort_layout as wait_abort_layout,
+    wasm_wait_death_layout as wait_death_layout,
+};
 
 /// 同一套收件合同在 Native 单测与真实 WASM Worker 验证制品执行。
 #[cfg(any(test, feature = "verification-harness"))]

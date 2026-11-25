@@ -9,7 +9,7 @@ use std::time::Duration;
 /// 独立 memory 的初始化合同；所有非法值与重复初始化必须保持显式错误。
 pub fn verify_wait_configuration() -> Result<String, String> {
     assert!(
-        wait::wasm_wait_abort_layout().is_err(),
+        wait::wait_abort_layout().is_err(),
         "未初始化不能泄露可用 abort 布局"
     );
     let (_tx, rx) = channel::<u32>();
@@ -17,17 +17,17 @@ pub fn verify_wait_configuration() -> Result<String, String> {
     assert!(
         matches!(watchdog::recv_deadline(&rx, Phase::Seal, &cfg), Err(RuntimeError::ProtocolInvariant { detail }) if detail.contains("尚未初始化"))
     );
-    assert!(wait::init_wasm_wait(0, 0, 0, 1).is_err());
-    assert!(wait::init_wasm_wait(0, 0, 1, 0).is_err());
-    wait::init_wasm_wait(500, 2000, 250, 2000)?;
-    assert!(wait::init_wasm_wait(500, 2000, 250, 2000).is_err());
-    let layout = wait::wasm_wait_abort_layout()?;
+    assert!(wait::init_wait_config(0, 0, 0, 1).is_err());
+    assert!(wait::init_wait_config(0, 0, 1, 0).is_err());
+    wait::init_wait_config(500, 2000, 250, 2000)?;
+    assert!(wait::init_wait_config(500, 2000, 250, 2000).is_err());
+    let layout = wait::wait_abort_layout()?;
     assert!(layout.address > 0);
     assert_eq!(
         layout.bytes, 1,
         "宿主必须使用 1B 原子 store，不覆盖相邻字段"
     );
-    let death_layout = wait::wasm_wait_death_layout()?;
+    let death_layout = wait::wait_death_layout()?;
     assert!(death_layout.address > 0);
     assert_eq!(death_layout.bytes, 4, "全局 DEAD 使用 4B 原子字");
     assert_ne!(
@@ -203,7 +203,7 @@ fn wait_for(probe: &WaitProbe, index: usize) {
             started.elapsed() < Duration::from_secs(2),
             "真实等待未到指定选路观测 index={index}"
         );
-        std::thread::sleep(Duration::from_micros(250));
+        libos::thread_facade::sleep_current(Duration::from_micros(250));
     }
 }
 
@@ -262,9 +262,9 @@ pub fn verify_wait_boundary(mode: u32, probe: std::sync::Arc<WaitProbe>) -> Resu
     } else {
         watchdog::spin_config()
     };
-    let handle = crate::thread_facade::Builder::new()
-        .name("wait-boundary-worker".to_owned())
-        .spawn(move || {
+    let handle = crate::thread_facade::WorkerHandle::spawn(
+        "wait-boundary-worker".to_owned(),
+        move || {
             let cfg = WatchdogConfig {
                 normal: Duration::from_nanos(1),
                 long: Duration::from_nanos(1),
@@ -279,8 +279,9 @@ pub fn verify_wait_boundary(mode: u32, probe: std::sync::Arc<WaitProbe>) -> Resu
             );
             child_probe.words[15].store(1, std::sync::atomic::Ordering::SeqCst);
             result
-        })
-        .map_err(|error| format!("真实等待 worker spawn 失败：{error}"))?;
+        },
+    )
+    .map_err(|error| format!("真实等待 worker spawn 失败：{error}"))?;
     probe.words[4].store(handle.join_index(), std::sync::atomic::Ordering::SeqCst);
     probe.words[8].store(0, std::sync::atomic::Ordering::SeqCst);
     probe.words[3].store(1, std::sync::atomic::Ordering::SeqCst);
@@ -299,7 +300,7 @@ pub fn verify_wait_boundary(mode: u32, probe: std::sync::Arc<WaitProbe>) -> Resu
                 started.elapsed() < Duration::from_secs(2),
                 "宿主未置位真实共享 abort 字"
             );
-            std::thread::sleep(Duration::from_micros(250));
+            libos::thread_facade::sleep_current(Duration::from_micros(250));
         }
         assert_eq!(
             probe.load(15),

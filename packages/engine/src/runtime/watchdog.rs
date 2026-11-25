@@ -25,10 +25,10 @@ use std::time::Duration;
 
 pub use wait::SpinConfig;
 
-#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-mod wasm;
-#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-pub(crate) use wasm::{verify_coordinator_recv, verify_host_aborted, verify_worker_recv};
+#[cfg(feature = "verification-harness")]
+mod verification;
+#[cfg(feature = "verification-harness")]
+pub(crate) use verification::{verify_coordinator_recv, verify_host_aborted, verify_worker_recv};
 
 #[cfg(all(test, not(target_family = "wasm")))]
 pub(crate) use wait::spin_us_from_str;

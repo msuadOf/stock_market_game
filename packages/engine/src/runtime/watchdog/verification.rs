@@ -1,8 +1,8 @@
-//! 仅 verification-harness 的 Browser 实测探针，用实际 LibOS 等待途径。
+//! 仅 verification-harness 启用的实测探针，经由 LibOS 等待接口承接。
 
 pub(crate) use libos::wait::verify_host_aborted;
 
-mod verification {
+mod inner {
     use super::super::{coarse_wait, failure, Phase, SpinConfig, WatchdogConfig};
     use crate::runtime::protocol::{RuntimeError, WorkerId};
     use crate::runtime::watchdog_wait_verification::WaitProbe;
@@ -48,4 +48,4 @@ mod verification {
     }
 }
 
-pub(crate) use verification::{verify_coordinator_recv, verify_worker_recv};
+pub(crate) use inner::{verify_coordinator_recv, verify_worker_recv};

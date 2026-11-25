@@ -95,3 +95,73 @@ pub fn worker_recv_spin<T>(
         std::hint::spin_loop();
     }
 }
+
+#[cfg(feature = "verification-harness")]
+pub fn init_wait_config(
+    _spin_us: u32,
+    _quiet_us: u32,
+    _fine_us: u32,
+    _coarse_us: u32,
+) -> Result<(), String> {
+    Err("native 端不使用显式共享内存 wait 配置".to_owned())
+}
+
+#[cfg(feature = "verification-harness")]
+pub fn wait_abort_layout() -> Result<super::WaitWordLayout, String> {
+    Err("native 端不使用共享内存 abort 布局".to_owned())
+}
+
+#[cfg(feature = "verification-harness")]
+pub fn wait_death_layout() -> Result<super::WaitWordLayout, String> {
+    Err("native 端不使用共享内存 death 布局".to_owned())
+}
+
+#[cfg(feature = "verification-harness")]
+pub fn verify_host_aborted() -> bool {
+    false
+}
+
+#[cfg(feature = "verification-harness")]
+pub fn verify_coordinator_recv<T>(
+    rx: &Receiver<T>,
+    limit: Duration,
+    coarse: bool,
+    _probe: &dyn super::WaitObserver,
+) -> Result<T, WaitFailure> {
+    recv_deadline(rx, limit, coarse)
+}
+
+#[cfg(feature = "verification-harness")]
+pub fn verify_worker_recv<T>(
+    rx: &Receiver<T>,
+    shutdown: &AtomicBool,
+    spin: SpinConfig,
+    probe: &dyn super::WaitObserver,
+) -> Result<Option<T>, WaitFailure> {
+    if is_stopped(shutdown) {
+        return Ok(None);
+    }
+    if spin.enabled && !spin.window.is_zero() {
+        let started = crate::clock::Instant::now();
+        loop {
+            match rx.try_recv() {
+                Ok(msg) => return Ok((!is_stopped(shutdown)).then_some(msg)),
+                Err(TryRecvError::Disconnected) => return Ok(None),
+                Err(TryRecvError::Empty) => {}
+            }
+            if is_stopped(shutdown) {
+                return Ok(None);
+            }
+            if started.elapsed() >= spin.window {
+                break;
+            }
+            probe.note_spin();
+            std::hint::spin_loop();
+        }
+    }
+    if is_stopped(shutdown) {
+        return Ok(None);
+    }
+    probe.note_raw_recv_selected();
+    Ok(rx.recv().ok().filter(|_| !is_stopped(shutdown)))
+}
