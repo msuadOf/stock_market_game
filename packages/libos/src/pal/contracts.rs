@@ -249,7 +249,30 @@ pub fn pal_case(case: u32) -> u32 {
             let _receipt_target = spawn(|| {});
             loop {
                 Platform::sleep(Duration::from_secs(60)).ok();
-                if Platform::poll().is_some() { break; }
+                if Platform::poll().is_some() {
+                    break;
+                }
+            }
+        }
+        50 => public_handle_contract(),
+        51 => {
+            let gate = Arc::new(std::sync::Barrier::new(8));
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    let gate = gate.clone();
+                    spawn(move || {
+                        gate.wait();
+                        let mut previous = crate::clock::Instant::now();
+                        for _ in 0..4096 {
+                            let current = crate::clock::Instant::now();
+                            assert!(current >= previous);
+                            previous = current;
+                        }
+                    })
+                })
+                .collect();
+            for handle in handles {
+                handle.join().unwrap();
             }
         }
         _ => panic!("未知的 PAL 合同"),
@@ -539,4 +562,35 @@ pub(super) fn interrupt_two_joiners() {
     for joiner in joiners {
         drop(joiner);
     }
+}
+
+pub(super) fn public_handle_contract() {
+    use crate::thread_facade::WorkerHandle;
+    #[derive(Debug, PartialEq)]
+    struct SessionError(u32);
+    struct OnExit(std::sync::mpsc::Sender<()>);
+    impl Drop for OnExit {
+        fn drop(&mut self) {
+            self.0.send(()).unwrap();
+        }
+    }
+    let (finished, observed) = std::sync::mpsc::channel();
+    let detached =
+        WorkerHandle::spawn("detached".into(), move || finished.send(73).unwrap()).unwrap();
+    drop(detached);
+    assert_eq!(observed.recv().unwrap(), 73);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let survivor =
+        WorkerHandle::spawn("second-session".into(), move || rx.recv().unwrap()).unwrap();
+    let (cleaned, cleanup) = std::sync::mpsc::channel();
+    let failing = WorkerHandle::spawn("first-session".into(), move || {
+        let _cleanup = OnExit(cleaned);
+        std::panic::panic_any(SessionError(73));
+    })
+    .unwrap();
+    let error = failing.join().unwrap_err().into_panic_payload().unwrap();
+    assert_eq!(*error.downcast::<SessionError>().unwrap(), SessionError(73));
+    cleanup.recv().unwrap();
+    tx.send(42).unwrap();
+    assert_eq!(survivor.join().unwrap(), 42);
 }

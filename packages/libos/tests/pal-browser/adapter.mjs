@@ -1,3 +1,4 @@
+import { instantiate as createInstance } from "./instance.mjs";
 // 合同制品无其它应用 JS 导入。产品绑定层可独立提供相同 instantiate 签名。
 export function instantiate({ module, memory, test, sink, diagnostic }, imports, stack = 1024 * 1024) {
   if (sink && typeof document === "undefined") {
@@ -25,9 +26,7 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
       };
     }
   }
-  const instance = new WebAssembly.Instance(module, { wbg: { memory }, libos_pal: imports });
-  instance.exports.__wbindgen_start(stack);
-  const wasm = instance.exports;
+  const wasm = createInstance({ libos_pal: imports }, { module, memory, thread_stack_size: stack });
   return { ...wasm,
     libos_pal_enter(token) {
       if (test === 7 && token === 1) wasm.direct_run(); else wasm.libos_pal_enter(token);

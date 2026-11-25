@@ -1121,3 +1121,6 @@ fn fault_concurrent_reports_preserve_one_root_and_count_every_cascade() {
 fn 两个等待中的句柄都在目标解除阻塞前收到根因() {
     run_in_fresh_fault_process(super::contracts::interrupt_two_joiners);
 }
+
+#[test]
+fn public_handle_and_channel_contract() { super::contracts::public_handle_contract(); }

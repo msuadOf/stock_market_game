@@ -154,17 +154,72 @@ pub fn join_worker<T: Send + 'static>(handle: JoinHandle<T>) -> Result<T, JoinFa
 
 /// 跨宿主的 worker 所有权句柄。底层句柄不暴露给 runtime，join 只可消费一次。
 #[repr(transparent)]
-pub struct WorkerHandle<T>(JoinHandle<T>);
+pub struct WorkerHandle<T>(
+    #[cfg(not(all(target_family = "wasm", feature = "pal-probe")))] JoinHandle<T>,
+    #[cfg(all(target_family = "wasm", feature = "pal-probe"))] pooled::Handle<T>,
+);
+
+#[cfg(all(target_family = "wasm", feature = "pal-probe"))]
+mod pooled {
+    use super::*;
+    use crate::pal::{Platform, RawJoin, RawThread, RawThreadConfig};
+    use std::sync::{Arc, Mutex};
+
+    pub(super) struct Handle<T> {
+        thread: <Platform as RawThread>::Handle,
+        result: Arc<Mutex<Option<std::thread::Result<T>>>>,
+    }
+
+    impl<T: Send + 'static> Handle<T> {
+        pub(super) fn spawn(
+            name: String,
+            work: impl FnOnce() -> T + Send + 'static,
+        ) -> io::Result<Self> {
+            let result = Arc::new(Mutex::new(None));
+            let writer = result.clone();
+            let thread = Platform::spawn(
+                RawThreadConfig {
+                    name: Some(name),
+                    stack_size: None,
+                },
+                Box::new(move || {
+                    let value = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+                    *writer.lock().unwrap() = Some(value);
+                }),
+            )
+            .map_err(|e| io::Error::other(format!("{e:?}")))?;
+            Ok(Self { thread, result })
+        }
+
+        pub(super) fn join(self) -> Result<T, JoinFailure> {
+            self.thread
+                .join()
+                .map_err(|e| JoinFailure::Transport(io::Error::other(format!("{e:?}"))))?;
+            self.result
+                .lock()
+                .unwrap()
+                .take()
+                .expect("完成回执必须晚于结果发布")
+                .map_err(JoinFailure::NativePanic)
+        }
+    }
+}
 
 impl<T: Send + 'static> WorkerHandle<T> {
     /// 两端分别交给 OS 线程和 Worker slot；本层不分配或另加调度。
     #[inline]
     pub fn spawn(name: String, work: impl FnOnce() -> T + Send + 'static) -> io::Result<Self> {
+        #[cfg(all(target_family = "wasm", feature = "pal-probe"))]
+        return pooled::Handle::spawn(name, work).map(Self);
+        #[cfg(not(all(target_family = "wasm", feature = "pal-probe")))]
         Builder::new().name(name).spawn(work).map(Self)
     }
 
     #[inline]
     pub fn join(self) -> Result<T, JoinFailure> {
+        #[cfg(all(target_family = "wasm", feature = "pal-probe"))]
+        return self.0.join();
+        #[cfg(not(all(target_family = "wasm", feature = "pal-probe")))]
         join_worker(self.0)
     }
 
@@ -178,7 +233,9 @@ impl<T: Send + 'static> WorkerHandle<T> {
     /// Native 为 None；WASM 为 Some(实际配对 join 槽索引)。
     #[cfg(feature = "verification-harness")]
     pub fn join_index(&self) -> Option<u32> {
-        #[cfg(target_family = "wasm")]
+        #[cfg(all(target_family = "wasm", feature = "pal-probe"))]
+        return None;
+        #[cfg(all(target_family = "wasm", not(feature = "pal-probe")))]
         return Some(self.0.join_index());
         #[cfg(not(target_family = "wasm"))]
         return None;

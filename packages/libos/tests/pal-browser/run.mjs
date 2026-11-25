@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
+import { instanceFactory } from "../../tools/pal-instance-glue.mjs";
 import { once } from "node:events";
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
@@ -10,6 +11,7 @@ const [artifact, browserBin, playwright, ...ids] = process.argv.slice(2);
 const { chromium } = await import(pathToFileURL(resolve(playwright)));
 const assets = new Map([["/", ["text/html", "<!doctype html><title>PAL</title>"]],
   ["/pal.wasm", ["application/wasm", await readFile(artifact)]]]);
+assets.set("/tests/pal-browser/instance.mjs", ["text/javascript", instanceFactory(await readFile(resolve(artifact, "../pal_browser_contract.js"), "utf8"))]);
 for (const file of ["tests/pal-browser/page.mjs", "tests/pal-browser/client.mjs", "tests/pal-browser/adapter.mjs",
   "browser/pal-control.mjs", "browser/pal-executor.mjs", "browser/pal-pool.mjs"]) {
   assets.set("/" + file, ["text/javascript", await readFile(new URL("../../" + file, import.meta.url))]);
@@ -29,7 +31,7 @@ try {
   console.log(JSON.stringify({ browser: browser.version(), wasmSha256: createHash("sha256").update(assets.get("/pal.wasm")[1]).digest("hex"), load: (await readFile("/proc/loadavg", "utf8")).trim(),
     affinity: (await readFile("/proc/self/status","utf8")).match(/^Cpus_allowed_list:\s+(.+)$/m)[1] }));
   const cases = ids.length ? ids.map(Number) : [
-    5, 0, 1, 2, 3, 4, ...Array.from({ length: 30 }, (_, i) => i + 20), 6, 6, 6, 6, 6, 7, 8, 9,
+    5, 0, 1, 2, 3, 4, ...Array.from({ length: 32 }, (_, i) => i + 20), 6, 6, 6, 6, 6, 7, 8, 9,
   ];
   const scenarios = cases.flatMap((test) => {
     const sinks = test === 41 ? ["full", "contended"] :

@@ -81,7 +81,12 @@ pub(super) fn interrupt_joins() {
 #[link(wasm_import_module = "libos_pal")]
 extern "C" {
     fn pal_parallelism() -> u32;
-    fn pal_submit(task: *const core::ffi::c_void, stack_size: u32, name: *const u8, name_len: usize) -> u32;
+    fn pal_submit(
+        task: *const core::ffi::c_void,
+        stack_size: u32,
+        name: *const u8,
+        name_len: usize,
+    ) -> u32;
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -211,7 +216,9 @@ unsafe extern "C" fn libos_pal_enter(token: *const Task) {
         .unwrap()
         .take()
         .expect("线程入口只能执行一次");
-    entry();
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(entry)).is_err() {
+        early_panic();
+    }
     task.returned.store(true, Release);
 }
 
@@ -261,6 +268,9 @@ unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) {
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
     let task = unsafe { &*token };
+    if task.word.load(Acquire) & !SIGNAL == PANICKED {
+        return;
+    }
     task.word.store(STAMPING, Release);
     let healthy = ROOT.compare_exchange(0, 0, Acquire, Acquire).is_ok();
     let prev = task
