@@ -1,0 +1,11 @@
+[package]
+name = "wasm-eh-functions"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+wasmparser = "=0.240.0"
+rustc-demangle = "=0.1.28"
