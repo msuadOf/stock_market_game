@@ -49,6 +49,7 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
   function hostClock() {
     const sample = clockReads++;
     if (test === 55) return [1000, 1010, 1009][sample] ?? 1011 + sample;
+    if (test === 56) throw new Error("缓冲收件不应访问宿主时钟");
     if (test === 57) return 1000 + (sample < 3 ? 0 : sample - 2);
     return performance.timeOrigin + performance.now();
   }

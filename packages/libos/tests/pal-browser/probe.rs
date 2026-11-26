@@ -1,11 +1,11 @@
 use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn pal_case(case: u32) -> u32 {
-    use libos::wait::{init_wasm_wait, recv_deadline, WaitFailure};
-    use std::sync::mpsc;
+    use libos::wait::{init_wasm_wait, recv_deadline, worker_recv, WaitFailure};
+    use std::sync::{atomic::AtomicBool, mpsc};
     use std::time::Duration;
 
-    if !matches!(case, 55 | 57) {
+    if !matches!(case, 55..=57) {
         return libos::pal_case(case);
     }
     init_wasm_wait(0, 0, 1000, 1000).unwrap();
@@ -18,6 +18,11 @@ pub fn pal_case(case: u32) -> u32 {
                 previous: Duration::from_millis(10),
                 observed: Duration::from_millis(9),
             }));
+        }
+        56 => {
+            let (tx, rx) = mpsc::channel();
+            tx.send(42).unwrap();
+            assert_eq!(worker_recv(&rx, &AtomicBool::new(false)), Ok(Some(42)));
         }
         57 => {
             let (_tx, rx) = mpsc::channel();

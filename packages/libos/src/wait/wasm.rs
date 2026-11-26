@@ -4,7 +4,7 @@ use super::wasm_mechanism::{self, WaitConfig, WaitFailure as PollFailure, WaitRu
 use super::WaitObserver;
 use super::{SpinConfig, WaitFailure, WaitWordLayout};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -161,6 +161,36 @@ fn coordinator_recv<T>(
     wasm_mechanism::recv_coordinator(rx, limit, settings, coarse, runtime).map_err(failure)
 }
 
+#[inline]
+fn worker_stopped(shutdown: &AtomicBool) -> Result<bool, WaitFailure> {
+    if GLOBAL_ABORT.load(Ordering::SeqCst) {
+        return Err(WaitFailure::HostAborted);
+    }
+    Ok(shutdown.load(Ordering::SeqCst))
+}
+
+#[inline]
+fn worker_recv_with_budget<T>(
+    rx: &Receiver<T>,
+    shutdown: &AtomicBool,
+    settings: &WaitConfig,
+    spin: Duration,
+) -> Result<Option<T>, WaitFailure> {
+    if worker_stopped(shutdown)? {
+        return Ok(None);
+    }
+    match rx.try_recv() {
+        Ok(message) => return Ok((!worker_stopped(shutdown)?).then_some(message)),
+        Err(TryRecvError::Disconnected) => {
+            worker_stopped(shutdown)?;
+            return Ok(None);
+        }
+        Err(TryRecvError::Empty) => {}
+    }
+    wasm_mechanism::recv_worker(rx, shutdown, settings, spin, &Runtime::new()).map_err(failure)
+}
+
+#[cfg(feature = "verification-harness")]
 fn configured_worker_recv<T>(
     rx: &Receiver<T>,
     shutdown: &AtomicBool,
@@ -179,8 +209,7 @@ pub fn recv_deadline<T>(rx: &Receiver<T>, limit: Duration, coarse: bool) -> Resu
 /// worker 没有相位自杀限；永久关停哨兵负责唤醒裸 recv。
 pub fn worker_recv<T>(rx: &Receiver<T>, shutdown: &AtomicBool) -> Result<Option<T>, WaitFailure> {
     let settings = settings().map_err(WaitFailure::Uninitialized)?;
-    wasm_mechanism::recv_worker(rx, shutdown, settings, settings.spin(), &Runtime::new())
-        .map_err(failure)
+    worker_recv_with_budget(rx, shutdown, settings, settings.spin())
 }
 
 /// 与真实 group 的收件配置同源；不读取 native 环境变量或采用默认值。
@@ -203,7 +232,7 @@ pub fn worker_recv_spin<T>(
     } else {
         Duration::ZERO
     };
-    configured_worker_recv(rx, shutdown, budget, &Runtime::new())
+    worker_recv_with_budget(rx, shutdown, settings().map_err(WaitFailure::Uninitialized)?, budget)
 }
 
 /// 探针只观测真实等待，不替换时钟、消息通道或关停算法。
