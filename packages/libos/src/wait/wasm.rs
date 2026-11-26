@@ -117,7 +117,10 @@ impl WaitRuntime for Runtime<'_> {
         if let Some(probe) = self.probe {
             probe.note_sleep();
         }
-        crate::thread_facade::sleep_current(duration);
+        use crate::pal::{Platform, RawFault};
+        // 外层已限制本分片的时长，醒后会按原截止时间重算。
+        Platform::wait_while_healthy(Some(duration))
+            .expect("当前宿主线程禁止阻塞等待");
     }
     fn spin(&self) {
         #[cfg(feature = "verification-harness")]
