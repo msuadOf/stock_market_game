@@ -73,7 +73,7 @@ pub fn wasm_wait_death_layout() -> Result<WaitWordLayout, String> {
 }
 
 struct Runtime<'a> {
-    started: crate::clock::Instant,
+    started: Duration,
     #[cfg(feature = "verification-harness")]
     probe: Option<&'a dyn WaitObserver>,
     #[cfg(not(feature = "verification-harness"))]
@@ -82,7 +82,7 @@ struct Runtime<'a> {
 impl Runtime<'_> {
     fn new() -> Self {
         Self {
-            started: crate::clock::Instant::now(),
+            started: raw_sample(),
             #[cfg(feature = "verification-harness")]
             probe: None,
             #[cfg(not(feature = "verification-harness"))]
@@ -90,21 +90,27 @@ impl Runtime<'_> {
         }
     }
 }
+// 只比较当前 Worker 的原始样本。跨 Worker 的 Instant 单调钳位会隐藏本地回退。
+#[inline]
+fn raw_sample() -> Duration {
+    Duration::from_nanos(crate::clock::shared_line_nanos())
+}
+
 impl WaitRuntime for Runtime<'_> {
     #[inline]
     fn now(&self) -> Duration {
-        crate::clock::Instant::now().wait_sample()
+        raw_sample()
     }
     #[inline]
     fn first_sample(&self) -> Result<Duration, PollFailure> {
-        let observed = crate::clock::Instant::now();
+        let observed = raw_sample();
         if observed < self.started {
             return Err(PollFailure::ClockRegressed {
-                previous: self.started.wait_sample(),
-                observed: observed.wait_sample(),
+                previous: self.started,
+                observed: observed,
             });
         }
-        Ok(observed.wait_sample())
+        Ok(observed)
     }
     fn sleep(&self, duration: Duration) {
         #[cfg(feature = "verification-harness")]
@@ -206,7 +212,7 @@ pub fn verify_worker_recv<T>(
     probe: &dyn WaitObserver,
 ) -> Result<Option<T>, WaitFailure> {
     let runtime = Runtime {
-        started: crate::clock::Instant::now(),
+        started: raw_sample(),
         probe: Some(probe),
     };
     let budget = if spin.enabled {
@@ -225,7 +231,7 @@ pub fn verify_coordinator_recv<T>(
     probe: &dyn WaitObserver,
 ) -> Result<T, WaitFailure> {
     let runtime = Runtime {
-        started: crate::clock::Instant::now(),
+        started: raw_sample(),
         probe: Some(probe),
     };
     coordinator_recv(rx, limit, coarse, &runtime)

@@ -1,7 +1,22 @@
 use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn pal_case(case: u32) -> u32 {
-    libos::pal_case(case)
+    if case != 55 {
+        return libos::pal_case(case);
+    }
+    use libos::wait::{init_wasm_wait, recv_deadline, WaitFailure};
+    use std::{sync::mpsc, time::Duration};
+    init_wasm_wait(0, 0, 1000, 1000).unwrap();
+    let (_tx, rx) = mpsc::channel();
+    let _anchor = libos::clock::Instant::now();
+    assert_eq!(
+        recv_deadline::<()>(&rx, Duration::from_millis(1), false),
+        Err(WaitFailure::ClockRegressed {
+            previous: Duration::from_millis(10),
+            observed: Duration::from_millis(9),
+        }),
+    );
+    1
 }
 #[wasm_bindgen]
 pub fn boundary(op: u32, facade: bool, count: u32) -> u64 {

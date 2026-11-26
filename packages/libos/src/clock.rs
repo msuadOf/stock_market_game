@@ -103,14 +103,6 @@ mod wasm_impl {
             }
         }
 
-        /// 将当前宿主样本表示在固定的共享原点上，而非以每次等待的入口为原点。
-        /// 只用于 wait 内部对 `Instant::now()` 样本诊断顺序，保留回退值，
-        /// 不供 `checked_sub` 构造出的原点前坐标调用。
-        #[inline]
-        pub(crate) fn wait_sample(self) -> Duration {
-            Duration::from_nanos(self.nanos - ANCHOR_NANOS)
-        }
-
         #[inline]
         pub fn elapsed(&self) -> Duration {
             Instant::now().duration_since(*self)
