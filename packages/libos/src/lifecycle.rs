@@ -69,11 +69,10 @@ impl<A, B> ShutdownWake<A, B> {
         shutdown.store(true, Ordering::SeqCst);
         if let Some(wake) = self.retained.take() {
             // 每个接收者独立尝试；一个已经退出不阻止其余 worker 被唤醒。
-            // 先唤醒两组接收者，再释放保留的通道和数组。
-            for sender in &wake.first {
+            for sender in wake.first {
                 let _ = sender.send((wake.wake_first)());
             }
-            for sender in &wake.second {
+            for sender in wake.second {
                 let _ = sender.send((wake.wake_second)());
             }
         }
@@ -171,6 +170,25 @@ impl UntransferredCleanup {
 mod tests {
     use super::*;
     use std::sync::mpsc::{channel, TryRecvError};
+
+    #[test]
+    fn 前组最后一个发送端在后组哨兵构造前释放() {
+        thread_local! {
+            static FIRST: std::cell::RefCell<Option<std::sync::mpsc::Receiver<()>>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        let (first, first_rx) = channel();
+        let (second, _second_rx) = channel();
+        FIRST.with(|receiver| receiver.replace(Some(first_rx)));
+        let mut wake = ShutdownWake::for_workers(&[first], &[second], || (), || {
+            FIRST.with(|receiver| {
+                let receiver = receiver.borrow_mut().take().unwrap();
+                assert_eq!(receiver.try_recv(), Ok(()));
+                assert_eq!(receiver.try_recv(), Err(TryRecvError::Disconnected));
+            });
+        });
+        wake.signal(&AtomicBool::new(false));
+    }
 
     #[test]
     fn 未登记发送端的灾难收尾暂不插入消息() {
