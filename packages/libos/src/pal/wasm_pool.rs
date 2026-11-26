@@ -78,7 +78,14 @@ impl RawClock for WasmPoolPal {
     fn now_ns() -> u64 {
         let local = crate::clock::shared_line_nanos();
         static LAST: AtomicU64 = AtomicU64::new(0);
-        local.max(LAST.fetch_max(local, Relaxed))
+        let mut last = LAST.load(Relaxed);
+        while local > last {
+            match LAST.compare_exchange_weak(last, local, Relaxed, Relaxed) {
+                Ok(_) => return local,
+                Err(current) => last = current,
+            }
+        }
+        last
     }
 
     fn sleep(duration: Duration) -> Result<(), SleepFailure> {
