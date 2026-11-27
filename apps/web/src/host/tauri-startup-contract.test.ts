@@ -72,16 +72,23 @@ describe("Tauri host startup contract", () => {
     assert.match(timelineSource, /BigInt\(value\) \+ 1n/);
     assert.doesNotMatch(hostSource + timelineSource, /Number\((?:currentGeneration|this\.generation)\)/);
     assert.match(libSource, /byte\.is_ascii_digit\(\)/);
-    const restore = actorSource.slice(actorSource.indexOf("    async fn restore("));
-    const order = [
+    // Match the method's closing brace at the same indentation as its signature.
+    const restore = /^    async fn restore\([^{]*\{([\s\S]*?)^    \}\r?$/m.exec(actorSource)?.[1];
+    assert.ok(restore, "expected the actor restore body");
+    const steps = [
       "let restored = ProtocolSession::restore(&slot)?;",
       "ReplacementPlan::prepare(self.generation)?;",
       "let next_generation = replacement_plan.generation();",
       ".install(next_generation, next_epoch);",
       ".commit(&mut self.game, &mut self.generation, restored)",
       "self.delivery.replace(",
-    ].map((step) => restore.indexOf(step));
-    assert.ok(order.every((index, step) => index >= 0 && (step === 0 || index > order[step - 1])));
+    ];
+    let previous = -1;
+    for (const step of steps) {
+      const index = restore.indexOf(step);
+      assert.ok(index > previous, `missing or out of order in actor restore: ${step}`);
+      previous = index;
+    }
     assert.match(actorSource, /EngineUpdate::CivilUpdate/);
   });
 
