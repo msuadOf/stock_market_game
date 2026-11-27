@@ -155,6 +155,8 @@ impl WasmJoin {
                 PANICKED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, true)),
                 TRAPPED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, false)),
                 PANICKED | TRAPPED => {}
+                // 熔断通知和退出标记竞争同一个任务字。ROOT 已发布时，通知仍可能在扫描途中。
+                STAMPING if observed & SIGNAL == 0 => {}
                 PENDING | ABORTED | STAMPING | BEFORE_FAULT => {
                     if let Some(root) = WasmPoolPal::poll() {
                         // 若回执与故障并发，重新检查任务字，已确认退出的任务仍可成功。
@@ -280,23 +282,19 @@ unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) {
     WasmPoolPal::wake_one(task.word);
 }
 
-// 本实例的 std TLS 析构完成。发布点与首个故障的 CAS 共享修改序；之后再回收栈。
+// 本实例的 std TLS 析构完成；在任务字上发布退出标记，之后再回收栈。
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
     let task = unsafe { &*token };
-    if task.word.load(Acquire) & !SIGNAL == PANICKED {
+    if task.word.compare_exchange(PENDING, STAMPING, Release, Relaxed).is_err() {
         return;
     }
-    task.word.store(STAMPING, Release);
     #[cfg(feature = "pal-probe")]
     super::super::contracts::exit_hook(5);
     let healthy = ROOT.compare_exchange(0, 0, Acquire, Acquire).is_ok();
-    let prev = task
-        .word
-        .swap(if healthy { BEFORE_FAULT } else { ABORTED }, AcqRel);
-    // 健康 join 要等物理回执。这里提前唤醒只会让同一 joiner 再次睡下。
-    // 熔断扫过 STAMPING 的竞态由 SIGNAL 位或失败的 ROOT CAS 覆盖。
-    if !healthy || prev & SIGNAL != 0 {
+    let state = if healthy { BEFORE_FAULT } else { ABORTED };
+    // 熔断扫描置入 SIGNAL 后无法再发布成功的退出标记，也不会覆盖其他失败终态。
+    if task.word.compare_exchange(STAMPING, state, AcqRel, Acquire).is_ok() && !healthy {
         WasmPoolPal::wake_one(task.word);
     }
 }
@@ -304,12 +302,15 @@ unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
 // Control Worker 的执行域不可恢复时，页面侧只发布根因并唤醒等待者。
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 extern "C" fn libos_pal_pool_failed() {
-    if WasmPoolPal::poll().is_none() {
+    if WasmPoolPal::is_healthy() {
         WasmPoolPal::report(FaultRecord {
             code: FaultCode(5),
             thread_id: 0,
             cascade: 0,
         });
+    } else {
+        // 发布 ROOT 的 Worker 可能在通知 joiner 之前已退出。
+        interrupt_joins();
     }
 }
 
