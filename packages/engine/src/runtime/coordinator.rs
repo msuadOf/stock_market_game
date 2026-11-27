@@ -134,6 +134,12 @@ pub enum RoundOutcome {
     },
 }
 
+/// Order whole reports before expanding them, preserving each producer's FIFO.
+pub(super) fn in_stock_order<T>(mut fragments: Vec<(StockIdx, T)>) -> impl Iterator<Item = T> {
+    fragments.sort_unstable_by_key(|(stock, _)| *stock);
+    fragments.into_iter().map(|(_, facts)| facts)
+}
+
 /// 收束一轮：收齐 G 个 `GroupReport` + N 个 `DeskReport`。
 pub(crate) fn converge_round(
     up_rx: &Receiver<UpMsg>,
@@ -160,7 +166,7 @@ pub(crate) fn converge_round(
     let mut desk_trades = Vec::new();
     let mut retail_fragments = Vec::new();
     #[cfg(feature = "simulation-diagnostics")]
-    let mut desk_causal = Vec::new();
+    let mut causal_fragments = Vec::new();
     #[cfg(feature = "simulation-diagnostics")]
     let mut decision_traces = Vec::new();
     #[cfg(feature = "simulation-diagnostics")]
@@ -282,7 +288,9 @@ pub(crate) fn converge_round(
                 desk_serial_cursors[r.stock as usize] = r.next_serial;
                 desk_trades.extend(r.trades.iter().copied());
                 #[cfg(feature = "simulation-diagnostics")]
-                desk_causal.extend(r.causal);
+                if !r.causal.is_empty() {
+                    causal_fragments.push((r.stock, r.causal));
+                }
                 desk_lifecycle.extend(r.lifecycle.iter().copied());
                 desk_receipts.extend(r.receipts_out_list.iter().copied());
                 desk_auction.extend(r.auction.iter().copied());
@@ -334,11 +342,13 @@ pub(crate) fn converge_round(
             }
         }
     }
-    retail_fragments.sort_unstable_by_key(|(stock, _)| *stock);
-    let retail = retail_fragments
-        .into_iter()
-        .flat_map(|(_, facts)| facts)
-        .collect();
+    // Producer-local order is meaningful; arrival order between producers is not.
+    desk_auction.sort_by_key(|fact| fact.stock);
+    desk_trades.sort_by_key(|fact| fact.stock);
+    desk_lifecycle.sort_by_key(|fact| fact.stock);
+    desk_receipts.sort_by_key(|fact| fact.order.0);
+    group_rejections.sort_by_key(|fact| fact.owner.0);
+    let retail = in_stock_order(retail_fragments).flatten().collect();
     #[cfg(feature = "simulation-diagnostics")]
     decision_traces.sort_unstable_by_key(|trace| trace.owner);
     wrap(Ok(TickEvidence {
@@ -357,7 +367,7 @@ pub(crate) fn converge_round(
         desk_trades,
         retail,
         #[cfg(feature = "simulation-diagnostics")]
-        desk_causal,
+        desk_causal: in_stock_order(causal_fragments).flatten().collect(),
         desk_lifecycle,
         desk_receipts,
         group_rejections,

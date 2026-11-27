@@ -22,6 +22,13 @@ struct ProtocolState {
 }
 
 impl ProtocolState {
+    fn install_fact_cursor(&mut self, cursor: crate::session::protocol::SessionFactCursor) {
+        self.game.published_session_index = cursor
+            .session_index()
+            .map(|index| (self.game.tick(), index));
+        self.fact_cursor = cursor;
+    }
+
     fn try_clone_for_checkpoint(&self) -> Result<Self, StepFatal> {
         self.game.require_healthy()?;
         Ok(Self {
@@ -354,11 +361,15 @@ impl ProtocolSession {
 
     fn from_game(mut game: GameSession, day_end_save: Option<Arc<crate::SaveSlot>>) -> Self {
         game.shared_ingress();
+        let mut fact_cursor = crate::session::protocol::SessionFactCursor::default();
+        if let Some(index) = game.current_session_event_index() {
+            fact_cursor.restore_session_index(game.tick(), game.seq(), index);
+        }
         Self {
             state: ProtocolState {
                 game,
                 intraday: AppendOnlyHistory::default(),
-                fact_cursor: crate::session::protocol::SessionFactCursor::default(),
+                fact_cursor,
                 day_end_save,
                 committed_runtime: None,
                 published_runtime: RefCell::new(None),
@@ -548,7 +559,7 @@ impl ProtocolSession {
                     Ok((frame, retained))
                 },
             )?;
-        self.state.fact_cursor = cursor;
+        self.state.install_fact_cursor(cursor);
         self.state.intraday.push(retained);
         // committed_runtime 不写（tick_batch 是 publication 面——契约
         // 测试不消费）。
@@ -597,7 +608,7 @@ impl ProtocolSession {
             },
         )?;
         // 全部可失败工作已结束：只安装已验证记录与同版 runtime。
-        self.state.fact_cursor = cursor;
+        self.state.install_fact_cursor(cursor);
         self.state.intraday.push(retained);
         self.state.committed_runtime = Some(runtime);
         Ok((frame, evidence))
@@ -649,11 +660,13 @@ impl ProtocolSession {
                     cursor
                         .record_committed_facts(&update.facts)
                         .map_err(protocol_fatal)?;
-                    let save = Arc::new(candidate.save_committed_projection()?);
+                    let mut projection = candidate.save_committed_projection()?;
+                    projection.session_event_index = cursor.session_index();
+                    let save = Arc::new(projection);
                     Ok((update, save))
                 })?;
         // authority 已一次安装；此后仅移交同版已验证输出，不再有可失败投影。
-        self.state.fact_cursor = cursor;
+        self.state.install_fact_cursor(cursor);
         self.state.intraday = AppendOnlyHistory::default();
         self.state.committed_runtime = None;
         {
@@ -2649,51 +2662,42 @@ mod rollback_tests {
     }
 
     #[test]
-    fn adjacent_civil_updates_continue_but_restore_starts_a_fresh_publication_stream() {
+    fn raw_save_preserves_only_the_published_index_for_its_tick() {
         let mut setup = crate::session::protocol::civil::publication_tests::setup();
-        setup.start_date = crate::CivilDate::from_iso("2030-01-04").unwrap();
-        let mut uninterrupted = ProtocolSession::new(setup, 43).unwrap();
-        while !uninterrupted.civil_day_ready().unwrap() {
-            uninterrupted.step_frame().unwrap();
+        setup.start_date = crate::CivilDate::from_iso("2030-01-07").unwrap();
+        let mut live = ProtocolSession::new(setup, 43).unwrap();
+        while !live.civil_day_ready().unwrap() {
+            live.step_frame().unwrap();
         }
-        let first = uninterrupted.end_civil_day_update().unwrap();
-        assert_eq!(first.civil_date, "2030-01-05");
-        let saved = uninterrupted.state.game.save().unwrap();
-        let mut restored = ProtocolSession::restore(&saved).unwrap();
+        live.end_civil_day_update().unwrap();
+        let mut slot = live.save().unwrap();
+        assert!(slot.session_event_index.is_some());
+        assert_eq!(live.game().save().unwrap().session_event_index, slot.session_event_index);
 
-        let continued = uninterrupted.end_civil_day_update().unwrap();
-        let fresh = restored.end_civil_day_update().unwrap();
+        let mut raw = GameSession::restore(&slot).unwrap();
+        assert_eq!(raw.save().unwrap().session_event_index, slot.session_event_index);
+        raw.step().unwrap();
+        assert!(raw.tick() > slot.snapshot.tick);
+        assert_eq!(raw.save().unwrap().session_event_index, None);
 
-        assert_eq!(
-            continued.events().collect::<Vec<_>>(),
-            fresh.events().collect::<Vec<_>>()
-        );
-        let continued_indices = continued
-            .facts
-            .iter()
-            .filter(|fact| is_session_lifecycle_fact(fact))
-            .map(|fact| fact.key.local_event_index())
-            .collect::<Vec<_>>();
-        let fresh_indices = fresh
-            .facts
-            .iter()
-            .filter(|fact| is_session_lifecycle_fact(fact))
-            .map(|fact| fact.key.local_event_index())
-            .collect::<Vec<_>>();
-        assert!(!continued_indices.is_empty());
-        assert_eq!(fresh_indices.first(), Some(&0));
-        let preceding_count = first
-            .facts
-            .iter()
-            .filter(|fact| is_session_lifecycle_fact(fact))
-            .count() as u64;
-        assert_eq!(continued_indices.first(), Some(&preceding_count));
+        slot.session_event_index = None;
+        let legacy = GameSession::restore(&slot).unwrap();
+        assert_eq!(legacy.save().unwrap().session_event_index, None);
     }
 
-    fn is_session_lifecycle_fact(fact: &crate::session::protocol::EventFact) -> bool {
-        fact.key.phase_rank() == 6
-            && fact.key.entity() == &crate::session::pipeline::EntityTag::Session
-            && fact.key.source() == crate::session::pipeline::EventSourceIndex::Session
+    #[test]
+    fn restored_weekend_publications_keep_the_continuous_fact_ids() {
+        let mut setup = crate::session::protocol::civil::publication_tests::setup();
+        setup.start_date = crate::CivilDate::from_iso("2030-01-04").unwrap();
+        let mut live = ProtocolSession::new(setup, 43).unwrap();
+        while !live.civil_day_ready().unwrap() {
+            live.step_frame().unwrap();
+        }
+        assert_eq!(live.end_civil_day_update().unwrap().civil_date, "2030-01-05");
+        let mut restored = ProtocolSession::restore(&live.save().unwrap()).unwrap();
+        for _ in 0..2 {
+            assert_eq!(live.end_civil_day_update().unwrap().facts, restored.end_civil_day_update().unwrap().facts);
+        }
     }
 }
 

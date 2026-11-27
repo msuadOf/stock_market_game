@@ -44,6 +44,13 @@ test("parseSaveJson 保留原始 JSON 约束并将数值完整物化", { timeout
   }
 })
 
+test("日终档可选的 Session 事实序号受快照上限约束", () => {
+  const slot = currentSaveFixture()
+  const read = (session_event_index: number) => parseSaveJson(JSON.stringify({ ...slot, session_event_index }))
+  assert.equal(read(0).session_event_index, 0)
+  assert.throws(() => read(slot.snapshot.seq + 1), /session_event_index/)
+})
+
 test("materializeSaveValue 保留新对象树、键契约、数值 codec 与稀疏数组语义", { timeout: 10_000 }, () => {
   const rawInteger = parseRawSaveJson("7")
   const rawFinite = parseRawSaveJson("1.25")
