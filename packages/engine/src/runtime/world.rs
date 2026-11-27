@@ -28,6 +28,11 @@ mod worker_lifecycle;
 #[cfg(feature = "verification-harness")]
 pub use shutdown_verification::{verify_world_stop, WorldStopProbe};
 
+pub(super) struct DrainedMarketFacts {
+    pub auction: Vec<super::protocol::DeskAuctionFact>,
+    pub trades: Vec<super::protocol::DeskTradeFact>,
+}
+
 type WorldConstructionGuard = worker_lifecycle::ConstructionGuard<
     GroupIn,
     DeskMsg,
@@ -4132,6 +4137,16 @@ impl World {
         Ok(())
     }
 
+    pub(super) fn install_drained_market_facts(
+        &mut self,
+        reports: Vec<(StockIdx, DrainedMarketFacts)>,
+    ) {
+        for facts in super::coordinator::in_stock_order(reports) {
+            self.drained_auction.extend(facts.auction);
+            self.drained_day_trades.extend(facts.trades);
+        }
+    }
+
     fn run_day_end_inner(
         &mut self,
         day_final_tick: u64,
@@ -4162,6 +4177,7 @@ impl World {
         let mut desks: Vec<(StockIdx, i64, i64)> = Vec::with_capacity(self.n_stocks);
         let mut drained_views = vec![None; self.n_stocks];
         let mut drained = 0usize;
+        let mut market_fragments = Vec::new();
         let mut retail_fragments = Vec::new();
         #[cfg(feature = "simulation-diagnostics")]
         let mut causal_fragments = Vec::new();
@@ -4218,8 +4234,6 @@ impl World {
                         &drained_lifecycle,
                     )?;
                     self.drained_lifecycle.extend(drained_lifecycle);
-                    // Sol 六审段 1.2：日结收盘竞价事实（末拍清算事件源）。
-                    self.drained_auction.extend(drained_auction);
                     // 日界批：收盘竞价成交（事件流+receipt 消费面）。
                     let context = super::retail_lifecycle::BatchContext::Drain {
                         ended_date: self.civil_date,
@@ -4265,7 +4279,12 @@ impl World {
                     if !facts.is_empty() {
                         retail_fragments.push((stock, facts));
                     }
-                    self.drained_day_trades.extend(drained_trades);
+                    if !drained_auction.is_empty() || !drained_trades.is_empty() {
+                        market_fragments.push((stock, DrainedMarketFacts {
+                            auction: drained_auction,
+                            trades: drained_trades,
+                        }));
+                    }
                     drained += 1;
                 }
                 UpMsg::Failed { who, error } => {
@@ -4282,15 +4301,12 @@ impl World {
                 }
             }
         }
+        self.install_drained_market_facts(market_fragments);
         #[cfg(feature = "simulation-diagnostics")]
-        {
-            causal_fragments.sort_unstable_by_key(|(stock, _)| *stock);
-            self.drained_causal
-                .extend(causal_fragments.into_iter().flat_map(|(_, facts)| facts));
-        }
-        retail_fragments.sort_unstable_by_key(|(stock, _)| *stock);
+        self.drained_causal
+            .extend(super::coordinator::in_stock_order(causal_fragments).flatten());
         self.drained_retail
-            .extend(retail_fragments.into_iter().flat_map(|(_, facts)| facts));
+            .extend(super::coordinator::in_stock_order(retail_fragments).flatten());
         #[cfg(feature = "simulation-diagnostics")]
         self.prepare_drained_causal_time(calendar, input, projection)?;
         // ② 组日翻转 + 权益落账（可逆）。
