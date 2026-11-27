@@ -274,6 +274,8 @@ pub fn pal_case(case: u32) -> u32 {
                 JoinFailureClass::WorkerDied(WorkerDeath::new(WorkerDeathKind::HardTrap, 4)),
             );
         }
+        #[cfg(target_arch = "wasm32")]
+        65 | 66 => startup_fault_order(case == 66),
         47 => interrupt_two_joiners(),
         #[cfg(target_arch = "wasm32")]
         48 | 49 => {
@@ -561,11 +563,13 @@ fn control_lost_during_report(joiner: bool) {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn probe_release_ready();
+}
+
+#[cfg(target_arch = "wasm32")]
 fn worker_startup_receipt() {
-    #[link(wasm_import_module = "env")]
-    extern "C" {
-        fn probe_release_ready();
-    }
     use crate::thread_facade::WorkerHandle;
     use std::sync::atomic::AtomicBool;
 
@@ -585,6 +589,77 @@ fn worker_startup_receipt() {
 
     let worker = WorkerHandle::spawn_ready("confirmed-ready".into(), || 42).unwrap();
     assert_eq!(worker.join().unwrap(), 42);
+}
+
+#[cfg(target_arch = "wasm32")]
+static RUN_READY_BEFORE_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn ready_cancel_hook() {
+    if RUN_READY_BEFORE_CANCEL.swap(false, AcqRel) {
+        // 等目标在赢得 READY 后发布自己的 panic，再恢复持有旧快照的等待者。
+        unsafe { probe_release_ready() };
+        while Platform::poll().unwrap().cascade == 0 {
+            Platform::yield_now();
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn startup_fault_order(ready_wins: bool) {
+    PAUSE_AT.store(4, Release);
+    RUN_READY_BEFORE_CANCEL.store(ready_wins, Release);
+    let root = FaultRecord {
+        code: FaultCode(19),
+        thread_id: 42,
+        cascade: 0,
+    };
+    let report = Arc::new(AtomicU32::new(0));
+    let report_gate = report.clone();
+    let _reporter = spawn(move || {
+        wait(&report_gate, 1);
+        Platform::report(root);
+    });
+    let ran = Arc::new(AtomicU32::new(0));
+    let entered = ran.clone();
+    let target = Platform::submit(
+        RawThreadConfig {
+            name: Some("late-ready".into()),
+            stack_size: None,
+        },
+        Box::new(move || {
+            entered.store(1, Release);
+            if ready_wins {
+                panic!("READY 已确认后任务立即失败");
+            }
+        }),
+        true,
+    )
+    .unwrap();
+
+    report.store(1, Release);
+    Platform::wake_one(&report);
+    wait(&EXIT_GATE, 1);
+    let result = target.wait_ready(Duration::from_secs(10));
+    if !ready_wins {
+        unsafe { probe_release_ready() };
+        wait(&PHYSICAL, 1);
+    }
+    EXIT_GATE.store(2, Release);
+    Platform::wake_all(&EXIT_GATE);
+
+    if ready_wins {
+        result.unwrap();
+        assert!(matches!(target.join(), Err(RawJoinFailure::Panicked(_))));
+        assert_eq!(ran.load(Acquire), 1);
+    } else {
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Worker 启动时故障域已终止"));
+        assert_eq!(ran.load(Acquire), 0);
+    }
 }
 
 static PHYSICAL: AtomicU32 = AtomicU32::new(0);

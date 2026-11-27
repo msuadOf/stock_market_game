@@ -179,6 +179,10 @@ impl WasmJoin {
                 _ => unreachable!("无效的启动等待状态"),
             }
             let root = WasmPoolPal::poll();
+            #[cfg(feature = "pal-probe")]
+            if root.is_some() {
+                super::super::contracts::ready_cancel_hook();
+            }
             let remaining = if root.is_some() {
                 Duration::ZERO
             } else {
