@@ -1943,6 +1943,9 @@ pub struct GameSession {
     report_correction_epoch: std::sync::Arc<()>,
     poison: Option<StepFatal>,
     fresh_initial_allocation: bool,
+    /// Last published Session-domain index and its tick. Raw game steps can advance
+    /// the clock without publishing protocol facts, so projection checks the tick.
+    published_session_index: Option<(u64, u64)>,
     #[cfg(test)]
     injected_failure: Option<StepFatal>,
     #[cfg(test)]
@@ -2491,6 +2494,7 @@ impl GameSession {
                 self.revision.load(std::sync::atomic::Ordering::Relaxed),
             ),
             fresh_initial_allocation: self.fresh_initial_allocation,
+            published_session_index: self.published_session_index,
             #[cfg(test)]
             injected_failure: None,
             #[cfg(test)]
@@ -2673,6 +2677,7 @@ impl GameSession {
             report_correction_epoch: std::sync::Arc::new(()),
             poison: None,
             fresh_initial_allocation: true,
+            published_session_index: None,
             #[cfg(test)]
             injected_failure: None,
             #[cfg(test)]
@@ -4714,6 +4719,12 @@ impl GameSession {
         }
     }
 
+    fn current_session_event_index(&self) -> Option<u64> {
+        self.published_session_index
+            .filter(|(tick, _)| *tick == self.tick())
+            .map(|(_, index)| index)
+    }
+
     fn save_projection(&self, runtime_state: SavedRuntimeState) -> SaveSlot {
         SaveSlot {
             market_memberships: self.state.memberships.clone(),
@@ -4823,7 +4834,7 @@ impl GameSession {
                 .iter()
                 .map(|(account, history)| (*account, history.iter().cloned().collect()))
                 .collect(),
-            session_event_index: None,
+            session_event_index: self.current_session_event_index(),
             receipt_watermark: self.state.receipt_watermark,
             rng_state: self.state.rng.state,
             npc_attention: self.state.npc_attention.to_map(),
@@ -4926,6 +4937,12 @@ impl GameSession {
         crate::session::pipeline::staged_decision::clear();
         save.restore_runtime_topology()?;
         let mut sess = GameSession::new_with_compute(save.setup.clone(), save.seed, compute)?;
+        if let Some(index) = save.session_event_index {
+            if index > save.snapshot.seq || index > crate::orderbook::js_safe_u64::MAX {
+                return Err(SessionError::InvalidSave(ValidationFault::bare(3018)));
+            }
+            sess.published_session_index = Some((save.snapshot.tick, index));
+        }
         sess.fresh_initial_allocation = false;
         // B3 远程登录：恢复成员关系并为快照中的成员账户补建 Player 账户
         // （新局构造只带 local-owner 的账户 0 与 NPC 账户；多成员档的账户

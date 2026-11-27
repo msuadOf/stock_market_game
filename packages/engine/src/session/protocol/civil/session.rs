@@ -22,6 +22,13 @@ struct ProtocolState {
 }
 
 impl ProtocolState {
+    fn install_fact_cursor(&mut self, cursor: crate::session::protocol::SessionFactCursor) {
+        self.game.published_session_index = cursor
+            .session_index()
+            .map(|index| (self.game.tick(), index));
+        self.fact_cursor = cursor;
+    }
+
     fn try_clone_for_checkpoint(&self) -> Result<Self, StepFatal> {
         self.game.require_healthy()?;
         Ok(Self {
@@ -287,14 +294,7 @@ impl ProtocolSession {
         }
         // 读档继续使用当前宿主选择，不将执行拓扑写入存档。
         game.runtime_group_count = topology.group_count();
-        let mut session = Self::from_game(game, Some(Arc::new(slot.clone())));
-        if let Some(index) = slot.session_event_index {
-            if index > slot.snapshot.seq || index > crate::orderbook::js_safe_u64::MAX {
-                return Err(SessionError::InvalidSave(ValidationFault::bare(3018)));
-            }
-            session.state.fact_cursor.restore_session_index(slot.snapshot.tick, slot.snapshot.seq, index);
-        }
-        Ok(session)
+        Ok(Self::from_game(game, Some(Arc::new(slot.clone()))))
     }
 
     pub fn new(setup: SessionSetup, seed: u64) -> Result<Self, SessionError> {
@@ -361,11 +361,15 @@ impl ProtocolSession {
 
     fn from_game(mut game: GameSession, day_end_save: Option<Arc<crate::SaveSlot>>) -> Self {
         game.shared_ingress();
+        let mut fact_cursor = crate::session::protocol::SessionFactCursor::default();
+        if let Some(index) = game.current_session_event_index() {
+            fact_cursor.restore_session_index(game.tick(), game.seq(), index);
+        }
         Self {
             state: ProtocolState {
                 game,
                 intraday: AppendOnlyHistory::default(),
-                fact_cursor: crate::session::protocol::SessionFactCursor::default(),
+                fact_cursor,
                 day_end_save,
                 committed_runtime: None,
                 published_runtime: RefCell::new(None),
@@ -555,7 +559,7 @@ impl ProtocolSession {
                     Ok((frame, retained))
                 },
             )?;
-        self.state.fact_cursor = cursor;
+        self.state.install_fact_cursor(cursor);
         self.state.intraday.push(retained);
         // committed_runtime 不写（tick_batch 是 publication 面——契约
         // 测试不消费）。
@@ -604,7 +608,7 @@ impl ProtocolSession {
             },
         )?;
         // 全部可失败工作已结束：只安装已验证记录与同版 runtime。
-        self.state.fact_cursor = cursor;
+        self.state.install_fact_cursor(cursor);
         self.state.intraday.push(retained);
         self.state.committed_runtime = Some(runtime);
         Ok((frame, evidence))
@@ -662,7 +666,7 @@ impl ProtocolSession {
                     Ok((update, save))
                 })?;
         // authority 已一次安装；此后仅移交同版已验证输出，不再有可失败投影。
-        self.state.fact_cursor = cursor;
+        self.state.install_fact_cursor(cursor);
         self.state.intraday = AppendOnlyHistory::default();
         self.state.committed_runtime = None;
         {
@@ -2655,6 +2659,30 @@ mod rollback_tests {
         assert_eq!(session.state.fact_cursor.tick(), fact_tick);
         assert_eq!(session.state.fact_cursor, cursor_before);
         session.step_frame().unwrap().validate().unwrap();
+    }
+
+    #[test]
+    fn raw_save_preserves_only_the_published_index_for_its_tick() {
+        let mut setup = crate::session::protocol::civil::publication_tests::setup();
+        setup.start_date = crate::CivilDate::from_iso("2030-01-07").unwrap();
+        let mut live = ProtocolSession::new(setup, 43).unwrap();
+        while !live.civil_day_ready().unwrap() {
+            live.step_frame().unwrap();
+        }
+        live.end_civil_day_update().unwrap();
+        let mut slot = live.save().unwrap();
+        assert!(slot.session_event_index.is_some());
+        assert_eq!(live.game().save().unwrap().session_event_index, slot.session_event_index);
+
+        let mut raw = GameSession::restore(&slot).unwrap();
+        assert_eq!(raw.save().unwrap().session_event_index, slot.session_event_index);
+        raw.step().unwrap();
+        assert!(raw.tick() > slot.snapshot.tick);
+        assert_eq!(raw.save().unwrap().session_event_index, None);
+
+        slot.session_event_index = None;
+        let legacy = GameSession::restore(&slot).unwrap();
+        assert_eq!(legacy.save().unwrap().session_event_index, None);
     }
 
     #[test]
