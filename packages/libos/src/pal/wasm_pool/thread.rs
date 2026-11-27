@@ -151,16 +151,18 @@ impl WasmJoin {
                 PANICKED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, true)),
                 TRAPPED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, false)),
                 PANICKED | TRAPPED => {}
-                PENDING | ABORTED => {
+                PENDING | ABORTED | STAMPING | BEFORE_FAULT => {
                     if let Some(root) = WasmPoolPal::poll() {
-                        if word.load(Acquire) == observed {
-                            return Err(RawJoinFailure::WorldAborted(root));
+                        // 若回执与故障并发，重新检查任务字，已确认退出的任务仍可成功。
+                        if word.load(Acquire) != observed {
+                            continue;
                         }
-                        continue;
+                        return match observed & !SIGNAL {
+                            BEFORE_FAULT => Ok(()),
+                            _ => Err(RawJoinFailure::WorldAborted(root)),
+                        };
                     }
                 }
-                BEFORE_FAULT if !WasmPoolPal::is_healthy() => return Ok(()),
-                STAMPING | BEFORE_FAULT => {}
                 _ => unreachable!("无效的线程完成状态"),
             }
             WasmPoolPal::wait32(word, observed, None).map_err(RawJoinFailure::Forbidden)?;
@@ -279,6 +281,8 @@ unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
         return;
     }
     task.word.store(STAMPING, Release);
+    #[cfg(feature = "pal-probe")]
+    super::super::contracts::exit_hook(5);
     let healthy = ROOT.compare_exchange(0, 0, Acquire, Acquire).is_ok();
     let prev = task
         .word

@@ -236,6 +236,26 @@ pub fn pal_case(case: u32) -> u32 {
                 })
             );
         }
+        #[cfg(target_arch = "wasm32")]
+        54 => {
+            use crate::thread_facade::{JoinFailure, WorkerHandle};
+            // 在 STAMPING 写入后暂停，验证熔断能结束 join 等待。
+            PAUSE_AT.store(5, Release);
+            let target = WorkerHandle::spawn("physical-exit".into(), || 42).unwrap();
+            wait(&EXIT_GATE, 1);
+            let root = FaultRecord {
+                code: FaultCode(18),
+                thread_id: 42,
+                cascade: 0,
+            };
+            Platform::report(root);
+            let joined = target.join();
+            assert_eq!(PHYSICAL.load(Acquire), 0);
+            EXIT_GATE.store(2, Release);
+            Platform::wake_one(&EXIT_GATE);
+            assert!(matches!(joined, Err(JoinFailure::Transport(_))));
+            assert_eq!(Platform::poll(), Some(root));
+        }
         47 => interrupt_two_joiners(),
         #[cfg(target_arch = "wasm32")]
         48 | 49 => {
