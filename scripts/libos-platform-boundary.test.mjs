@@ -37,6 +37,8 @@ async function platformBranches(directory) {
     lines.forEach((line, index) => {
       if (!line.includes("cfg(") || (!line.includes("wasm") && !line.includes("target_arch"))) return;
       if (line.includes(HARNESS) || /\btest\b/.test(line)) return;
+      if (relative === "packages/engine/build.rs"
+          && line.trim() === 'println!("cargo:rustc-check-cfg=cfg(libos_wasm)");') return;
       branches.push({ relative, line: index + 1, text: line.trim() });
     });
   }

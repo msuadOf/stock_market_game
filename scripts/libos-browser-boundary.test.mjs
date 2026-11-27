@@ -5,6 +5,9 @@ import { it } from "node:test";
 import ts from "../apps/web/node_modules/typescript/lib/typescript.js";
 import { collectFullRegressionSourceFingerprint } from "./run-full-regression.mjs";
 
+// These worker entry points load the adapter URL supplied by the pool owner.
+const adapterEntries = new Set(["pal-control.mjs", "pal-executor.mjs", "pal-pool.mjs"]);
+
 const browser = path.resolve(import.meta.dirname, "../packages/libos/browser");
 const host = path.resolve(import.meta.dirname, "../apps/web/src/host");
 
@@ -42,9 +45,17 @@ it("Browser LibOS 的执行机制必须在基础库，并且不能导入产品�
       }
       assert.ok(!ts.isImportEqualsDeclaration(node), `${absolute}: 禁止隐式 CommonJS 依赖`);
       if (ts.isCallExpression(node)) {
-        assert.ok(node.expression.kind !== ts.SyntaxKind.ImportKeyword
-          && !(ts.isIdentifier(node.expression) && node.expression.text === "require"),
-        `${absolute}: 使用静态导入以便验证 LibOS 依赖闭包`);
+        if (node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+          const [specifier] = node.arguments;
+          assert.ok(adapterEntries.has(path.relative(browser, absolute))
+            && node.arguments.length === 1
+            && ts.isPropertyAccessExpression(specifier) && !specifier.questionDotToken
+            && ts.isIdentifier(specifier.expression) && specifier.expression.text === "settings"
+            && specifier.name.text === "adapter",
+          `${absolute}: 仅允许从 pool owner 加载 adapter`);
+        }
+        assert.ok(!(ts.isIdentifier(node.expression) && node.expression.text === "require"),
+          `${absolute}: 使用静态导入以便验证 LibOS 依赖闭包`);
       }
       ts.forEachChild(node, visit);
     }
