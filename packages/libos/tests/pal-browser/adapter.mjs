@@ -85,7 +85,12 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
     }, host_clock_now: () => performance.timeOrigin + performance.now(), benchmark_relative_now: () => performance.now() } }, { module, memory, thread_stack_size: stack });
   return { ...wasm, checkedStops: () => checkedStops,
     libos_pal_enter(token) {
-      if ([62, 65, 66].includes(test) && name === "late-ready") Atomics.wait(diagnostic, 0, 0, 5000);
+      if ([62, 65, 66].includes(test) && name === "late-ready") {
+        const result = Atomics.wait(diagnostic, 0, 0, 5000);
+        if (test !== 62 && (result === "timed-out" || Atomics.load(diagnostic, 0) !== 1)) {
+          throw new Error("启动门闩未收到放行信号");
+        }
+      }
       if ((test === 7 || test === 52) && token === 1) wasm.direct_run(); else wasm.libos_pal_enter(token);
     },
     libos_pal_stamp(token) {

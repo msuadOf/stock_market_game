@@ -653,6 +653,10 @@ fn startup_fault_order(ready_wins: bool) {
         result.unwrap();
         assert!(matches!(target.join(), Err(RawJoinFailure::Panicked(_))));
         assert_eq!(ran.load(Acquire), 1);
+        assert!(
+            !RUN_READY_BEFORE_CANCEL.load(Acquire),
+            "等待方未消费旧快照钩子"
+        );
     } else {
         assert!(result
             .unwrap_err()
