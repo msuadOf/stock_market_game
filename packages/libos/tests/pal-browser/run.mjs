@@ -28,11 +28,11 @@ let browser;
 let performancePassed = true;
 try {
   browser = await chromium.launch({ executablePath: browserBin, headless: true,
-    args: !ids.length || ids.includes("52") || ids.includes("41") || ids.includes("59") ? ["--js-flags=--allow-natives-syntax"] : [] });
+    args: !ids.length || ids.includes("52") || ids.includes("41") || ids.some(id => ["59", "61", "64"].includes(id)) ? ["--js-flags=--allow-natives-syntax"] : [] });
   console.log(JSON.stringify({ browser: browser.version(), wasmSha256: createHash("sha256").update(assets.get("/pal.wasm")[1]).digest("hex"), load: (await readFile("/proc/loadavg", "utf8")).trim(),
     affinity: (await readFile("/proc/self/status","utf8")).match(/^Cpus_allowed_list:\s+(.+)$/m)[1] }));
   const cases = ids.length ? ids.map(Number) : [
-    5, 0, 1, 2, 3, 4, ...Array.from({ length: 32 }, (_, i) => i + 20), 6, 6, 6, 6, 6, 7, 8, 9, 52, 53, 54, 59, 60,
+    5, 0, 1, 2, 3, 4, ...Array.from({ length: 32 }, (_, i) => i + 20), 6, 6, 6, 6, 6, 7, 8, 9, 52, 53, 54, 59, 60, 61, 64,
   ];
   const scenarios = cases.flatMap((test) => {
     const sinks = test === 41 ? ["full", "contended"] :
@@ -43,7 +43,7 @@ try {
     const loadBefore = (await readFile("/proc/loadavg", "utf8")).trim();
     const page = await browser.newPage();
     const live = new Set(), exited = new Set();
-    const cdp = test === 41 ? await browser.newBrowserCDPSession() : undefined;
+    const cdp = [41, 61, 64].includes(test) ? await browser.newBrowserCDPSession() : undefined;
     if (cdp) {
       cdp.on("Target.targetInfoChanged", ({ targetInfo }) => {
         if (targetInfo.url.endsWith("/pal-executor.mjs")) live.add(targetInfo.targetId);

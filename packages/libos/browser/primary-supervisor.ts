@@ -1,4 +1,4 @@
-import { startPool } from "./pal-pool.mjs";
+import { startProductPool } from "./pal-pool.mjs";
 import type { FacadeChildBootstrapMessage } from "./facade-child-bootstrap.ts";
 import { FACADE_BOOTSTRAP_REPORTER_FAILURE } from "./facade-child-bootstrap.ts";
 import type { FacadeSlotLayout, FacadeThreadIdentity } from "./facade-thread-binding.ts";
@@ -101,7 +101,7 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
   let nextWorkerId = 1;
   const records: Array<{ address: number; identity: Readonly<FacadeThreadIdentity> }> = [];
   const poolAbort = new AbortController();
-  let pool: Awaited<ReturnType<typeof startPool>> | undefined;
+  let pool: Awaited<ReturnType<typeof startProductPool>> | undefined;
   let poolDrained = true;
   let poolActive = 0;
   let disposed = false, shuttingDown = false;
@@ -432,9 +432,9 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
     const adapter = options.poolAdapter?.(substrate.diagnostics);
     if (!adapter) throw new Error("产品缺少 R+C adapter");
     poolDrained = false;
-    pool = await startPool({ module: substrate.module, memory: substrate.memory, adapter,
+    pool = await startProductPool({ module: substrate.module, memory: substrate.memory, adapter,
       width: Math.min(4, navigator.hardwareConcurrency), origin: performance.timeOrigin, observe: true },
-      undefined, { signal: poolAbort.signal, observe(event) {
+      { signal: poolAbort.signal, observe(event) {
         if (event.type === "childSpawn") {
           poolActive++;
           options.onLifecycleObservation?.(event);

@@ -318,8 +318,8 @@ extern "C" fn libos_pal_pool_failed() {
             cascade: 0,
         });
     } else {
-        // 发布 ROOT 的 Worker 可能在通知 joiner 之前已退出。
-        interrupt_joins();
+        // 发布 ROOT 的 Worker 可能在通知等待者之前已退出。
+        super::wake_fault_waiters();
     }
 }
 

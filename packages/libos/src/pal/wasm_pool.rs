@@ -110,6 +110,17 @@ static CANDIDATES: [AtomicU64; CODES as usize] = [const { AtomicU64::new(0) }; C
 pub(super) static ROOT: AtomicU64 = AtomicU64::new(0);
 static FAULT_SIGNAL: AtomicU32 = AtomicU32::new(0);
 
+#[cfg(feature = "pal-probe")]
+pub(super) fn probe_fault_word() -> *mut u32 {
+    FAULT_SIGNAL.as_ptr()
+}
+
+fn wake_fault_waiters() {
+    FAULT_SIGNAL.store(1, Release);
+    WasmPoolPal::wake_all(&FAULT_SIGNAL);
+    thread::interrupt_joins();
+}
+
 impl RawFault for WasmPoolPal {
     fn report(record: FaultRecord) {
         crate::wait::abort_receivers();
@@ -150,9 +161,7 @@ impl RawFault for WasmPoolPal {
                 Err(actual) => snapshot = actual,
             }
         }
-        FAULT_SIGNAL.store(1, Release);
-        Self::wake_all(&FAULT_SIGNAL);
-        thread::interrupt_joins();
+        wake_fault_waiters();
     }
 
     #[inline]

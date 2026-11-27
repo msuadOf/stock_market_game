@@ -258,6 +258,8 @@ pub fn pal_case(case: u32) -> u32 {
         }
         #[cfg(target_arch = "wasm32")]
         59 | 60 => fault_during_stamp(case == 59),
+        #[cfg(target_arch = "wasm32")]
+        61 | 64 => control_lost_during_report(case == 61),
         47 => interrupt_two_joiners(),
         #[cfg(target_arch = "wasm32")]
         48 | 49 => {
@@ -515,6 +517,32 @@ fn fault_during_stamp(join_first: bool) {
         release();
         wait(&PHYSICAL, 1);
         assert_eq!(target.join(), Err(RawJoinFailure::WorldAborted(root)));
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn control_lost_during_report(joiner: bool) {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn probe_control_gap(wait_word: *mut u32, report_gate: *mut u32, root_published: *mut u32);
+    }
+    PAUSE_AT.store(4, Release);
+    let root = FaultRecord { code: FaultCode(19), thread_id: 42, cascade: 0 };
+    let gate = Arc::new(AtomicU32::new(0));
+    let reporter_gate = gate.clone();
+    let _reporter = spawn(move || {
+        wait(&reporter_gate, 1);
+        Platform::report(root);
+    });
+    let target = joiner.then(|| spawn(|| wait(&EXIT_GATE, 2)));
+    let word = target.as_ref().map_or_else(super::wasm_pool::probe_fault_word, |target| target.probe_wait_word());
+    // Control 在实际 wait32 入队后放行报告者，在其发布 ROOT 后强制退场。
+    unsafe { probe_control_gap(word, gate.as_ptr(), EXIT_GATE.as_ptr()) };
+    if let Some(target) = target {
+        assert_eq!(target.join(), Err(RawJoinFailure::WorldAborted(root)));
+    } else {
+        assert_eq!(Platform::wait_while_healthy(Some(Duration::from_secs(60))), Ok(FutexWaitOutcome::Woken));
+        assert_eq!(Platform::poll(), Some(root));
     }
 }
 

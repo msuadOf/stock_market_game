@@ -44,8 +44,34 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
   }
   // Chromium test intrinsic only in the loopback fixture. Unlike notify, this
   // observation leaves both actual mpsc wait queues undisturbed.
-  const waiters = test === 41 || test === 52 || test === 59 ? new Function("view", "index", "return %AtomicsNumWaitersForTesting(view, index)") : null;
+  const controlGap = test === 61 || test === 64;
+  const waiters = test === 41 || test === 52 || test === 59 || controlGap ? new Function("view", "index", "return %AtomicsNumWaitersForTesting(view, index)") : null;
+  if (controlGap && globalThis.name === "libos-control") {
+    const deadline = performance.now() + 5000;
+    function waitFor(predicate, next) {
+      if (predicate()) next();
+      else if (performance.now() >= deadline) throw new Error("Control 故障交错未建立");
+      else setTimeout(() => waitFor(predicate, next), 1);
+    }
+    waitFor(() => {
+      const root = Atomics.load(diagnostic, 4);
+      return root !== 0 && waiters(new Int32Array(memory.buffer), Atomics.load(diagnostic, 2)) === 1;
+    }, () => {
+      const words = new Int32Array(memory.buffer);
+      const gate = Atomics.load(diagnostic, 3);
+      Atomics.store(words, gate, 1);
+      Atomics.notify(words, gate);
+      waitFor(() => Atomics.load(words, Atomics.load(diagnostic, 4)) === 1, () => {
+        self.dispatchEvent(new MessageEvent("messageerror"));
+      });
+    });
+  }
   const wasm = createInstance({ libos_pal: imports, env: { probe_check_waiters: checkWaiters,
+    probe_control_gap(word, gate, root) {
+      Atomics.store(diagnostic, 2, word >>> 2);
+      Atomics.store(diagnostic, 3, gate >>> 2);
+      Atomics.store(diagnostic, 4, root >>> 2);
+    },
     probe_wait_for_peer(word) {
       const words = new Int32Array(memory.buffer), end = performance.now() + 5000;
       while (waiters(words, word >>> 2) !== 1) {
