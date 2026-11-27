@@ -86,7 +86,14 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
   const commands = new RemoteCommandRegistry();
   let callback: ((update: HostUpdate) => void | boolean) | null = null;
   let restoreFloor: string | null = null;
-  let pendingRestore: { readonly generation: string | null; readonly notify: () => void; awaitingAuthority: boolean } | null = null;
+  type PendingRestore = {
+    readonly generation: string | null;
+    readonly notify: () => void;
+    awaitingAuthority: boolean;
+    receiptPending: Promise<void> | null;
+    deferredBaseline: { readonly replay: () => void; missedFrame: boolean } | null;
+  };
+  let pendingRestore: PendingRestore | null = null;
   let fatalCallback: ((failure: HostFailure) => void) | null = null;
   let disposed = false;
   let delivery: DeliveryMode = "push";
@@ -110,6 +117,8 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
   let reconnectTimer: TimeoutHandle | null = null;
   let reconnectAttempts = 0;
   const requests = new RemoteRequestScope();
+  // Observation resync interrupts queries, but cannot cancel the evidence for a submitted load.
+  const restoreRequests = new RemoteRequestScope();
   const requestJson = (url: string, init: RequestInit, decoder?: typeof remoteJson) => {
     if (disposed) return Promise.reject(new Error("远程会话已经销毁，请求未发送"));
     return requests.request(fetchFn, url, init, decoder);
@@ -159,8 +168,12 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     commands.rejectAll(failure, true);
     fatalCallback?.(failure);
   };
+  const restoreUnresolved = () => pendingRestore !== null || restoreFloor !== null;
+  const requireRestoreResolved = () => {
+    if (restoreUnresolved()) throw new Error("读档尚未取得当前已提交代际的权威基线，拒绝旧代写入");
+  };
   const requireWritableAuthority = () => {
-    if (pendingRestore !== null || (restoreFloor !== null && publisher.baselineForRead()?.generation !== restoreFloor)) throw new Error("读档尚未取得当前已提交代际的权威基线，拒绝旧代写入");
+    requireRestoreResolved();
     if (authorityTerminal !== null) throw new Error(`${authorityTerminal.code}: ${authorityTerminal.message}`);
   };
   const fail = (failure: HostFailure) => {
@@ -224,6 +237,12 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
       },
       canUse: ({ value: { update } }) => isCurrentRemoteBaseline(update),
       async fence({ ordinal, value: { captureId, update } }) {
+        const receiptPending = pendingReceiptFor(update.generation);
+        if (receiptPending !== null) {
+          await receiptPending;
+          if (disposed || publisher.currentSocket() !== socket) throw new Error("远程基线响应属于已关闭连接");
+          if (!isCurrentRemoteBaseline(update)) return false;
+        }
         const reply = await waitForObservationReply(socket, { FenceObserver: { capture_id: captureId, timeline_generation: update.generation, publication_ordinal: ordinal } });
         if (reply.kind !== "observer-fenced" || reply.captureId !== captureId) throw new Error("远程观察栅栏回执不匹配");
         return reply.accepted;
@@ -262,15 +281,18 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
       || (update.generation === old.generation && update.snapshot.tick >= old.tick && update.snapshot.seq >= old.seq);
   }
 
+  function pendingReceiptFor(generation: string): Promise<void> | null {
+    const restore = pendingRestore;
+    return restore !== null && generation !== restore.generation ? restore.receiptPending : null;
+  }
+
   function installRemoteBaseline(update: Extract<HostUpdate, { type: "baseline" }>): boolean {
     if (!isCurrentRemoteBaseline(update)) throw new Error("远程权威基线回卷已安装的 generation/tick/seq");
     if (publisher.baselineForRead()?.generation !== update.generation) authorityTerminal = null;
     publisher.installBaseline(update, () => reports.invalidate());
     const restore = pendingRestore;
-    // A first baseline can be observed without proving which generation the load replaced.
-    // isCurrentRemoteBaseline has already checked any floor from a commit receipt.
-    const replacementObserved = restore !== null && (restoreFloor !== null
-      || (restore.generation !== null && BigInt(update.generation) > BigInt(restore.generation)));
+    // A generation change alone cannot identify which controller's load committed.
+    const replacementObserved = restore !== null && restoreFloor !== null;
     if (replacementObserved) restore.notify();
     // The baseline must still be accepted before writes can resume.
     if (!deliver(update)) return false;
@@ -333,11 +355,36 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
       pullResponseTimer = null;
       pullWaiting = false;
     }
+    const deferredBaseline = pendingRestore?.deferredBaseline;
+    if (deferredBaseline != null && (parsed.kind === "protocol" || parsed.kind === "publication-failure" || parsed.kind === "terminal")) {
+      // Reacquire a fresh cut if anything arrived behind the deferred baseline.
+      deferredBaseline.missedFrame = true;
+      return;
+    }
     switch (parsed.kind) {
       case "baseline":
         if (connectionTimer !== null) cancelTimeout(connectionTimer);
         connectionTimer = null;
         reconnectAttempts = 0;
+        const restore = pendingRestore;
+        if (restore?.receiptPending != null && parsed.update.generation !== restore.generation) {
+          publisher.beginResync();
+          const deferred = {
+            missedFrame: false,
+            replay() {
+              if (!publisher.isCurrentConnection(identity)) return;
+              if (!deferred.missedFrame && isCurrentRemoteBaseline(parsed.update)) {
+                receiveMessage(raw, identity);
+              } else {
+                void requestResync().catch(error => {
+                  if (publisher.isCurrentConnection(identity)) fail({ code: "REMOTE_RESYNC", where: "remote-host.restore-baseline", message: String(error) });
+                });
+              }
+            },
+          };
+          restore.deferredBaseline = deferred;
+          return;
+        }
         fencingSupported = parsed.fencing;
         observerProtocol = parsed.protocol;
         transportLease = parsed.lease; acceptedOrdinal = 0n;
@@ -439,6 +486,14 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     }
   };
 
+  function receiveMessage(raw: string, identity: number): void {
+    if (disposed || !publisher.isCurrentConnection(identity)) return;
+    try { handle(raw, identity); }
+    catch (error) {
+      fail({ code: "REMOTE_PROTOCOL", where: "remote-host.message", message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   const recover = (message: string, identity: number) => {
     if (disposed || !publisher.isCurrentConnection(identity)) return;
     clearTransportTimers();
@@ -468,14 +523,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     publisher.beginResync();
     const next = socketFactory(remoteWsUrl(baseUrl, sessionId, delivery), remoteWsProtocols(token));
     publisher.attachSocket(next);
-    next.onmessage = (event) => {
-      if (disposed || !publisher.isCurrentConnection(identity)) return;
-      try {
-        handle(String(event.data), identity);
-      } catch (error) {
-        fail({ code: "REMOTE_PROTOCOL", where: "remote-host.message", message: error instanceof Error ? error.message : String(error) });
-      }
-    };
+    next.onmessage = (event) => receiveMessage(String(event.data), identity);
     next.onerror = () => recover("远程 WebSocket 连接发生错误", identity);
     next.onclose = () => {
       recover("远程 WebSocket 意外断开", identity);
@@ -525,6 +573,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     if (!proposal && !context.can_control) throw new Error("当前可信 context 没有市场控制权限，不能发送报表更正命令");
     const owner = proposal ? context.member!.account_id : undefined;
     const commands = createCompanyWriteCommands(async command => {
+      requireWritableAuthority();
       assertCurrent();
       const [path, payload, rejectedCode] = command.kind === "ProposePlayerCompanyAction"
         ? ["propose-player-company-action", { proposal: command.proposal }, "PLAYER_COMPANY_ACTION_REJECTED"] as const
@@ -577,6 +626,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
         const context = parseRemoteMarketContext(await requestJson(`${baseUrl}/api/market/context?${new URLSearchParams({ session_id: sessionId })}`, { method: "GET", headers: { authorization: `Bearer ${token}` } }));
         assertCurrent(context.generation);
         if (context.session_id !== sessionId || context.member === null || context.needs_rejoin) throw new Error("配股认购需要当前可信 member 本人身份，请先加入市场");
+        requireWritableAuthority();
         let raw: unknown;
         try {
           raw = await requestJson(`${baseUrl}/api/subscribe-rights-offering`, remotePost({ session_id: sessionId, generation: cursor.generation, event_id: eventId, requested_shares: requestedShares }, token), (fetcher, url, init) => companyWriteHttpJson(fetcher, url, init, "RIGHTS_SUBSCRIPTION_REJECTED"));
@@ -632,23 +682,26 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
       await requestJson(`${baseUrl}/api/running`, remotePost({ session_id: sessionId, generation: controlGeneration(), running: true }, token));
     },
     async stop() {
+      requireRestoreResolved();
       await requestJson(`${baseUrl}/api/running`, remotePost({ session_id: sessionId, generation: controlGeneration(), running: false }, token));
     },
     async dispose() {
       if (disposed) return;
       const disposeFatalCallback = fatalCallback;
+      const localOnly = market !== null || restoreUnresolved();
       disposed = true;
       pendingRestore = null;
       clearTransportTimers();
       publisher.invalidateConnection();
       interrupt("远程会话已销毁");
+      restoreRequests.interrupt("远程会话已销毁，读档结果未知");
       publisher.currentSocket()?.close();
       publisher.detachSocket();
       callback = null;
       fatalCallback = null;
       publisher.rejectBaselineWaiter(new Error("远程会话已销毁，基线确认结果未知"));
-      // 离开窗口只断开本客户端；不能销毁其他玩家正在使用的共享市场。
-      if (market !== null) return;
+      // Shared markets and unconfirmed restores permit only local transport cleanup.
+      if (localOnly) return;
       await requests.request(fetchFn, `${baseUrl}/api/session?session_id=${encodeURIComponent(sessionId)}`, {
         method: "DELETE",
         headers: { authorization: `Bearer ${token}` },
@@ -802,17 +855,32 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
       if (disposed) throw new Error("远程会话已经销毁，不能读档");
       if (pendingRestore !== null) throw new Error("上一项远程读档尚未确认，请先刷新权威基线");
       let notified = false;
-      const restore = { generation: publisher.baselineForRead()?.generation ?? null, awaitingAuthority: false, notify() {
-        if (notified || disposed) return;
-        notified = true;
-        onRestored?.();
-      } };
+      let resolveReceipt!: () => void;
+      const receiptPending = new Promise<void>(resolve => { resolveReceipt = resolve; });
+      const restore: PendingRestore = {
+        generation: publisher.baselineForRead()?.generation ?? null,
+        awaitingAuthority: false,
+        receiptPending,
+        deferredBaseline: null,
+        notify() {
+          if (notified || disposed) return;
+          notified = true;
+          onRestored?.();
+        },
+      };
       pendingRestore = restore;
+      const finishReceipt = () => {
+        restore.receiptPending = null;
+        resolveReceipt();
+        const deferredBaseline = restore.deferredBaseline;
+        restore.deferredBaseline = null;
+        deferredBaseline?.replay();
+      };
       try {
         const typed = capabilityRecord.restoreOutcome === "commit-receipt-v1";
         const init = remotePost({ session_id: sessionId, slot }, token);
         if (typed) init.headers = { ...(init.headers as Record<string, string>), "x-session-restore-outcome": "commit-receipt-v1" };
-        const response = await requestJson(`${baseUrl}/api/load`, init, typed ? remoteRestoreJson : undefined);
+        const response = await restoreRequests.request(fetchFn, `${baseUrl}/api/load`, init, typed ? remoteRestoreJson : undefined);
         if (typed) {
           const committedGeneration = parseRestoreCommit(response, restore.generation);
           restoreFloor = lastRemoteCursor !== null && BigInt(lastRemoteCursor.generation) >= BigInt(committedGeneration)
@@ -823,6 +891,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
         if (disposed) throw new Error("远程会话已销毁，读档响应已失效");
         restore.notify();
         reports.invalidate();
+        finishReceipt();
         if (publisher.currentSocket() === null) await connectRestoredBaseline();
         else {
           // A pending refresh may have captured just before the restore commits.
@@ -837,6 +906,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
         throw error;
       } finally {
         if (pendingRestore === restore && !restore.awaitingAuthority) pendingRestore = null;
+        if (restore.receiptPending !== null) finishReceipt();
       }
     },
     async queryPublicReports(query: PublicReportQuery): Promise<PublicReportPage> {
