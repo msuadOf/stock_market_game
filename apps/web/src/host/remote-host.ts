@@ -267,9 +267,11 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     if (publisher.baselineForRead()?.generation !== update.generation) authorityTerminal = null;
     publisher.installBaseline(update, () => reports.invalidate());
     const restore = pendingRestore;
-    const replacementObserved = restore !== null && update.generation !== restore.generation;
-    // Install the restored setup before the consumer sees the new baseline.
-    if (replacementObserved && restore.generation !== null) restore.notify();
+    // A first baseline can be observed without proving which generation the load replaced.
+    // isCurrentRemoteBaseline has already checked any floor from a commit receipt.
+    const replacementObserved = restore !== null && (restoreFloor !== null
+      || (restore.generation !== null && BigInt(update.generation) > BigInt(restore.generation)));
+    if (replacementObserved) restore.notify();
     // The baseline must still be accepted before writes can resume.
     if (!deliver(update)) return false;
     if (replacementObserved && restore.awaitingAuthority && pendingRestore === restore) pendingRestore = null;
