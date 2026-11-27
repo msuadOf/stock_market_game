@@ -66,6 +66,14 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
       });
     });
   }
+  let clockReads = 0;
+  function hostClock() {
+    const sample = clockReads++;
+    if (test === 55) return [1000, 1010, 1009][sample] ?? 1011 + sample;
+    if (test === 56) throw new Error("缓冲收件不应访问宿主时钟");
+    if (test === 57) return 1000 + (sample < 3 ? 0 : sample - 2);
+    return performance.timeOrigin + performance.now();
+  }
   const wasm = createInstance({ libos_pal: imports, env: { probe_check_waiters: checkWaiters,
     probe_release_ready() {
       Atomics.store(diagnostic, 0, 1);
@@ -82,8 +90,19 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
         if (performance.now() >= end) throw new Error("peer did not park");
       }
       Atomics.store(diagnostic, 1, 1);
-    }, host_clock_now: () => performance.timeOrigin + performance.now(), benchmark_relative_now: () => performance.now() } }, { module, memory, thread_stack_size: stack });
-  return { ...wasm, checkedStops: () => checkedStops,
+    }, host_clock_now: hostClock, benchmark_relative_now: () => performance.now() } }, { module, memory, thread_stack_size: stack });
+  if (test === 58 && globalThis.name === "libos-control") {
+    wasm.check_control_sleep_forbidden();
+    Atomics.store(diagnostic, 1, 1);
+  }
+  return { ...wasm, pal_case(caseId) {
+    if (caseId === 58 && Atomics.load(diagnostic, 1) !== 1) {
+      throw new Error("Control Worker 未验证禁止阻塞休眠");
+    }
+    const result = wasm.pal_case(caseId);
+    if (caseId === 57 && clockReads !== 4) throw new Error(`一次分片应只花四次外层采样，实际 ${clockReads}`);
+    return result;
+  }, checkedStops: () => checkedStops,
     libos_pal_enter(token) {
       if ([62, 65, 66].includes(test) && name === "late-ready") {
         const result = Atomics.wait(diagnostic, 0, 0, 5000);

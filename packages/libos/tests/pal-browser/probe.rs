@@ -1,8 +1,56 @@
 use wasm_bindgen::prelude::*;
 #[wasm_bindgen]
 pub fn pal_case(case: u32) -> u32 {
-    libos::pal_case(case)
+    use libos::wait::{init_wasm_wait, recv_deadline, worker_recv, WaitFailure};
+    use std::sync::{atomic::AtomicBool, mpsc};
+    use std::time::Duration;
+
+    if case == 58 {
+        let duration = Duration::from_millis(20);
+        let started = libos::clock::Instant::now();
+        libos::thread_facade::sleep_current(duration);
+        assert!(started.elapsed() >= duration);
+        return 1;
+    }
+    if !matches!(case, 55..=57) {
+        return libos::pal_case(case);
+    }
+    init_wasm_wait(0, 0, 1000, 1000).unwrap();
+    let limit = Duration::from_millis(1);
+    match case {
+        55 => {
+            let (_tx, rx) = mpsc::channel();
+            let _anchor = libos::clock::Instant::now();
+            assert_eq!(recv_deadline::<()>(&rx, limit, false), Err(WaitFailure::ClockRegressed {
+                previous: Duration::from_millis(10),
+                observed: Duration::from_millis(9),
+            }));
+        }
+        56 => {
+            let (tx, rx) = mpsc::channel();
+            tx.send(42).unwrap();
+            assert_eq!(worker_recv(&rx, &AtomicBool::new(false)), Ok(Some(42)));
+        }
+        57 => {
+            let (_tx, rx) = mpsc::channel();
+            assert_eq!(recv_deadline::<()>(&rx, limit, false), Err(WaitFailure::Deadline { waited: limit }));
+        }
+        _ => unreachable!(),
+    }
+    1
 }
+#[wasm_bindgen]
+pub fn check_control_sleep_forbidden() {
+    let failure = std::panic::catch_unwind(|| {
+        libos::thread_facade::sleep_current(std::time::Duration::from_millis(20));
+    })
+    .expect_err("Control Worker 必须拒绝正时长的公开休眠");
+    assert_eq!(
+        failure.downcast_ref::<&str>(),
+        Some(&"当前宿主线程禁止阻塞休眠"),
+    );
+}
+
 #[wasm_bindgen]
 pub fn boundary(op: u32, facade: bool, count: u32) -> u64 {
     libos::pal_boundary(op, facade, count)
