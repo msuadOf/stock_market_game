@@ -673,6 +673,10 @@ pub struct SaveSlot {
     #[ts(type = "string")]
     pub seed: u64,
     pub snapshot: SaveSnapshot,
+    /// Last committed civil Session fact index at the saved tick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub session_event_index: Option<u64>,
     /// 日内存档恢复集合竞价所需的完整委托队列。
     /// 连续竞价未成交委托。
     pub resting_orders: BTreeMap<StockId, Vec<Order>>,
@@ -4819,6 +4823,7 @@ impl GameSession {
                 .iter()
                 .map(|(account, history)| (*account, history.iter().cloned().collect()))
                 .collect(),
+            session_event_index: None,
             receipt_watermark: self.state.receipt_watermark,
             rng_state: self.state.rng.state,
             npc_attention: self.state.npc_attention.to_map(),
