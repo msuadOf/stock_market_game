@@ -974,7 +974,7 @@ impl World {
             closing_auction_ticks,
             first_tick,
         ) == super::desk::DeskPhase::Continuous;
-        let public_views = Self::initial_views(&stocks, cage_on, cage_applies_first_tick)?;
+        let public_views = Self::initial_views(&stocks, history_len, cage_on, cage_applies_first_tick)?;
         // 任何线程启动前校验完整组集合、唯一账户 writer 与所有 child 引用。
         let roster = root_projection
             .as_ref()
@@ -1713,6 +1713,7 @@ impl World {
     /// 初始公共态是首个 Start 的决策观察基；连续竞价按配置叠加买卖笼子。
     fn initial_views(
         specs: &[DeskStockSpec],
+        history_len: usize,
         cage_on: bool,
         cage_applies_first_tick: bool,
     ) -> Result<Vec<StockPublic>, RuntimeError> {
@@ -1788,7 +1789,11 @@ impl World {
                     daily_upper_limit: up.cents(),
                     daily_lower_limit: down.cents(),
                     min_sell_price: min_sell,
-                    recent_prices: vec![last],
+                    recent_prices: if s.initial_recent_prices.is_empty() {
+                        vec![last]
+                    } else {
+                        super::desk::seed_prices(&s.initial_recent_prices, history_len).collect()
+                    },
                     // 首个 Start 已消费观察价；当前日聚合必须与恢复到 Desk 的同一 seed 一致。
                     minute_closes: s
                         .initial_market
@@ -4683,6 +4688,16 @@ pub(in crate::runtime) fn validate_sparse_echo_reply(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn initial_start_uses_desk_history_in_chronological_order() {
+    let mut stock = DeskStockSpec::main_board(1000);
+    let first = |stock| World::initial_views(&[stock], 3, false, false).unwrap().remove(0);
+    assert_eq!(first(stock.clone()).recent_prices, [1000]);
+    stock.initial_recent_prices = vec![900, 950, 975, 1000];
+    assert_eq!(first(stock).recent_prices, [950, 975, 1000]);
 }
 
 #[cfg(test)]
