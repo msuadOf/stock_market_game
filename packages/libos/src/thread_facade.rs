@@ -149,9 +149,25 @@ pub struct WorkerHandle<T>(JoinHandle<T>);
 #[cfg(target_family = "wasm")]
 mod pooled {
     use super::*;
-    use crate::pal::{Platform, RawFutex, RawThread, RawThreadConfig};
+    use crate::pal::{Platform, RawFutex, RawJoinFailure, RawThread, RawThreadConfig};
     use std::cell::UnsafeCell;
     use std::sync::Arc;
+
+    impl From<RawJoinFailure> for JoinFailure {
+        fn from(failure: RawJoinFailure) -> Self {
+            match failure {
+                RawJoinFailure::Panicked(record) => Self::WorkerDied(WorkerDeath::new(
+                    WorkerDeathKind::Panic,
+                    u32::from(record.code.0),
+                )),
+                RawJoinFailure::Trapped(record) => Self::WorkerDied(WorkerDeath::new(
+                    WorkerDeathKind::HardTrap,
+                    u32::from(record.code.0),
+                )),
+                other => Self::Transport(io::Error::other(format!("{other:?}"))),
+            }
+        }
+    }
 
     // As in std::thread's result packet, only the child writes. The owning
     // handle may read only after RawJoin has acquired the completion receipt.
@@ -207,9 +223,7 @@ mod pooled {
         }
 
         pub fn join(self) -> Result<T, JoinFailure> {
-            self.thread
-                .join_released()
-                .map_err(|e| JoinFailure::Transport(io::Error::other(format!("{e:?}"))))?;
+            self.thread.join_released()?;
             Arc::into_inner(self.result)
                 .expect("物理退出前必须释放线程的结果引用")
                 .0

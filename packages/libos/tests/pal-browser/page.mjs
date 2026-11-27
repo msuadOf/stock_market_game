@@ -23,11 +23,13 @@ export async function run(test, sink) {
       worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.result);
     });
     worker.postMessage({ settings: pool.settings, port: pool.port, test }, [pool.port]);
-    if (controlGap) {
-      await pool.terminated.then(() => { throw new Error("Control 失联必须终止整池"); }, error => {
-        if (!error.message.includes("无法解码池控制消息")) throw error;
-      });
-      return await result;
+    if (controlGap || test === 63) {
+      const [receipt] = await Promise.all([result, pool.terminated.then(() => {
+        throw new Error("执行域故障必须终止整池");
+      }, error => {
+        if (error instanceof AggregateError || (controlGap && !error.message.includes("无法解码池控制消息"))) throw error;
+      })]);
+      return receipt;
     }
     if (test === 48 || test === 49) {
       await pool.terminated.then(() => { throw new Error("错误回执未终止故障域"); }, () => {});
@@ -51,6 +53,6 @@ export async function run(test, sink) {
     return { receipt, stats };
   } finally {
     worker.terminate();
-    if (controlGap || [41, 42, 43, 44, 48, 49].includes(test)) await pool.close().catch(() => {}); else await pool.close();
+    if (controlGap || [41, 42, 43, 44, 48, 49, 63].includes(test)) await pool.close().catch(() => {}); else await pool.close();
   }
 }

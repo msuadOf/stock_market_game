@@ -262,6 +262,18 @@ pub fn pal_case(case: u32) -> u32 {
         61 | 64 => control_lost_during_report(case == 61),
         #[cfg(target_arch = "wasm32")]
         62 => worker_startup_receipt(),
+        #[cfg(target_arch = "wasm32")]
+        63 => {
+            use crate::thread_facade::{JoinFailureClass, WorkerDeath, WorkerDeathKind, WorkerHandle};
+
+            let task = WorkerHandle::<()>::spawn("hard-trap".into(), || {
+                core::arch::wasm32::unreachable();
+            }).unwrap();
+            assert_eq!(
+                task.join().unwrap_err().class(),
+                JoinFailureClass::WorkerDied(WorkerDeath::new(WorkerDeathKind::HardTrap, 4)),
+            );
+        }
         47 => interrupt_two_joiners(),
         #[cfg(target_arch = "wasm32")]
         48 | 49 => {
