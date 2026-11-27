@@ -5,6 +5,13 @@ pub fn pal_case(case: u32) -> u32 {
     use std::sync::{atomic::AtomicBool, mpsc};
     use std::time::Duration;
 
+    if case == 58 {
+        let duration = Duration::from_millis(20);
+        let started = libos::clock::Instant::now();
+        libos::thread_facade::sleep_current(duration);
+        assert!(started.elapsed() >= duration);
+        return 1;
+    }
     if !matches!(case, 55..=57) {
         return libos::pal_case(case);
     }
@@ -32,6 +39,18 @@ pub fn pal_case(case: u32) -> u32 {
     }
     1
 }
+#[wasm_bindgen]
+pub fn check_control_sleep_forbidden() {
+    let failure = std::panic::catch_unwind(|| {
+        libos::thread_facade::sleep_current(std::time::Duration::from_millis(20));
+    })
+    .expect_err("Control Worker 必须拒绝正时长的公开休眠");
+    assert_eq!(
+        failure.downcast_ref::<&str>(),
+        Some(&"当前宿主线程禁止阻塞休眠"),
+    );
+}
+
 #[wasm_bindgen]
 pub fn boundary(op: u32, facade: bool, count: u32) -> u64 {
     libos::pal_boundary(op, facade, count)

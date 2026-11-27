@@ -235,9 +235,13 @@ pub fn default_inline_chunk_width() -> io::Result<std::num::NonZeroUsize> {
 /// 当前 Worker 的阻塞睡眠；Browser 须由支持原子等待的 Worker 调用。
 #[cfg(not(target_family = "wasm"))]
 pub use crate::pal::native_facade::sleep_current;
-// 公开休眠沿用 std 至少睡满的语义。可被熔断打断的等待分片走内部端口。
+/// 检查宿主角色后，按 std 的语义至少睡满指定时长。
 #[cfg(target_family = "wasm")]
-pub use std::thread::sleep as sleep_current;
+pub fn sleep_current(duration: std::time::Duration) {
+    use crate::pal::{Platform, RawFutex};
+    assert!(Platform::can_block_current_thread(), "当前宿主线程禁止阻塞休眠");
+    std::thread::sleep(duration);
+}
 /// 请求底座调度器让位；只是调度提示，不保证其他任务被执行，不用于协议正确性。
 #[cfg(not(target_family = "wasm"))]
 pub use crate::pal::native_facade::yield_hint;

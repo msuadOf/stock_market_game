@@ -61,7 +61,14 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
       }
       Atomics.store(diagnostic, 1, 1);
     }, host_clock_now: hostClock, benchmark_relative_now: () => performance.now() } }, { module, memory, thread_stack_size: stack });
+  if (test === 58 && globalThis.name === "libos-control") {
+    wasm.check_control_sleep_forbidden();
+    Atomics.store(diagnostic, 1, 1);
+  }
   return { ...wasm, pal_case(caseId) {
+    if (caseId === 58 && Atomics.load(diagnostic, 1) !== 1) {
+      throw new Error("Control Worker 未验证禁止阻塞休眠");
+    }
     const result = wasm.pal_case(caseId);
     if (caseId === 57 && clockReads !== 4) throw new Error(`一次分片应只花四次外层采样，实际 ${clockReads}`);
     return result;
