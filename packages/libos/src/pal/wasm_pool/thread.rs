@@ -12,6 +12,9 @@ const ABORTED: u32 = 4;
 const BEFORE_FAULT: u32 = 7;
 const PANICKED: u32 = 5;
 const TRAPPED: u32 = 6;
+const AWAITING_READY: u32 = 8;
+const READY: u32 = 9;
+const CANCELLED_BEFORE_ENTRY: u32 = 10;
 const SIGNAL: u32 = 1 << 31;
 
 // 门铃按同时在途的 TCB 数量扩展，永久地址允许 trap 路径无锁遍历；句柄和执行方
@@ -30,12 +33,12 @@ impl Page {
 }
 static HEAD: Page = Page::new();
 
-fn claim() -> &'static AtomicU32 {
+fn claim(initial: u32) -> &'static AtomicU32 {
     let mut page = &HEAD;
     loop {
         for word in &page.words {
             if word
-                .compare_exchange(FREE, PENDING, AcqRel, Relaxed)
+                .compare_exchange(FREE, initial, AcqRel, Relaxed)
                 .is_ok()
             {
                 return word;
@@ -98,6 +101,7 @@ struct Task {
     id: u64,
     entry: Mutex<Option<RawEntry>>,
     returned: AtomicBool,
+    requires_ready: bool,
     word: &'static AtomicU32,
 }
 impl Drop for Task {
@@ -141,6 +145,39 @@ impl WasmJoin {
         self.0.word.as_ptr()
     }
 
+    pub(crate) fn wait_ready(&self, timeout: Duration) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+
+        let start = crate::clock::Instant::now();
+        let word = self.0.word;
+        loop {
+            let observed = word.load(Acquire);
+            match observed & !SIGNAL {
+                READY | STAMPING | BEFORE_FAULT | COMPLETE => return Ok(()),
+                PANICKED | TRAPPED => {
+                    let failure = local_failure(&self.0, observed & !SIGNAL == PANICKED);
+                    return Err(Error::other(format!("{failure:?}")));
+                }
+                AWAITING_READY | ABORTED => {}
+                _ => unreachable!("无效的启动等待状态"),
+            }
+            if let Some(root) = WasmPoolPal::poll() {
+                return Err(Error::other(format!("Worker 启动时故障域已终止：{root:?}")));
+            }
+            let remaining = timeout.saturating_sub(start.elapsed());
+            if remaining.is_zero() {
+                if observed & !SIGNAL != AWAITING_READY
+                    || word.compare_exchange(observed, CANCELLED_BEFORE_ENTRY, AcqRel, Acquire).is_ok()
+                {
+                    return Err(Error::new(ErrorKind::TimedOut, "Worker 启动回执超时"));
+                }
+                continue;
+            }
+            WasmPoolPal::wait32(word, observed, Some(remaining))
+                .map_err(|_| Error::new(ErrorKind::WouldBlock, "当前宿主线程禁止等待 Worker 启动"))?;
+        }
+    }
+
     pub(crate) fn join_released(self) -> Result<(), RawJoinFailure> {
         self.join_inner(true)
     }
@@ -162,7 +199,7 @@ impl WasmJoin {
                 PANICKED | TRAPPED => {}
                 // 熔断通知和退出标记竞争同一个任务字。ROOT 已发布时，通知仍可能在扫描途中。
                 STAMPING if observed & SIGNAL == 0 => {}
-                PENDING | ABORTED | STAMPING | BEFORE_FAULT => {
+                PENDING | AWAITING_READY | READY | ABORTED | STAMPING | BEFORE_FAULT => {
                     if let Some(root) = WasmPoolPal::poll() {
                         // 若回执与故障并发，重新检查任务字，已确认退出的任务仍可成功。
                         if word.load(Acquire) != observed {
@@ -192,6 +229,20 @@ impl RawThread for WasmPoolPal {
     }
 
     fn spawn(config: RawThreadConfig, entry: RawEntry) -> Result<WasmJoin, SpawnFailure> {
+        Self::submit(config, entry, false)
+    }
+
+    fn yield_now() {
+        core::hint::spin_loop();
+    }
+}
+
+impl WasmPoolPal {
+    pub(crate) fn submit(
+        config: RawThreadConfig,
+        entry: RawEntry,
+        requires_ready: bool,
+    ) -> Result<WasmJoin, SpawnFailure> {
         if let Some(root) = Self::poll() {
             return Err(SpawnFailure::WorldAborted(root));
         }
@@ -208,7 +259,8 @@ impl RawThread for WasmPoolPal {
             id,
             entry: Mutex::new(Some(entry)),
             returned: AtomicBool::new(false),
-            word: claim(),
+            requires_ready,
+            word: claim(if requires_ready { AWAITING_READY } else { PENDING }),
         });
         let token = Arc::into_raw(task.clone());
         let name = config.name.as_deref().unwrap_or_default();
@@ -221,10 +273,6 @@ impl RawThread for WasmPoolPal {
             });
         }
         Ok(WasmJoin(task))
-    }
-
-    fn yield_now() {
-        core::hint::spin_loop();
     }
 }
 
@@ -239,6 +287,13 @@ unsafe extern "C" fn libos_pal_enter(token: *const Task) {
         .unwrap()
         .take()
         .expect("线程入口只能执行一次");
+    if task.requires_ready {
+        // 期限届满或熔断先取得启动状态时，不得再进入调用方闭包。
+        if task.word.compare_exchange(AWAITING_READY, READY, AcqRel, Acquire).is_err() {
+            return;
+        }
+        WasmPoolPal::wake_one(task.word);
+    }
     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(entry)).is_err() {
         early_panic();
     }
@@ -291,7 +346,16 @@ unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) {
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
     let task = unsafe { &*token };
-    if task.word.compare_exchange(PENDING, STAMPING, Release, Relaxed).is_err() {
+    let pending = if task.requires_ready {
+        let state = task.word.load(Acquire);
+        if !matches!(state, READY | CANCELLED_BEFORE_ENTRY) {
+            return;
+        }
+        state
+    } else {
+        PENDING
+    };
+    if task.word.compare_exchange(pending, STAMPING, Release, Relaxed).is_err() {
         return;
     }
     #[cfg(feature = "pal-probe")]

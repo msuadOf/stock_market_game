@@ -67,6 +67,10 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
     });
   }
   const wasm = createInstance({ libos_pal: imports, env: { probe_check_waiters: checkWaiters,
+    probe_release_ready() {
+      Atomics.store(diagnostic, 0, 1);
+      Atomics.notify(diagnostic, 0);
+    },
     probe_control_gap(word, gate, root) {
       Atomics.store(diagnostic, 2, word >>> 2);
       Atomics.store(diagnostic, 3, gate >>> 2);
@@ -81,6 +85,7 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
     }, host_clock_now: () => performance.timeOrigin + performance.now(), benchmark_relative_now: () => performance.now() } }, { module, memory, thread_stack_size: stack });
   return { ...wasm, checkedStops: () => checkedStops,
     libos_pal_enter(token) {
+      if (test === 62 && name === "late-ready") Atomics.wait(diagnostic, 0, 0, 5000);
       if ((test === 7 || test === 52) && token === 1) wasm.direct_run(); else wasm.libos_pal_enter(token);
     },
     libos_pal_stamp(token) {

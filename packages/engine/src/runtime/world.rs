@@ -1221,7 +1221,7 @@ impl World {
                     &mut desk_txs,
                 ));
             }
-            let handle = WorkerHandle::spawn(format!("rt-group-{g}"), {
+            let handle = WorkerHandle::spawn_ready(format!("rt-group-{g}"), {
                 let desk_txs = desk_txs.clone();
                 let up_tx = up_tx.clone();
                 let abort = Arc::clone(&abort);
@@ -1298,7 +1298,7 @@ impl World {
                     .copied()
                     .unwrap_or(0),
             };
-            let handle = WorkerHandle::spawn(format!("rt-desk-{s}"), {
+            let handle = WorkerHandle::spawn_ready(format!("rt-desk-{s}"), {
                 let group_txs = group_txs.clone();
                 let up_tx = up_tx.clone();
                 let abort = Arc::clone(&abort);

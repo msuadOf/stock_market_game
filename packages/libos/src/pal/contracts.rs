@@ -260,6 +260,8 @@ pub fn pal_case(case: u32) -> u32 {
         59 | 60 => fault_during_stamp(case == 59),
         #[cfg(target_arch = "wasm32")]
         61 | 64 => control_lost_during_report(case == 61),
+        #[cfg(target_arch = "wasm32")]
+        62 => worker_startup_receipt(),
         47 => interrupt_two_joiners(),
         #[cfg(target_arch = "wasm32")]
         48 | 49 => {
@@ -544,6 +546,33 @@ fn control_lost_during_report(joiner: bool) {
         assert_eq!(Platform::wait_while_healthy(Some(Duration::from_secs(60))), Ok(FutexWaitOutcome::Woken));
         assert_eq!(Platform::poll(), Some(root));
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn worker_startup_receipt() {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn probe_release_ready();
+    }
+    use crate::thread_facade::WorkerHandle;
+    use std::sync::atomic::AtomicBool;
+
+    let ran = Arc::new(AtomicBool::new(false));
+    let entered = ran.clone();
+    let handle = Platform::submit(
+        RawThreadConfig { name: Some("late-ready".into()), stack_size: None },
+        Box::new(move || entered.store(true, Release)),
+        true,
+    ).unwrap();
+    let error = handle.wait_ready(Duration::from_millis(20)).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    drop(handle);
+    unsafe { probe_release_ready() };
+    wait(&PHYSICAL, 1);
+    assert!(!ran.load(Acquire), "超时返回后的任务不可进入业务闭包");
+
+    let worker = WorkerHandle::spawn_ready("confirmed-ready".into(), || 42).unwrap();
+    assert_eq!(worker.join().unwrap(), 42);
 }
 
 static PHYSICAL: AtomicU32 = AtomicU32::new(0);
