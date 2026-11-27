@@ -149,9 +149,25 @@ pub struct WorkerHandle<T>(JoinHandle<T>);
 #[cfg(target_family = "wasm")]
 mod pooled {
     use super::*;
-    use crate::pal::{Platform, RawJoin, RawThread, RawThreadConfig};
+    use crate::pal::{Platform, RawFutex, RawJoinFailure, RawThread, RawThreadConfig};
     use std::cell::UnsafeCell;
     use std::sync::Arc;
+
+    impl From<RawJoinFailure> for JoinFailure {
+        fn from(failure: RawJoinFailure) -> Self {
+            match failure {
+                RawJoinFailure::Panicked(record) => Self::WorkerDied(WorkerDeath::new(
+                    WorkerDeathKind::Panic,
+                    u32::from(record.code.0),
+                )),
+                RawJoinFailure::Trapped(record) => Self::WorkerDied(WorkerDeath::new(
+                    WorkerDeathKind::HardTrap,
+                    u32::from(record.code.0),
+                )),
+                other => Self::Transport(io::Error::other(format!("{other:?}"))),
+            }
+        }
+    }
 
     // As in std::thread's result packet, only the child writes. The owning
     // handle may read only after RawJoin has acquired the completion receipt.
@@ -168,9 +184,29 @@ mod pooled {
             name: String,
             work: impl FnOnce() -> T + Send + 'static,
         ) -> io::Result<Self> {
+            Self::submit(name, work, false)
+        }
+
+        pub(super) fn spawn_ready(
+            name: String,
+            work: impl FnOnce() -> T + Send + 'static,
+        ) -> io::Result<Self> {
+            if !Platform::can_block_current_thread() {
+                return Err(io::Error::new(io::ErrorKind::WouldBlock, "当前宿主线程禁止等待 Worker 启动"));
+            }
+            let handle = Self::submit(name, work, true)?;
+            handle.thread.wait_ready(std::time::Duration::from_secs(10))?;
+            Ok(handle)
+        }
+
+        fn submit(
+            name: String,
+            work: impl FnOnce() -> T + Send + 'static,
+            requires_ready: bool,
+        ) -> io::Result<Self> {
             let result = Arc::new(Packet(UnsafeCell::new(None)));
             let writer = result.clone();
-            let thread = Platform::spawn(
+            let thread = Platform::submit(
                 RawThreadConfig {
                     name: Some(name),
                     stack_size: None,
@@ -180,15 +216,14 @@ mod pooled {
                     // This FnOnce owns the only writer, including on unwind.
                     unsafe { *writer.0.get() = Some(value) };
                 }),
+                requires_ready,
             )
             .map_err(|e| io::Error::other(format!("{e:?}")))?;
             Ok(Self { thread, result })
         }
 
         pub fn join(self) -> Result<T, JoinFailure> {
-            self.thread
-                .join()
-                .map_err(|e| JoinFailure::Transport(io::Error::other(format!("{e:?}"))))?;
+            self.thread.join_released()?;
             Arc::into_inner(self.result)
                 .expect("物理退出前必须释放线程的结果引用")
                 .0
@@ -204,6 +239,15 @@ impl<T: Send + 'static> WorkerHandle<T> {
     #[inline]
     pub fn spawn(name: String, work: impl FnOnce() -> T + Send + 'static) -> io::Result<Self> {
         Builder::new().name(name).spawn(work).map(Self)
+    }
+
+    /// 构造边界需要启动保证时使用；WASM 等待入口回执，最长 10 秒。
+    #[inline]
+    pub fn spawn_ready(name: String, work: impl FnOnce() -> T + Send + 'static) -> io::Result<Self> {
+        #[cfg(not(target_family = "wasm"))]
+        return Self::spawn(name, work);
+        #[cfg(target_family = "wasm")]
+        return pooled::JoinHandle::spawn_ready(name, work).map(Self);
     }
 
     #[inline]

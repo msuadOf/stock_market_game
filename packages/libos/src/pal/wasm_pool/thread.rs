@@ -12,7 +12,13 @@ const ABORTED: u32 = 4;
 const BEFORE_FAULT: u32 = 7;
 const PANICKED: u32 = 5;
 const TRAPPED: u32 = 6;
+const AWAITING_READY: u32 = 8;
+const CANCELLED_BEFORE_ENTRY: u32 = 10;
+// READY 一旦获胜，后续退出或故障也必须保留已启动的证据。
+const STARTED: u32 = 1 << 30;
 const SIGNAL: u32 = 1 << 31;
+const FLAGS: u32 = SIGNAL | STARTED;
+const READY: u32 = PENDING | STARTED;
 
 // 门铃按同时在途的 TCB 数量扩展，永久地址允许 trap 路径无锁遍历；句柄和执行方
 // 都释放后回到 FREE，页不随历史创建的线程数增长。
@@ -30,12 +36,12 @@ impl Page {
 }
 static HEAD: Page = Page::new();
 
-fn claim() -> &'static AtomicU32 {
+fn claim(initial: u32) -> &'static AtomicU32 {
     let mut page = &HEAD;
     loop {
         for word in &page.words {
             if word
-                .compare_exchange(FREE, PENDING, AcqRel, Relaxed)
+                .compare_exchange(FREE, initial, AcqRel, Relaxed)
                 .is_ok()
             {
                 return word;
@@ -98,8 +104,20 @@ struct Task {
     id: u64,
     entry: Mutex<Option<RawEntry>>,
     returned: AtomicBool,
+    requires_ready: bool,
     word: &'static AtomicU32,
 }
+impl Task {
+    fn set_failure(&self, state: u32) {
+        if self.requires_ready {
+            // 与入口的 READY CAS 使用同一修改序，不能覆盖已赢得的启动确认。
+            let _ = self.word.try_update(Release, Relaxed, |word| Some(state | (word & FLAGS)));
+        } else {
+            self.word.store(state, Release);
+        }
+    }
+}
+
 impl Drop for Task {
     fn drop(&mut self) {
         self.word.store(FREE, Release);
@@ -131,6 +149,68 @@ impl RawJoin for WasmJoin {
         self.0.returned.load(Acquire)
     }
     fn join(self) -> Result<(), RawJoinFailure> {
+        self.join_inner(false)
+    }
+}
+
+impl WasmJoin {
+    #[cfg(feature = "pal-probe")]
+    pub(crate) fn probe_wait_word(&self) -> *mut u32 {
+        self.0.word.as_ptr()
+    }
+
+    pub(crate) fn wait_ready(&self, timeout: Duration) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+
+        let start = crate::clock::Instant::now();
+        let word = self.0.word;
+        loop {
+            let observed = word.load(Acquire);
+            if observed & STARTED != 0 {
+                return Ok(());
+            }
+            let state = observed & !FLAGS;
+            match state {
+                PANICKED | TRAPPED => {
+                    let failure = local_failure(&self.0, state == PANICKED);
+                    return Err(Error::other(format!("{failure:?}")));
+                }
+                AWAITING_READY | ABORTED => {}
+                _ => unreachable!("无效的启动等待状态"),
+            }
+            let root = WasmPoolPal::poll();
+            #[cfg(feature = "pal-probe")]
+            if root.is_some() {
+                super::super::contracts::ready_cancel_hook();
+            }
+            let remaining = if root.is_some() {
+                Duration::ZERO
+            } else {
+                timeout.saturating_sub(start.elapsed())
+            };
+            if remaining.is_zero() {
+                let cancelled = CANCELLED_BEFORE_ENTRY | (observed & SIGNAL);
+                if state == AWAITING_READY
+                    && word.compare_exchange(observed, cancelled, AcqRel, Acquire).is_err()
+                {
+                    // 状态已变化，READY 先到时仍须交付句柄。
+                    continue;
+                }
+                return Err(match root {
+                    Some(root) => Error::other(format!("Worker 启动时故障域已终止：{root:?}")),
+                    None => Error::new(ErrorKind::TimedOut, "Worker 启动回执超时"),
+                });
+            }
+            WasmPoolPal::wait32(word, observed, Some(remaining))
+                .map_err(|_| Error::new(ErrorKind::WouldBlock, "当前宿主线程禁止等待 Worker 启动"))?;
+        }
+    }
+
+    pub(crate) fn join_released(self) -> Result<(), RawJoinFailure> {
+        self.join_inner(true)
+    }
+
+    fn join_inner(self, require_release: bool) -> Result<(), RawJoinFailure> {
         if CURRENT.get() == Arc::as_ptr(&self.0) {
             return Err(RawJoinFailure::SelfJoin);
         }
@@ -140,21 +220,28 @@ impl RawJoin for WasmJoin {
         let word = self.0.word;
         loop {
             let observed = word.load(Acquire);
-            match observed & !SIGNAL {
+            match observed & !FLAGS {
                 COMPLETE => return Ok(()),
                 PANICKED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, true)),
                 TRAPPED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, false)),
                 PANICKED | TRAPPED => {}
-                PENDING | ABORTED => {
+                // 熔断通知和退出标记竞争同一个任务字。ROOT 已发布时，通知仍可能在扫描途中。
+                STAMPING if observed & SIGNAL == 0 => {}
+                PENDING | AWAITING_READY | ABORTED | STAMPING | BEFORE_FAULT => {
                     if let Some(root) = WasmPoolPal::poll() {
-                        if word.load(Acquire) == observed {
-                            return Err(RawJoinFailure::WorldAborted(root));
+                        // 若回执与故障并发，重新检查任务字，已确认退出的任务仍可成功。
+                        if word.load(Acquire) != observed {
+                            continue;
                         }
-                        continue;
+                        return match observed & !FLAGS {
+                            BEFORE_FAULT if require_release => {
+                                Err(RawJoinFailure::PhysicalExitUnconfirmed(root))
+                            }
+                            BEFORE_FAULT => Ok(()),
+                            _ => Err(RawJoinFailure::WorldAborted(root)),
+                        };
                     }
                 }
-                BEFORE_FAULT if !WasmPoolPal::is_healthy() => return Ok(()),
-                STAMPING | BEFORE_FAULT => {}
                 _ => unreachable!("无效的线程完成状态"),
             }
             WasmPoolPal::wait32(word, observed, None).map_err(RawJoinFailure::Forbidden)?;
@@ -170,6 +257,20 @@ impl RawThread for WasmPoolPal {
     }
 
     fn spawn(config: RawThreadConfig, entry: RawEntry) -> Result<WasmJoin, SpawnFailure> {
+        Self::submit(config, entry, false)
+    }
+
+    fn yield_now() {
+        core::hint::spin_loop();
+    }
+}
+
+impl WasmPoolPal {
+    pub(crate) fn submit(
+        config: RawThreadConfig,
+        entry: RawEntry,
+        requires_ready: bool,
+    ) -> Result<WasmJoin, SpawnFailure> {
         if let Some(root) = Self::poll() {
             return Err(SpawnFailure::WorldAborted(root));
         }
@@ -186,7 +287,8 @@ impl RawThread for WasmPoolPal {
             id,
             entry: Mutex::new(Some(entry)),
             returned: AtomicBool::new(false),
-            word: claim(),
+            requires_ready,
+            word: claim(if requires_ready { AWAITING_READY } else { PENDING }),
         });
         let token = Arc::into_raw(task.clone());
         let name = config.name.as_deref().unwrap_or_default();
@@ -199,10 +301,6 @@ impl RawThread for WasmPoolPal {
             });
         }
         Ok(WasmJoin(task))
-    }
-
-    fn yield_now() {
-        core::hint::spin_loop();
     }
 }
 
@@ -217,6 +315,13 @@ unsafe extern "C" fn libos_pal_enter(token: *const Task) {
         .unwrap()
         .take()
         .expect("线程入口只能执行一次");
+    if task.requires_ready {
+        // 期限届满或熔断先取得启动状态时，不得再进入调用方闭包。
+        if task.word.compare_exchange(AWAITING_READY, READY, AcqRel, Acquire).is_err() {
+            return;
+        }
+        WasmPoolPal::wake_one(task.word);
+    }
     if std::panic::catch_unwind(std::panic::AssertUnwindSafe(entry)).is_err() {
         early_panic();
     }
@@ -227,7 +332,7 @@ pub(crate) fn early_panic() {
     let token = CURRENT.get();
     if !token.is_null() {
         let task = unsafe { &*token };
-        task.word.store(PANICKED, Release);
+        task.set_failure(PANICKED);
         task.returned.store(true, Release);
         WasmPoolPal::report(FaultRecord {
             code: FaultCode::PANIC,
@@ -242,15 +347,15 @@ unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) {
     let task = unsafe { Arc::from_raw(token) };
     task.returned.store(true, Release);
     if failed == 2 {
-        task.word.store(ABORTED, Release);
+        task.set_failure(ABORTED);
         WasmPoolPal::report(FaultRecord {
             code: FaultCode(2),
             thread_id: task.id,
             cascade: 0,
         });
     } else if failed != 0 {
-        if task.word.load(Acquire) & !SIGNAL != PANICKED {
-            task.word.store(TRAPPED, Release);
+        if task.word.load(Acquire) & !FLAGS != PANICKED {
+            task.set_failure(TRAPPED);
             WasmPoolPal::report(FaultRecord {
                 code: FaultCode(4),
                 thread_id: task.id,
@@ -258,28 +363,42 @@ unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) {
             });
         }
     } else {
-        if task.word.load(Acquire) & !SIGNAL == BEFORE_FAULT {
-            task.word.store(COMPLETE, Release);
+        let observed = task.word.load(Acquire);
+        if observed & !FLAGS == BEFORE_FAULT {
+            task.word.store(COMPLETE | (observed & STARTED), Release);
         }
     }
     WasmPoolPal::wake_one(task.word);
 }
 
-// 本实例的 std TLS 析构完成。发布点与首个故障的 CAS 共享修改序；之后再回收栈。
+// 本实例的 std TLS 析构完成；在任务字上发布退出标记，之后再回收栈。
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
     let task = unsafe { &*token };
-    if task.word.load(Acquire) & !SIGNAL == PANICKED {
+    let pending = if task.requires_ready {
+        let state = task.word.load(Acquire);
+        if !matches!(state, READY | CANCELLED_BEFORE_ENTRY) {
+            return;
+        }
+        state
+    } else {
+        PENDING
+    };
+    let started = pending & STARTED;
+    let stamping = STAMPING | started;
+    if task.word.compare_exchange(pending, stamping, Release, Relaxed).is_err() {
         return;
     }
-    task.word.store(STAMPING, Release);
+    #[cfg(feature = "pal-probe")]
+    super::super::contracts::exit_hook(5);
     let healthy = ROOT.compare_exchange(0, 0, Acquire, Acquire).is_ok();
-    let prev = task
-        .word
-        .swap(if healthy { BEFORE_FAULT } else { ABORTED }, AcqRel);
-    // 健康 join 要等物理回执。这里提前唤醒只会让同一 joiner 再次睡下。
-    // 熔断扫过 STAMPING 的竞态由 SIGNAL 位或失败的 ROOT CAS 覆盖。
-    if !healthy || prev & SIGNAL != 0 {
+    #[cfg(feature = "pal-probe")]
+    if healthy {
+        super::super::contracts::exit_hook(6);
+    }
+    let state = if healthy { BEFORE_FAULT } else { ABORTED };
+    // 熔断扫描置入 SIGNAL 后无法再发布成功的退出标记，也不会覆盖其他失败终态。
+    if task.word.compare_exchange(stamping, state | started, AcqRel, Acquire).is_ok() && !healthy {
         WasmPoolPal::wake_one(task.word);
     }
 }
@@ -287,12 +406,15 @@ unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
 // Control Worker 的执行域不可恢复时，页面侧只发布根因并唤醒等待者。
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 extern "C" fn libos_pal_pool_failed() {
-    if WasmPoolPal::poll().is_none() {
+    if WasmPoolPal::is_healthy() {
         WasmPoolPal::report(FaultRecord {
             code: FaultCode(5),
             thread_id: 0,
             cascade: 0,
         });
+    } else {
+        // 发布 ROOT 的 Worker 可能在通知等待者之前已退出。
+        super::wake_fault_waiters();
     }
 }
 
@@ -300,7 +422,7 @@ extern "C" fn libos_pal_pool_failed() {
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 unsafe extern "C" fn libos_pal_fatal_task(token: *const Task, code: u16) {
     let task = unsafe { &*token };
-    task.word.store(if code == 4 { TRAPPED } else { ABORTED }, Release);
+    task.set_failure(if code == 4 { TRAPPED } else { ABORTED });
     WasmPoolPal::report(FaultRecord {
         code: FaultCode(code),
         thread_id: task.id,

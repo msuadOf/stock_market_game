@@ -236,6 +236,46 @@ pub fn pal_case(case: u32) -> u32 {
                 })
             );
         }
+        #[cfg(target_arch = "wasm32")]
+        53 | 54 => {
+            use crate::thread_facade::{JoinFailure, WorkerHandle};
+            // 53 阻塞在 stamp 之后，54 阻塞在 STAMPING 写入之后。
+            PAUSE_AT.store(if case == 53 { 2 } else { 5 }, Release);
+            let target = WorkerHandle::spawn("physical-exit".into(), || 42).unwrap();
+            wait(&EXIT_GATE, 1);
+            let root = FaultRecord {
+                code: FaultCode(18),
+                thread_id: 42,
+                cascade: 0,
+            };
+            Platform::report(root);
+            let joined = target.join();
+            assert_eq!(PHYSICAL.load(Acquire), 0);
+            EXIT_GATE.store(2, Release);
+            Platform::wake_one(&EXIT_GATE);
+            assert!(matches!(joined, Err(JoinFailure::Transport(_))));
+            assert_eq!(Platform::poll(), Some(root));
+        }
+        #[cfg(target_arch = "wasm32")]
+        59 | 60 => fault_during_stamp(case == 59),
+        #[cfg(target_arch = "wasm32")]
+        61 | 64 => control_lost_during_report(case == 61),
+        #[cfg(target_arch = "wasm32")]
+        62 => worker_startup_receipt(),
+        #[cfg(target_arch = "wasm32")]
+        63 => {
+            use crate::thread_facade::{JoinFailureClass, WorkerDeath, WorkerDeathKind, WorkerHandle};
+
+            let task = WorkerHandle::<()>::spawn("hard-trap".into(), || {
+                core::arch::wasm32::unreachable();
+            }).unwrap();
+            assert_eq!(
+                task.join().unwrap_err().class(),
+                JoinFailureClass::WorkerDied(WorkerDeath::new(WorkerDeathKind::HardTrap, 4)),
+            );
+        }
+        #[cfg(target_arch = "wasm32")]
+        65 | 66 => startup_fault_order(case == 66),
         47 => interrupt_two_joiners(),
         #[cfg(target_arch = "wasm32")]
         48 | 49 => {
@@ -456,6 +496,176 @@ fn ordered_exit(after_marker: bool, release_first: bool) {
         release();
     }
 }
+#[cfg(target_arch = "wasm32")]
+fn fault_during_stamp(join_first: bool) {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn probe_wait_for_peer(word: *mut u32);
+    }
+
+    PAUSE_AT.store(6, Release);
+    let target = spawn(|| {});
+    wait(&EXIT_GATE, 1);
+    let root = FaultRecord {
+        code: FaultCode(18),
+        thread_id: 42,
+        cascade: 0,
+    };
+    let release = || {
+        EXIT_GATE.store(2, Release);
+        Platform::wake_all(&EXIT_GATE);
+    };
+    if join_first {
+        let word = target.probe_wait_word();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _joiner = spawn(move || {
+            tx.send(target.join()).unwrap();
+            wait(&EXIT_GATE, 2);
+        });
+        // 地址在目标执行引用释放前有效。测试探针只观察 futex 等待者，不发通知。
+        unsafe { probe_wait_for_peer(word) };
+        Platform::report(root);
+        assert_eq!(rx.recv().unwrap(), Err(RawJoinFailure::WorldAborted(root)));
+        assert_eq!(PHYSICAL.load(Acquire), 0);
+        release();
+    } else {
+        Platform::report(root);
+        release();
+        wait(&PHYSICAL, 1);
+        assert_eq!(target.join(), Err(RawJoinFailure::WorldAborted(root)));
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn control_lost_during_report(joiner: bool) {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn probe_control_gap(wait_word: *mut u32, report_gate: *mut u32, root_published: *mut u32);
+    }
+    PAUSE_AT.store(4, Release);
+    let root = FaultRecord { code: FaultCode(19), thread_id: 42, cascade: 0 };
+    let gate = Arc::new(AtomicU32::new(0));
+    let reporter_gate = gate.clone();
+    let _reporter = spawn(move || {
+        wait(&reporter_gate, 1);
+        Platform::report(root);
+    });
+    let target = joiner.then(|| spawn(|| wait(&EXIT_GATE, 2)));
+    let word = target.as_ref().map_or_else(super::wasm_pool::probe_fault_word, |target| target.probe_wait_word());
+    // Control 在实际 wait32 入队后放行报告者，在其发布 ROOT 后强制退场。
+    unsafe { probe_control_gap(word, gate.as_ptr(), EXIT_GATE.as_ptr()) };
+    if let Some(target) = target {
+        assert_eq!(target.join(), Err(RawJoinFailure::WorldAborted(root)));
+    } else {
+        assert_eq!(Platform::wait_while_healthy(Some(Duration::from_secs(60))), Ok(FutexWaitOutcome::Woken));
+        assert_eq!(Platform::poll(), Some(root));
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+extern "C" {
+    fn probe_release_ready();
+}
+
+#[cfg(target_arch = "wasm32")]
+fn worker_startup_receipt() {
+    use crate::thread_facade::WorkerHandle;
+    use std::sync::atomic::AtomicBool;
+
+    let ran = Arc::new(AtomicBool::new(false));
+    let entered = ran.clone();
+    let handle = Platform::submit(
+        RawThreadConfig { name: Some("late-ready".into()), stack_size: None },
+        Box::new(move || entered.store(true, Release)),
+        true,
+    ).unwrap();
+    let error = handle.wait_ready(Duration::from_millis(20)).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
+    drop(handle);
+    unsafe { probe_release_ready() };
+    wait(&PHYSICAL, 1);
+    assert!(!ran.load(Acquire), "超时返回后的任务不可进入业务闭包");
+
+    let worker = WorkerHandle::spawn_ready("confirmed-ready".into(), || 42).unwrap();
+    assert_eq!(worker.join().unwrap(), 42);
+}
+
+#[cfg(target_arch = "wasm32")]
+static RUN_READY_BEFORE_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(target_arch = "wasm32")]
+pub(super) fn ready_cancel_hook() {
+    if RUN_READY_BEFORE_CANCEL.swap(false, AcqRel) {
+        // 等目标在赢得 READY 后发布自己的 panic，再恢复持有旧快照的等待者。
+        unsafe { probe_release_ready() };
+        while Platform::poll().unwrap().cascade == 0 {
+            Platform::yield_now();
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn startup_fault_order(ready_wins: bool) {
+    PAUSE_AT.store(4, Release);
+    RUN_READY_BEFORE_CANCEL.store(ready_wins, Release);
+    let root = FaultRecord {
+        code: FaultCode(19),
+        thread_id: 42,
+        cascade: 0,
+    };
+    let report = Arc::new(AtomicU32::new(0));
+    let report_gate = report.clone();
+    let _reporter = spawn(move || {
+        wait(&report_gate, 1);
+        Platform::report(root);
+    });
+    let ran = Arc::new(AtomicU32::new(0));
+    let entered = ran.clone();
+    let target = Platform::submit(
+        RawThreadConfig {
+            name: Some("late-ready".into()),
+            stack_size: None,
+        },
+        Box::new(move || {
+            entered.store(1, Release);
+            if ready_wins {
+                panic!("READY 已确认后任务立即失败");
+            }
+        }),
+        true,
+    )
+    .unwrap();
+
+    report.store(1, Release);
+    Platform::wake_one(&report);
+    wait(&EXIT_GATE, 1);
+    let result = target.wait_ready(Duration::from_secs(10));
+    if !ready_wins {
+        unsafe { probe_release_ready() };
+        wait(&PHYSICAL, 1);
+    }
+    EXIT_GATE.store(2, Release);
+    Platform::wake_all(&EXIT_GATE);
+
+    if ready_wins {
+        result.unwrap();
+        assert!(matches!(target.join(), Err(RawJoinFailure::Panicked(_))));
+        assert_eq!(ran.load(Acquire), 1);
+        assert!(
+            !RUN_READY_BEFORE_CANCEL.load(Acquire),
+            "等待方未消费旧快照钩子"
+        );
+    } else {
+        assert!(result
+            .unwrap_err()
+            .to_string()
+            .contains("Worker 启动时故障域已终止"));
+        assert_eq!(ran.load(Acquire), 0);
+    }
+}
+
 static PHYSICAL: AtomicU32 = AtomicU32::new(0);
 pub fn physical_receipt() {
     PHYSICAL.store(1, Release);
