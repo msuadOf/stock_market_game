@@ -91,7 +91,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     readonly notify: () => void;
     awaitingAuthority: boolean;
     receiptPending: Promise<void> | null;
-    deferredBaseline: { readonly replay: () => void; missedFrame: boolean } | null;
+    deferredBaseline: { readonly replay: () => Promise<void> | undefined; missedFrame: boolean } | null;
   };
   let pendingRestore: PendingRestore | null = null;
   let fatalCallback: ((failure: HostFailure) => void) | null = null;
@@ -109,7 +109,10 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
   let authorityTerminal: HostFailure | null = null;
   let lastRemoteCursor: { generation: string; tick: number; seq: number } | null = null;
   let fencingWaiter: { receive(reply: ObservationReply): void; reject(error: Error): void } | null = null;
-  let resyncPromise: Promise<void> | null = null;
+  type BaselineWait = { readonly promise: Promise<void>; pauseDeadline(): void; restartDeadline(): void };
+  let baselineWait: BaselineWait | null = null;
+  let fencedResync: Promise<void> | null = null;
+  const activeResync = () => baselineWait?.promise ?? fencedResync;
   let pullTimer: IntervalHandle | null = null;
   let pullResponseTimer: TimeoutHandle | null = null;
   let pullWaiting = false;
@@ -134,6 +137,8 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
   const wireAverage = (sample: { turnoverCents: string; tradeCount: number; volumeShares: number }) => ({ turnover_cents: sample.turnoverCents, trade_count: sample.tradeCount, volume_shares: sample.volumeShares });
   const clearTransportTimers = () => {
     fencingWaiter?.reject(new Error("远程观察流已断开"));
+    fencedResync = null;
+    if (pendingRestore !== null) pendingRestore.deferredBaseline = null;
 
     if (pullTimer !== null) cancelInterval(pullTimer);
     if (pullResponseTimer !== null) cancelTimeout(pullResponseTimer);
@@ -314,38 +319,84 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     lastRemoteCursor = { generation: update.generation, tick: cursor.tick, seq: cursor.seq_to };
   }
 
-  const requestResync = (): Promise<void> => {
-    if (resyncPromise !== null) return resyncPromise;
+  function waitForBaseline(where: string, message: string): BaselineWait {
+    let resolve!: () => void;
+    let reject!: (error: Error) => void;
+    const promise = new Promise<void>((done, failed) => { resolve = done; reject = failed; });
+    let timeout: TimeoutHandle | null = null;
+    const waiter: BaselineWait = {
+      promise,
+      pauseDeadline() {
+        if (timeout !== null) cancelTimeout(timeout);
+        timeout = null;
+      },
+      restartDeadline() {
+        waiter.pauseDeadline();
+        timeout = scheduleTimeout(() => {
+          fail({ code: "REMOTE_BASELINE_TIMEOUT", where, message });
+        }, 5000);
+      },
+    };
+    const finish = () => {
+      waiter.pauseDeadline();
+      if (baselineWait === waiter) baselineWait = null;
+    };
+    baselineWait = waiter;
+    publisher.beginBaselineWait({
+      resolve() { finish(); resolve(); },
+      reject(error) { finish(); reject(error); },
+    });
+    waiter.restartDeadline();
+    return waiter;
+  }
+
+  function sendResync(socket: WebSocket, waiter: BaselineWait): void {
+    try { socket.send(JSON.stringify({ Resync: {} })); }
+    catch (error) {
+      if (baselineWait === waiter) publisher.rejectBaselineWaiter(error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  function requestResync(): Promise<void> {
+    const active = activeResync();
+    if (active !== null) return active;
     const current = publisher.currentSocket();
     if (current === null || !isWebSocketOpen(current)) {
       return Promise.reject(new Error("远程 Publisher 未连接，无法请求基线重同步"));
     }
     if (fencingSupported) {
       const pending = requestFencedResync(current).catch((error: unknown) => {
-        // A rejected exchange can leave the server-side stream held. Close only
-        // this observation socket; never stop or dispose the remote market.
-        if (!disposed && publisher.currentSocket() === current) {
+        // A rejected exchange can leave the server-side stream held.
+        if (!disposed && fencedResync === pending && publisher.currentSocket() === current) {
           fail({ code: "REMOTE_RESYNC", where: "remote-host.fence", message: error instanceof Error ? error.message : String(error) });
         }
         throw error;
       });
-      resyncPromise = pending;
-      const clear = () => { if (resyncPromise === pending) resyncPromise = null; };
+      fencedResync = pending;
+      const clear = () => { if (fencedResync === pending) fencedResync = null; };
       void pending.then(clear, clear);
       return pending;
     }
     interrupt("远程基线重同步");
     publisher.beginResync();
-    const pending = new Promise<void>((resolve, reject) => {
-      const timeout = scheduleTimeout(() => fail({ code: "REMOTE_BASELINE_TIMEOUT", where: "remote-host.resync", message: "权威基线重同步超时（5000ms）" }), 5000);
-      publisher.beginBaselineWait({ resolve() { cancelTimeout(timeout); resolve(); }, reject(error) { cancelTimeout(timeout); reject(error); } });
-    });
-    resyncPromise = pending;
-    void pending.then(() => { if (resyncPromise === pending) resyncPromise = null; }, () => { if (resyncPromise === pending) resyncPromise = null; });
-    try { current.send(JSON.stringify({ Resync: {} })); }
-    catch (error) { publisher.rejectBaselineWaiter(error instanceof Error ? error : new Error(String(error))); }
-    return pending;
-  };
+    const waiter = waitForBaseline("remote-host.resync", "权威基线重同步超时（5000ms）");
+    sendResync(current, waiter);
+    return waiter.promise;
+  }
+
+  function requestReplacementBaseline(): Promise<void> {
+    const waiter = baselineWait;
+    const current = publisher.currentSocket();
+    if (waiter === null) return requestResync();
+    if (current === null || !isWebSocketOpen(current)) {
+      publisher.rejectBaselineWaiter(new Error("远程 Publisher 未连接，无法请求基线重同步"));
+      return waiter.promise;
+    }
+    // The deferred reply was consumed. Send again without replacing its callers' waiter.
+    waiter.restartDeadline();
+    sendResync(current, waiter);
+    return waiter.promise;
+  }
 
   const handle = (raw: string, identity: number) => {
     if (!publisher.isCurrentConnection(identity) || disposed) return;
@@ -369,6 +420,8 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
         const restore = pendingRestore;
         if (restore?.receiptPending != null && parsed.update.generation !== restore.generation) {
           publisher.beginResync();
+          // A baseline arrived; only the independently bounded HTTP receipt is pending.
+          baselineWait?.pauseDeadline();
           const deferred = {
             missedFrame: false,
             replay() {
@@ -376,8 +429,9 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
               if (!deferred.missedFrame && isCurrentRemoteBaseline(parsed.update)) {
                 receiveMessage(raw, identity);
               } else {
-                void requestResync().catch(error => {
+                return requestReplacementBaseline().catch(error => {
                   if (publisher.isCurrentConnection(identity)) fail({ code: "REMOTE_RESYNC", where: "remote-host.restore-baseline", message: String(error) });
+                  throw error;
                 });
               }
             },
@@ -391,7 +445,6 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
         if (publisher.baselineForRead()?.generation !== parsed.update.generation) authorityTerminal = null;
         if (!installRemoteBaseline(parsed.update)) return;
         if (parsed.failure !== undefined) observeAuthorityFailure(parsed.failure);
-        resyncPromise = null;
         if (delivery === "pull" && pullTimer === null) {
           pullTimer = scheduleInterval(() => {
             const current = publisher.currentSocket();
@@ -532,19 +585,18 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     connectionTimer.unref?.();
   };
 
-  const connectRestoredBaseline = (): Promise<void> => new Promise((resolve, reject) => {
+  function connectRestoredBaseline(): Promise<void> {
+    const active = activeResync();
+    if (active !== null) return active;
     publisher.beginResync();
-    const timeout = scheduleTimeout(() => fail({ code: "REMOTE_BASELINE_TIMEOUT", where: "remote-host.load", message: "读取恢复后的远程权威基线超时（5000ms）" }), 5000);
-    publisher.beginBaselineWait({
-      resolve() { cancelTimeout(timeout); resolve(); },
-      reject(error) { cancelTimeout(timeout); reject(error); },
-    });
+    const waiter = waitForBaseline("remote-host.load", "读取恢复后的远程权威基线超时（5000ms）");
     try {
       connect();
     } catch (error) {
       fail({ code: "REMOTE_SOCKET", where: "remote-host.load", message: error instanceof Error ? error.message : String(error) });
     }
-  });
+    return waiter.promise;
+  }
 
   async function withCompanyWrite<T>(proposal: boolean, execute: (commands: CompanyWriteCommands) => Promise<T>): Promise<T> {
     const hasCurrentConnection = () => publisher.currentSocket()?.readyState === 1;
@@ -874,7 +926,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
         resolveReceipt();
         const deferredBaseline = restore.deferredBaseline;
         restore.deferredBaseline = null;
-        deferredBaseline?.replay();
+        return deferredBaseline?.replay();
       };
       try {
         const typed = capabilityRecord.restoreOutcome === "commit-receipt-v1";
@@ -891,22 +943,22 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
         if (disposed) throw new Error("远程会话已销毁，读档响应已失效");
         restore.notify();
         reports.invalidate();
-        finishReceipt();
+        const refreshing = activeResync();
+        // Replay can settle the shared waiter synchronously, including on rejection.
+        const replaying = finishReceipt() ?? refreshing;
+        if (replaying !== null) await replaying;
         if (publisher.currentSocket() === null) await connectRestoredBaseline();
-        else {
-          // A pending refresh may have captured just before the restore commits.
-          // Wait for it, then request a new cut if it still denotes the old timeline.
-          if (resyncPromise !== null) await resyncPromise;
-          if (restoreFloor !== null ? publisher.baselineForRead()?.generation !== restoreFloor
-            : (publisher.baselineForRead()?.generation ?? null) === restore.generation) await requestResync();
-        }
+        else if (restoreFloor !== null ? publisher.baselineForRead()?.generation !== restoreFloor
+          : (publisher.baselineForRead()?.generation ?? null) === restore.generation) await requestResync();
       } catch (error) {
         // typed拒绝证明旧状态仍有效；其余失败保留未知/已提交围栏，不允许猜测回滚。
         restore.awaitingAuthority = !(error instanceof RemoteRestoreFailure && error.outcome === "rejected");
         throw error;
       } finally {
         if (pendingRestore === restore && !restore.awaitingAuthority) pendingRestore = null;
-        if (restore.receiptPending !== null) finishReceipt();
+        if (restore.receiptPending !== null) void finishReceipt()?.catch(() => {
+          // Replay reports its transport failure independently of the load error.
+        });
       }
     },
     async queryPublicReports(query: PublicReportQuery): Promise<PublicReportPage> {

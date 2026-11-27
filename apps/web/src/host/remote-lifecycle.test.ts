@@ -48,6 +48,61 @@ test("浏览器 WS 凭据不进入 URL，speed GET 携带同一会话授权", op
   await context.host.dispose();
 });
 
+for (const sendFails of [false, true]) {
+  test(`暂存基线后丢弃增量时，${sendFails ? "重发失败同时拒绝读档和刷新" : "读档与刷新共用重新请求的基线"}`, options, async () => {
+    let acknowledge!: (response: Response) => void;
+    const response = new Promise<Response>(resolve => { acknowledge = resolve; });
+    const context = await fixture(() => response, true);
+    const first = JSON.parse(baseline).Baseline;
+    const replacement = { ...first, timeline_generation: 2 };
+    let restores = 0;
+    const observations: Array<[string, number, number]> = [];
+    try {
+      await context.host.start(update => {
+        if (update.type === "baseline") observations.push([update.generation, update.snapshot.tick, restores]);
+      });
+      context.receive(0, baseline);
+      const loaded = context.host.load({}, () => { restores++; });
+      const refreshing = context.host.refreshBaseline();
+      const completed = Promise.all([loaded, refreshing]);
+      const sendError = new Error("第二次 Resync 发送失败");
+      if (sendFails) {
+        const socket = context.sockets[0];
+        const send = socket.send.bind(socket);
+        socket.send = message => {
+          send(message);
+          if (message === '{"Resync":{}}') throw sendError;
+        };
+      }
+      void completed.catch(() => {});
+      const resyncs = () => context.sent[0].filter(message => message === '{"Resync":{}}').length;
+      assert.equal(resyncs(), 1);
+      context.receive(0, JSON.stringify({ Baseline: replacement }));
+      context.receive(0, JSON.stringify({ PublisherFrame: {
+        timeline_generation: 2, civil_date: "2030-01-02", public_revision: 0,
+        update: { TickBatch: { frames: [{ tick: 1, seq_to: 1 }] } },
+      } }));
+      acknowledge(Response.json({ outcome: "committed", replacement: { previous_generation: "1", generation: "2" } },
+        { headers: { "x-session-restore-outcome": "committed" } }));
+      await new Promise<void>(resolve => setImmediate(resolve));
+
+      assert.equal(resyncs(), 2, "被丢弃的基线必须发出第二次 Resync");
+      assert.deepEqual(observations, [["1", 0, 0]]);
+      await assert.rejects(context.host.setSpeed(2), /读档尚未取得/);
+      if (sendFails) {
+        const outcomes = await Promise.allSettled([loaded, refreshing]);
+        assert.deepEqual(outcomes, [{ status: "rejected", reason: sendError }, { status: "rejected", reason: sendError }]);
+        return;
+      }
+      context.receive(0, JSON.stringify({ Baseline: { ...replacement, snapshot: { ...first.snapshot, tick: 1, seq: 1 } } }));
+      await completed;
+      assert.deepEqual(observations, [["1", 0, 0], ["2", 1, 1]]);
+      await context.host.setSpeed(2);
+      assert.equal(resyncs(), 2);
+    } finally { await context.host.dispose(); }
+  });
+}
+
 test("暂停继续不重送旧 baseline，pull 持续请求并忽略旧 socket error", options, async () => {
   const context = await fixture();
   const updates: unknown[] = [];
