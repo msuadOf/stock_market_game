@@ -243,20 +243,19 @@ test("启动拒绝读档缓存 baseline 时返回失败且不请求 running true
 test("远程新 generation baseline 先于HTTP读档响应时，先通知恢复配置再交付", options, async () => {
   let acknowledge!: (response: Response) => void;
   const response = new Promise<Response>(resolve => { acknowledge = resolve; });
-  const context = await fixture(() => response);
+  const context = await fixture(() => response, true);
   let restored = false;
   const observations: boolean[] = [];
   await context.host.start(update => { if (update.generation === "2") observations.push(restored); });
   context.receive(0, baseline);
-  const loaded = context.host.load({}, () => { restored = true; });
-  const newBaseline = baseline.replace('"timeline_generation":1', '"timeline_generation":2');
-  context.receive(0, newBaseline);
-  acknowledge(new Response(null));
-  await new Promise(resolve => setImmediate(resolve));
-  context.receive(0, newBaseline);
   try {
+    const loaded = context.host.load({}, () => { restored = true; });
+    const newBaseline = baseline.replace('"timeline_generation":1', '"timeline_generation":2');
+    context.receive(0, newBaseline);
+    acknowledge(Response.json({ outcome: "committed", replacement: { previous_generation: "1", generation: "2" } },
+      { headers: { "x-session-restore-outcome": "committed" } }));
     await loaded;
-    assert.deepEqual(observations, [true, true]);
+    assert.deepEqual(observations, [true]);
   } finally { await context.host.dispose(); }
 });
 
@@ -297,18 +296,44 @@ test("远程读档响应丢失后，其他控制端的新代基线仅供观察",
   } finally { await context.host.dispose(); }
 });
 
-test("远程读档失败后旧generation确认不改变配置并允许重试", options, async () => {
-  const context = await fixture(async () => { throw new Error("请求未受理"); });
+test("远程读档结果未知时，同代基线不安装配置也不解除读档围栏", options, async () => {
+  let restores = 0;
+  let requests = 0;
+  const context = await fixture(async () => {
+    requests++;
+    throw new Error("响应丢失");
+  }, true);
+  const generations: string[] = [];
+  try {
+    await context.host.start(update => { generations.push(update.generation); });
+    context.receive(0, baseline);
+    await assert.rejects(context.host.load({}, () => { restores++; }), /提交结果未知/);
+
+    const refreshing = context.host.refreshBaseline();
+    context.receive(0, baseline);
+    await refreshing;
+    assert.deepEqual(generations, ["1", "1"]);
+    await assert.rejects(context.host.load({}, () => { restores++; }), /先刷新权威基线/);
+    assert.equal(restores, 0);
+    assert.equal(requests, 1, "同代基线不得放行第二次 HTTP 读档");
+  } finally { await context.host.dispose(); }
+});
+
+test("远程读档明确未受理时配置不变并允许直接重试", options, async () => {
+  let requests = 0;
+  const context = await fixture(async () => {
+    requests++;
+    return Response.json({ code: "INVALID_SAVE", message: "请求未受理" }, {
+      status: 400, headers: { "x-session-restore-outcome": "rejected" },
+    });
+  }, true);
   let restores = 0;
   await context.host.start(() => {});
   context.receive(0, baseline);
-  await assert.rejects(context.host.load({}, () => { restores++; }), /请求未受理/);
-  await assert.rejects(context.host.load({}), /先刷新权威基线/);
-  const refreshing = context.host.refreshBaseline();
-  context.receive(0, baseline);
   try {
-    await refreshing;
+    await assert.rejects(context.host.load({}, () => { restores++; }), /HTTP 400.*请求未受理/);
+    await assert.rejects(context.host.load({}, () => { restores++; }), /HTTP 400.*请求未受理/);
+    assert.equal(requests, 2);
     assert.equal(restores, 0);
-    await assert.rejects(context.host.load({}), /请求未受理/);
   } finally { await context.host.dispose(); }
 });

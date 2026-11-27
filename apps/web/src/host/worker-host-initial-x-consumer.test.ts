@@ -1,3 +1,4 @@
+import { WASM_SHUTDOWN_BUDGET_MS } from "./wasm-shutdown-budget.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseVerifiedRestoreCapability } from "./wasm-restore-package-capability.ts";
@@ -29,7 +30,7 @@ test("有 verified package capability 时 bootstrap 唯一完整 X，ready 后�
     assert.deepEqual(f.workers[0].sent.find((message) => message.type === "restoreInitial"), { type: "restoreInitial" });
     assert.equal(f.workers[0].sent.some((message) => message.type === "create" || message.type === "restore"), false);
     f.workers[0].error(new Error("只验证启动传输，缺少真实 quiescence")); await drain();
-    f.clock.advance(2001); await drain();
+    f.clock.advance(WASM_SHUTDOWN_BUDGET_MS + 1); await drain();
     await assert.rejects(owner.finish(ticket), /quiescence|停止 grow/);
   } finally { await f.cleanup(); }
 });
@@ -97,7 +98,7 @@ test("初始化进度回调抛错时仍结束 admission release", { timeout: 100
       memoryAdmissionTicket: { registerRelease(value: Promise<unknown>) { release = value; } } });
     const releaseFailure = assert.rejects(release, /quiescence|停止 grow|unknown/);
     await assert.rejects(result, /进度回调故障/);
-    await drain(); f.clock.advance(2000); await drain();
+    await drain(); f.clock.advance(WASM_SHUTDOWN_BUDGET_MS + 1); await drain();
     await releaseFailure;
   } finally { await f.cleanup(); }
 });

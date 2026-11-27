@@ -1,3 +1,4 @@
+import { WASM_SHUTDOWN_BUDGET_MS } from "./wasm-shutdown-budget.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { drain, fixture } from "./worker-host-w1.test-support.ts";
@@ -79,7 +80,7 @@ test("W1 native engine ErrorEvent 保留 WASM_WORKER_SCRIPT 壳与原 cause", { 
     f.workers[0].error(original, "浏览器脚本异常"); await drain();
     assert.equal(failures.length, 0, "诊断尚未完成，不发出终态用户回调");
     assert.equal(f.workers[0].terminations, 0, "等待有界诊断期结束才强制终止");
-    f.clock.advance(2001); await drain();
+    f.clock.advance(WASM_SHUTDOWN_BUDGET_MS + 1); await drain();
     assert.equal(failures.length, 1);
     const failure = failures[0] as { code: string; cause?: { message?: string; cause?: unknown } };
     assert.equal(failure.code, "WASM_WORKER_SCRIPT");

@@ -5,6 +5,11 @@ use engine::{GameSession, SaveSlot, SessionError, StockCode};
 
 use crate::session_fixture as fixture;
 
+// 换代期间两套 World 各占 1 个 Group、每股 1 个 Desk 和 2 个宿主槽；
+// 同一 Memory 共用 1 个 Reclaimer 槽。
+const ONE_STOCK_CAPACITY: u32 = 9;
+const THREE_STOCK_CAPACITY: u32 = 13;
+
 fn save(stock_count: usize) -> SaveSlot {
     let mut setup = fixture::civil_setup(engine::CivilDate::from_iso("2030-01-02").unwrap());
     setup.npcs.retail_count = 0;
@@ -34,7 +39,7 @@ fn assert_prefix_error(save: &SaveSlot, code: u16, context: Vec<u64>) {
 
 #[test]
 fn restore_json_capacity_uses_complete_one_and_three_stock_archives() {
-    for (stocks, capacity) in [(1, 8), (3, 12)] {
+    for (stocks, capacity) in [(1, ONE_STOCK_CAPACITY), (3, THREE_STOCK_CAPACITY)] {
         let json = serde_json::to_string(&save(stocks)).unwrap();
         assert_eq!(
             facade_slot_capacity_for_restore_json(&json).unwrap(),
@@ -108,7 +113,10 @@ fn restore_json_capacity_success_is_not_complete_restore_success() {
     let mut save = save(1);
     save.runtime_state.poisoned = true;
     let json = serde_json::to_string(&save).unwrap();
-    assert_eq!(facade_slot_capacity_for_restore_json(&json).unwrap(), 8);
+    assert_eq!(
+        facade_slot_capacity_for_restore_json(&json).unwrap(),
+        ONE_STOCK_CAPACITY
+    );
     match GameSession::restore(&save) {
         Err(SessionError::InvalidSave(fault)) => assert_eq!(fault.code, 2200),
         Ok(_) => panic!("String prefix 预检不得代替真实 poisoned runtime 拒绝"),
@@ -125,7 +133,10 @@ fn restore_json_capacity_accepts_all_runtime_policies() {
         let mut save = save(1);
         save.setup.runtime_sync_policy = policy;
         let json = serde_json::to_string(&save).unwrap();
-        assert_eq!(facade_slot_capacity_for_restore_json(&json).unwrap(), 8);
+        assert_eq!(
+            facade_slot_capacity_for_restore_json(&json).unwrap(),
+            ONE_STOCK_CAPACITY
+        );
     }
 }
 
@@ -133,7 +144,10 @@ fn restore_json_capacity_accepts_all_runtime_policies() {
 fn prepared_restore_owns_one_archive_and_consumes_it_once() {
     let json = serde_json::to_string(&save(1)).unwrap();
     let mut prepared = super::PreparedRestore::default();
-    assert_eq!(prepared.prepare(&json, |_| Ok(())).unwrap(), 8);
+    assert_eq!(
+        prepared.prepare(&json, |_| Ok(())).unwrap(),
+        ONE_STOCK_CAPACITY
+    );
     assert!(prepared.prepare(&json, |_| Ok(())).is_err());
     assert_eq!(prepared.take().unwrap().setup.stocks.len(), 1);
     assert!(prepared.take().is_err());

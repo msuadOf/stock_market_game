@@ -168,7 +168,7 @@ async function createFixture(
     ownerTrace.push(`lifecycle:${String(message.state)}`);
   } }, addEventListener: (_type: string, callback: typeof listener) => { listener = callback; } });
   const emptyModule = [0,97,115,109,1,0,0,0];
-  const exportNames = ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "commit_session_replacement", "prepare_session_replacement", "fence_session_replacement", "fence_session_replacement", "wasm_tombstone_init_primary", "wasm_tombstone_bind_ingress", "start_wasm_reclaimer", "close_wasm_reclaimer"];
+  const exportNames = ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "commit_session_replacement", "prepare_session_replacement", "fence_session_replacement", "wasm_tombstone_init_primary", "wasm_tombstone_bind_ingress", "start_wasm_reclaimer", "close_wasm_reclaimer"];
   const exportEntries = exportNames.flatMap((name, index) => [name.length, ...new TextEncoder().encode(name), 0, index]);
   const exportSize = exportEntries.length + 1;
   const countExports = exportNames.length;
@@ -472,7 +472,10 @@ test("真实Worker restore已换handle后catalog故障保持3019，drain后不�
     assert.equal(f.posted.some(message => message.type === "restored" || message.type === "baseline"), false);
     const failure = f.posted.find(message => message.type === "failure");
     assert.ok(failure);
-    assert.equal(failure.code, "CATALOG_BASELINE_FAILED");
+    assert.equal(failure.code, "WASM_RESTORE_COMMITTED_FAILED");
+    assert.equal(failure.where, "web-wasm.company_catalog_view");
+    assert.deepEqual((failure.cause as { replacement: unknown }).replacement,
+      { kind: "committed", previousGeneration: 1, currentGeneration: 2 });
     assert.deepEqual((failure.context as { fault: unknown }).fault, { code: 3019, context: [7] });
     assert.equal(failure.generation, 2);
     f.posted.length = 0;
