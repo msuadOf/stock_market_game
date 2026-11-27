@@ -44,7 +44,7 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
   }
   // Chromium test intrinsic only in the loopback fixture. Unlike notify, this
   // observation leaves both actual mpsc wait queues undisturbed.
-  const waiters = test === 41 || test === 52 ? new Function("view", "index", "return %AtomicsNumWaitersForTesting(view, index)") : null;
+  const waiters = test === 41 || test === 52 || test === 59 ? new Function("view", "index", "return %AtomicsNumWaitersForTesting(view, index)") : null;
   const wasm = createInstance({ libos_pal: imports, env: { probe_check_waiters: checkWaiters,
     probe_wait_for_peer(word) {
       const words = new Int32Array(memory.buffer), end = performance.now() + 5000;

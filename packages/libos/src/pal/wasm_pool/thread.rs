@@ -136,6 +136,11 @@ impl RawJoin for WasmJoin {
 }
 
 impl WasmJoin {
+    #[cfg(feature = "pal-probe")]
+    pub(crate) fn probe_wait_word(&self) -> *mut u32 {
+        self.0.word.as_ptr()
+    }
+
     pub(crate) fn join_released(self) -> Result<(), RawJoinFailure> {
         self.join_inner(true)
     }
@@ -292,6 +297,10 @@ unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
     #[cfg(feature = "pal-probe")]
     super::super::contracts::exit_hook(5);
     let healthy = ROOT.compare_exchange(0, 0, Acquire, Acquire).is_ok();
+    #[cfg(feature = "pal-probe")]
+    if healthy {
+        super::super::contracts::exit_hook(6);
+    }
     let state = if healthy { BEFORE_FAULT } else { ABORTED };
     // 熔断扫描置入 SIGNAL 后无法再发布成功的退出标记，也不会覆盖其他失败终态。
     if task.word.compare_exchange(STAMPING, state, AcqRel, Acquire).is_ok() && !healthy {

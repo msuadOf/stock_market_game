@@ -256,6 +256,8 @@ pub fn pal_case(case: u32) -> u32 {
             assert!(matches!(joined, Err(JoinFailure::Transport(_))));
             assert_eq!(Platform::poll(), Some(root));
         }
+        #[cfg(target_arch = "wasm32")]
+        59 | 60 => fault_during_stamp(case == 59),
         47 => interrupt_two_joiners(),
         #[cfg(target_arch = "wasm32")]
         48 | 49 => {
@@ -476,6 +478,46 @@ fn ordered_exit(after_marker: bool, release_first: bool) {
         release();
     }
 }
+#[cfg(target_arch = "wasm32")]
+fn fault_during_stamp(join_first: bool) {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn probe_wait_for_peer(word: *mut u32);
+    }
+
+    PAUSE_AT.store(6, Release);
+    let target = spawn(|| {});
+    wait(&EXIT_GATE, 1);
+    let root = FaultRecord {
+        code: FaultCode(18),
+        thread_id: 42,
+        cascade: 0,
+    };
+    let release = || {
+        EXIT_GATE.store(2, Release);
+        Platform::wake_all(&EXIT_GATE);
+    };
+    if join_first {
+        let word = target.probe_wait_word();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let _joiner = spawn(move || {
+            tx.send(target.join()).unwrap();
+            wait(&EXIT_GATE, 2);
+        });
+        // 地址在目标执行引用释放前有效。测试探针只观察 futex 等待者，不发通知。
+        unsafe { probe_wait_for_peer(word) };
+        Platform::report(root);
+        assert_eq!(rx.recv().unwrap(), Err(RawJoinFailure::WorldAborted(root)));
+        assert_eq!(PHYSICAL.load(Acquire), 0);
+        release();
+    } else {
+        Platform::report(root);
+        release();
+        wait(&PHYSICAL, 1);
+        assert_eq!(target.join(), Err(RawJoinFailure::WorldAborted(root)));
+    }
+}
+
 static PHYSICAL: AtomicU32 = AtomicU32::new(0);
 pub fn physical_receipt() {
     PHYSICAL.store(1, Release);
