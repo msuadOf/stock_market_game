@@ -444,6 +444,7 @@ pub struct DeskState {
     /// 来源冷元数据，不另存数量、预算或资金；只随真实取号和 Closed 增删。
     repurchase_requests: BTreeMap<OrderRef, super::RepurchaseRequestKey>,
     flushed: Vec<bool>,
+    pending_ops: Vec<Vec<DeskIn>>,
     cur_tick: u64,
     #[cfg(test)]
     last_applied_start_for_test: Option<u64>,
@@ -666,6 +667,7 @@ impl DeskState {
             repurchase_out: vec![Vec::new(); n_groups],
             repurchase_requests: BTreeMap::new(),
             flushed: vec![false; n_groups],
+            pending_ops: vec![Vec::new(); n_groups],
             cur_tick: initial_tick,
             #[cfg(test)]
             last_applied_start_for_test: None,
@@ -937,6 +939,7 @@ impl DeskState {
         for f in &mut self.flushed {
             *f = false;
         }
+        self.pending_ops.iter_mut().for_each(Vec::clear);
         self.trade_facts.clear();
         self.retail_facts.clear();
         #[cfg(feature = "simulation-diagnostics")]
@@ -1203,6 +1206,35 @@ impl DeskState {
     }
 
     // ── 受理与撮合 ──
+
+    // A group's channel preserves its batch order. At the round fence, admit
+    // groups in index order before matching or allocating any order serials.
+    fn accept_group_ops(
+        &mut self,
+        tick: u64,
+        group: usize,
+        ops: Vec<DeskIn>,
+        final_flush: bool,
+    ) -> Result<bool, RuntimeError> {
+        if self.flushed[group] {
+            return Err(over("交易部收到组 final_flush 后的操作"));
+        }
+        if self.flushed.len() == 1 {
+            self.apply_ops(tick, ops)?;
+            return Ok(final_flush);
+        }
+        self.pending_ops[group].extend(ops);
+        self.flushed[group] = final_flush;
+        if !final_flush || !self.flushed.iter().all(|&done| done) {
+            return Ok(false);
+        }
+        for index in 0..self.pending_ops.len() {
+            let ops = std::mem::take(&mut self.pending_ops[index]);
+            self.apply_ops(tick, ops)?;
+        }
+        self.flushed.fill(false);
+        Ok(true)
+    }
 
     fn apply_ops(&mut self, tick: u64, ops: Vec<DeskIn>) -> Result<(), RuntimeError> {
         if self.calendar_tick.as_ref().is_some_and(|context| {
@@ -3974,64 +4006,49 @@ fn process_msg(
             crate::verification_evidence::enter_phase(
                 crate::session::pipeline::TickPhase::StockProcessing,
             );
-            state.apply_ops(tick, ops)?;
-            if final_flush {
-                if state.flushed[g] {
-                    return Err(RuntimeError::ProtocolInvariant {
-                        detail: format!(
-                            "交易部 {} 组 {group} 第 ({tick},{round}) 轮重复 final_flush",
-                            state.setup.stock
-                        ),
-                    });
-                }
-                state.flushed[g] = true;
-                if state.flushed.iter().all(|&f| f) {
-                    for f in &mut state.flushed {
-                        *f = false;
-                    }
-                    // 行情收尾 → 实体批次 flush（先于 DeskReport，因果基石）→ 上报。
-                    state.finish_round(tick)?;
-                    let receipts_detail: Vec<DeskReceipt> = state
-                        .receipts_out
-                        .iter()
-                        .flat_map(|b| b.iter().copied())
-                        .collect();
-                    let (entities_out, fills_out, receipts_out) =
-                        state.flush_batches(group_txs, tick, round)?;
-                    let report = DeskReport {
-                        stock: state.setup.stock,
-                        tick,
-                        round,
-                        resting_count: state.resting_count,
-                        entities_out,
-                        receipts_out,
-                        committed_hash: state.committed_hash,
-                        fills_out,
-                        last_price: state.market.last_price,
-                        day_high: state.market.day_high,
-                        day_low: state.market.day_low,
-                        volume_today: state.market.volume_today,
-                        trade_count: state.market.trade_count,
-                        fee_sink: state.fee_sink,
-                        view: state.public_snapshot_arc(tick)?,
-                        trades: std::mem::take(&mut state.trade_facts),
-                        retail: std::mem::take(&mut state.retail_facts),
-                        #[cfg(feature = "simulation-diagnostics")]
-                        causal: std::mem::take(&mut state.causal_facts),
-                        lifecycle: std::mem::take(&mut state.lifecycle_facts),
-                        receipts_out_list: receipts_detail,
-                        auction: std::mem::take(&mut state.auction_facts),
-                        // P2-3：在途单观察面随报告上行（组装与 DeskResting
-                        // 应答同源——EchoResting 应答处同式，见该分支）。
-                        resting_orders: state.resting_snapshot_arc(),
-                        next_serial: state.next_serial,
-                    };
-                    up_tx.send(UpMsg::DeskReport(report)).map_err(|_| {
-                        RuntimeError::SendFailed {
-                            detail: format!("交易部 {} DeskReport 发送失败", state.setup.stock),
-                        }
+            if state.accept_group_ops(tick, g, ops, final_flush)? {
+                // 行情收尾 → 实体批次 flush（先于 DeskReport，因果基石）→ 上报。
+                state.finish_round(tick)?;
+                let receipts_detail: Vec<DeskReceipt> = state
+                    .receipts_out
+                    .iter()
+                    .flat_map(|b| b.iter().copied())
+                    .collect();
+                let (entities_out, fills_out, receipts_out) =
+                    state.flush_batches(group_txs, tick, round)?;
+                let report = DeskReport {
+                    stock: state.setup.stock,
+                    tick,
+                    round,
+                    resting_count: state.resting_count,
+                    entities_out,
+                    receipts_out,
+                    committed_hash: state.committed_hash,
+                    fills_out,
+                    last_price: state.market.last_price,
+                    day_high: state.market.day_high,
+                    day_low: state.market.day_low,
+                    volume_today: state.market.volume_today,
+                    trade_count: state.market.trade_count,
+                    fee_sink: state.fee_sink,
+                    view: state.public_snapshot_arc(tick)?,
+                    trades: std::mem::take(&mut state.trade_facts),
+                    retail: std::mem::take(&mut state.retail_facts),
+                    #[cfg(feature = "simulation-diagnostics")]
+                    causal: std::mem::take(&mut state.causal_facts),
+                    lifecycle: std::mem::take(&mut state.lifecycle_facts),
+                    receipts_out_list: receipts_detail,
+                    auction: std::mem::take(&mut state.auction_facts),
+                    // P2-3：在途单观察面随报告上行（组装与 DeskResting
+                    // 应答同源——EchoResting 应答处同式，见该分支）。
+                    resting_orders: state.resting_snapshot_arc(),
+                    next_serial: state.next_serial,
+                };
+                up_tx
+                    .send(UpMsg::DeskReport(report))
+                    .map_err(|_| RuntimeError::SendFailed {
+                        detail: format!("交易部 {} DeskReport 发送失败", state.setup.stock),
                     })?;
-                }
             }
         }
         DeskMsg::Abort { tick } => {

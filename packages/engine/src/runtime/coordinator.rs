@@ -334,6 +334,12 @@ pub(crate) fn converge_round(
             }
         }
     }
+    // Producer-local order is meaningful; arrival order between producers is not.
+    desk_auction.sort_by_key(|fact| fact.stock);
+    desk_trades.sort_by_key(|fact| fact.stock);
+    desk_lifecycle.sort_by_key(|fact| fact.stock);
+    desk_receipts.sort_by_key(|fact| fact.order.0);
+    group_rejections.sort_by_key(|fact| fact.owner.0);
     retail_fragments.sort_unstable_by_key(|(stock, _)| *stock);
     let retail = retail_fragments
         .into_iter()
