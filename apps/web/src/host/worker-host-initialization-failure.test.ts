@@ -17,7 +17,9 @@ test("初始化prefix结构化failure拒绝时保留完整HostFailure并清理Wo
     assert.equal(f.workers.length, 1);
     assert.equal(f.configured, 0, "prefix failure 必须发生在 engine substrate configured 之前");
     assert.equal(f.workers[0].sent.some((item) => item.type === "create" || item.type === "restoreInitial"), false, "prefix failure 前不得开始首建或初始恢复");
-    f.workers[0].emit(rawFailure);
+    const engine = f.workers[0];
+    engine.emit({ ...rawFailure, generation: 0, engineQuiescent: "initialization-failed", memoryAllocation: "not-allocated" });
+    engine.emit({ type: "engineLifecycle", instanceId: engine.instanceId, state: "unallocated" });
     await assert.rejects(creating, (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.equal(error.message, "WASM_RESTORE_TOPOLOGY @ facade-engine-initialize.initial-archive: 日终存档前缀拓扑失败");

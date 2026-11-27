@@ -1,3 +1,4 @@
+import { WASM_SHUTDOWN_BUDGET_MS } from "./wasm-shutdown-budget.ts";
 import { defaultCatalogFixture, catalogWorkerFixture } from "./catalog-test-fixture.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -841,7 +842,7 @@ test("Worker reportError 的 error 事件交付完整主错，强制终止不冒
     await drainW1();
     assert.equal(worker.terminations, 0, "诊断期限前不得强制终止");
     assert.deepEqual(releases, []);
-    f.clock.advance(2001);
+    f.clock.advance(WASM_SHUTDOWN_BUDGET_MS + 1);
     await drainW1();
     await rejected;
     assert.deepEqual(failures.map((value) => {

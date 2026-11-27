@@ -274,13 +274,15 @@ test("control client同代新物理epoch使用新port，旧业务端不可继续
   await withClient(async(client,worker,failures)=>{
     worker.emit({type:"configured",instanceId:client.instanceId});
     const firstChannel=new MessageChannel(),secondChannel=new MessageChannel();
-    const word=new Int32Array(new SharedArrayBuffer(4));
+    const word=new Int32Array(new SharedArrayBuffer(8), 4, 1);
     try {
       const first=client.bindPublisher(1,1,4);
       worker.emit({type:"publisherBound",instanceId:client.instanceId,requestId:worker.sent.at(-1)!.requestId,publisherEpoch:1,previousPublisherEpoch:0,controlSignal:word,port:firstChannel.port1});
+      assert.deepEqual(failures, []);
       const retired=await first;
       const second=client.bindPublisher(1,1,4);
       worker.emit({type:"publisherBound",instanceId:client.instanceId,requestId:worker.sent.at(-1)!.requestId,publisherEpoch:2,previousPublisherEpoch:1,controlSignal:word,port:secondChannel.port1});
+      assert.deepEqual(failures, []);
       assert.notEqual(await second,retired);
       worker.emit({type:"publisherObserverFailure",instanceId:client.instanceId,publisherEpoch:1,generation:1,message:"迟到旧物理实例故障"});
       assert.throws(()=>retired.postMessage({late:true}),/关闭/);
@@ -300,6 +302,7 @@ test("同代publisher重建不清除writing tombstone，不建立新物理Worker
     assert.equal(publishers.length,1);
     assert.equal(Atomics.load(words,4712/4),1,"不能清除首故障记录来冒充健康重建");
     assert.equal(posted.filter(value=>value.type==="publisherBound").length,1);
-    assert.ok(posted.some(value=>value.type==="failure"));
+    assert.ok(posted.some(value => value.type === "failurePending"), "故障记录必须启动有界诊断");
+    assert.equal(posted.some(value => value.type === "terminal"), false, "诊断结束前不得发出终态");
   },"publisher");
 });

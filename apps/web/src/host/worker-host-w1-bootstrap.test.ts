@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { WASM_SHUTDOWN_BUDGET_MS } from "./wasm-shutdown-budget.ts";
 import test from "node:test";
 import { drain, fixture, setup } from "./worker-host-w1.test-support.ts";
 import { commandDayEndArchiveFixture } from "../app/command-host-test-fixture.ts";
@@ -149,7 +150,7 @@ for (const initial of ["create", "restoreInitial"] as const) {
       if (rejected.status !== "rejected") throw new Error("重复 ready 没有拒绝初始化");
       assert.match(String(rejected.error), /初始化阶段顺序无效/);
       // restoreInitial fixture 尚无 handle，清理须经过控制层的 bounded shutdown deadline。
-      f.clock.advance(2001); await drain();
+      f.clock.advance(WASM_SHUTDOWN_BUDGET_MS + 1); await drain();
       assert.equal(engine.sent.filter(message => message.type === initial).length, 1);
       assert.ok(f.workers.every(worker => worker.terminations === 1));
       assert.ok(f.workers.every(worker => worker.listenerCount() === 0));
