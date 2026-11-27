@@ -230,6 +230,29 @@ test("远程读档HTTP响应丢失后，重同步新generation仍先确认已提
   } finally { await context.host.dispose(); }
 });
 
+test("远程读档结果未知时，同代基线不安装配置也不解除读档围栏", options, async () => {
+  let restores = 0;
+  let requests = 0;
+  const context = await fixture(async () => {
+    requests++;
+    throw new Error("响应丢失");
+  }, true);
+  const generations: string[] = [];
+  try {
+    await context.host.start(update => { generations.push(update.generation); });
+    context.receive(0, baseline);
+    await assert.rejects(context.host.load({}, () => { restores++; }), /提交结果未知/);
+
+    const refreshing = context.host.refreshBaseline();
+    context.receive(0, baseline);
+    await refreshing;
+    assert.deepEqual(generations, ["1", "1"]);
+    await assert.rejects(context.host.load({}, () => { restores++; }), /先刷新权威基线/);
+    assert.equal(restores, 0);
+    assert.equal(requests, 1, "同代基线不得放行第二次 HTTP 读档");
+  } finally { await context.host.dispose(); }
+});
+
 test("远程读档明确未受理时配置不变并允许直接重试", options, async () => {
   let requests = 0;
   const context = await fixture(async () => {
