@@ -149,7 +149,7 @@ pub struct WorkerHandle<T>(JoinHandle<T>);
 #[cfg(target_family = "wasm")]
 mod pooled {
     use super::*;
-    use crate::pal::{Platform, RawJoin, RawThread, RawThreadConfig};
+    use crate::pal::{Platform, RawThread, RawThreadConfig};
     use std::cell::UnsafeCell;
     use std::sync::Arc;
 
@@ -187,7 +187,7 @@ mod pooled {
 
         pub fn join(self) -> Result<T, JoinFailure> {
             self.thread
-                .join()
+                .join_released()
                 .map_err(|e| JoinFailure::Transport(io::Error::other(format!("{e:?}"))))?;
             Arc::into_inner(self.result)
                 .expect("物理退出前必须释放线程的结果引用")

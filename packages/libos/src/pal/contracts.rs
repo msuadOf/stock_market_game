@@ -237,10 +237,10 @@ pub fn pal_case(case: u32) -> u32 {
             );
         }
         #[cfg(target_arch = "wasm32")]
-        54 => {
+        53 | 54 => {
             use crate::thread_facade::{JoinFailure, WorkerHandle};
-            // 在 STAMPING 写入后暂停，验证熔断能结束 join 等待。
-            PAUSE_AT.store(5, Release);
+            // 53 阻塞在 stamp 之后，54 阻塞在 STAMPING 写入之后。
+            PAUSE_AT.store(if case == 53 { 2 } else { 5 }, Release);
             let target = WorkerHandle::spawn("physical-exit".into(), || 42).unwrap();
             wait(&EXIT_GATE, 1);
             let root = FaultRecord {

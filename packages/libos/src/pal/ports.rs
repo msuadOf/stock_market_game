@@ -148,6 +148,8 @@ pub(crate) enum RawJoinFailure {
     Forbidden(WaitForbidden),
     /// 全局熔断打断等待。消费句柄后，平台仍负责释放宿主线程资源。
     WorldAborted(FaultRecord),
+    /// WASM 已确认逻辑完成与 TLS 清理，故障打断了物理退出回执。
+    PhysicalExitUnconfirmed(FaultRecord),
 }
 
 /// 1:1 阻塞线程的创建与汇合。

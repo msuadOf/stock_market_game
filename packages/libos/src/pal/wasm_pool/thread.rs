@@ -131,12 +131,16 @@ impl RawJoin for WasmJoin {
         self.0.returned.load(Acquire)
     }
     fn join(self) -> Result<(), RawJoinFailure> {
-        self.join_inner()
+        self.join_inner(false)
     }
 }
 
 impl WasmJoin {
-    fn join_inner(self) -> Result<(), RawJoinFailure> {
+    pub(crate) fn join_released(self) -> Result<(), RawJoinFailure> {
+        self.join_inner(true)
+    }
+
+    fn join_inner(self, require_release: bool) -> Result<(), RawJoinFailure> {
         if CURRENT.get() == Arc::as_ptr(&self.0) {
             return Err(RawJoinFailure::SelfJoin);
         }
@@ -158,6 +162,9 @@ impl WasmJoin {
                             continue;
                         }
                         return match observed & !SIGNAL {
+                            BEFORE_FAULT if require_release => {
+                                Err(RawJoinFailure::PhysicalExitUnconfirmed(root))
+                            }
                             BEFORE_FAULT => Ok(()),
                             _ => Err(RawJoinFailure::WorldAborted(root)),
                         };
