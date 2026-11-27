@@ -2225,7 +2225,14 @@ fn validate_plan_contract(context: &SaveValidationContext) -> Result<(), Session
             SessionError::InvalidSave(ValidationFault::new(2141, plan_id.error_context_with([0])))
         })?;
         if let crate::plans::PlanTarget::ShareCount(target) = plan.target() {
-            if target == 0 || plan.filled_qty() > target {
+            // 同向修订可以下调目标并取消计划，此时已成交数量仍须保留。
+            let cancelled_after_revision = matches!(
+                plan.status(),
+                crate::plans::PlanStatus::Terminated {
+                    reason: crate::plans::TerminationReason::Cancelled,
+                }
+            ) && plan.last_revision().is_some_and(|revision| revision.version == plan.version());
+            if target == 0 || (plan.filled_qty() > target && !cancelled_after_revision) {
                 // fault2144：计划份额目标/进度非法；仅身份前缀。
                 return Err(SessionError::InvalidSave(ValidationFault::new(
                     2144,

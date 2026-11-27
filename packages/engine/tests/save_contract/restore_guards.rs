@@ -39,6 +39,83 @@ fn baseline() -> serde_json::Value {
         .clone()
 }
 
+#[test]
+fn restore_preserves_cancelled_plan_revised_below_its_fills() {
+    use engine::plans::{PlanEvent, PlanRevision, PlanStatus, RevisionReason, TerminationReason};
+    use engine::OrderId;
+    use serde_json::json;
+
+    let mut save: engine::session::SaveSlot = serde_json::from_value(baseline()).unwrap();
+    let id = save.plans.plan_ids().next().unwrap();
+    save.plans
+        .apply(
+            id,
+            PlanEvent::ChildOrderAccepted {
+                order_id: OrderId(1),
+                trading_day: 0,
+            },
+        )
+        .unwrap();
+    save.plans
+        .apply(
+            id,
+            PlanEvent::ChildOrderFilled {
+                order_id: OrderId(1),
+                qty: 60,
+                child_complete: true,
+                trading_day: 0,
+            },
+        )
+        .unwrap();
+    let plan = save.plans.plan(id).unwrap();
+    let revision = PlanRevision {
+        reason: RevisionReason::SignalShift,
+        trading_day: 0,
+        direction: plan.direction(),
+        target: PlanTarget::ShareCount(40),
+        opinion: plan.opinion(),
+        confidence_bp: plan.confidence_bp(),
+        urgency: plan.urgency(),
+        below_filled_rationale: Some(TerminationReason::Cancelled),
+    };
+    save.plans
+        .apply(id, PlanEvent::Revised { revision })
+        .unwrap();
+    let cancelled = PlanStatus::Terminated {
+        reason: TerminationReason::Cancelled,
+    };
+
+    let wire = serde_json::to_value(save).unwrap();
+    let parsed = decode_save_slot(
+        &serde_json::to_vec(&wire).unwrap(),
+        &SaveDecodeLimits::default(),
+    )
+    .unwrap();
+    let restored = GameSession::restore(&parsed).unwrap().save().unwrap();
+    let plan = restored.plans.plan(id).unwrap();
+    assert_eq!(plan.status(), cancelled);
+    assert_eq!(plan.filled_qty(), 60);
+    assert_eq!(plan.target(), PlanTarget::ShareCount(40));
+    assert_eq!(
+        plan.last_revision().unwrap().reason,
+        RevisionReason::SignalShift
+    );
+
+    for (field, value) in [
+        ("status", json!("Active")),
+        ("target", json!({"ShareCount": 0})),
+        ("last_revision", json!(null)),
+    ] {
+        let mut corrupt = wire.clone();
+        corrupt["plans"]["plans"][0]["Investor"][field] = value;
+        let parsed = serde_json::from_value(corrupt).unwrap();
+        assert!(
+            matches!(GameSession::restore(&parsed), Err(SessionError::InvalidSave(fault)) if fault.code == 2144),
+            "损坏的 {field} 应以 fault2144 拒绝"
+        );
+    }
+}
+
 /// 完整解码边界断言：语义篡改（serde 自定义校验拒绝）统一落 fault2080
 /// （8447ecd6 错误契约数值化；语义错误的专用码登记为 C 批待办）。
 fn assert_decode_rejects_with_fault2080(wire: &serde_json::Value) {
