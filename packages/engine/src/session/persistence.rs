@@ -2187,6 +2187,27 @@ fn validate_personal_states(context: &SaveValidationContext) -> Result<(), Sessi
     Ok(())
 }
 
+// 同向修订可下调目标并取消计划，保留累计成交。终态必须与该次修订一同落地。
+fn matches_cancelled_revision(plan: &crate::plans::TradingPlan) -> bool {
+    matches!(
+        plan.status(),
+        crate::plans::PlanStatus::Terminated {
+            reason: crate::plans::TerminationReason::Cancelled,
+        }
+    ) && plan.active_child_order_id().is_none()
+        && plan.execution().is_none()
+        && plan.last_revision().is_some_and(|revision| {
+            let review = plan.review();
+            revision.version > 1
+                && revision.version == plan.version()
+                && (plan.created_trading_day()..=plan.last_valid_trading_day())
+                    .contains(&revision.trading_day)
+                && revision.trading_day == plan.last_event_trading_day()
+                && revision.trading_day == review.last_review_trading_day
+                && plan.opinion().signal_score_bp == review.last_review_signal_score_bp
+        })
+}
+
 /// 计划契约校验：计划引用域、链接母单互洽、待应用事实队列。
 fn validate_plan_contract(context: &SaveValidationContext) -> Result<(), SessionError> {
     let save = context.save;
@@ -2225,18 +2246,7 @@ fn validate_plan_contract(context: &SaveValidationContext) -> Result<(), Session
             SessionError::InvalidSave(ValidationFault::new(2141, plan_id.error_context_with([0])))
         })?;
         if let crate::plans::PlanTarget::ShareCount(target) = plan.target() {
-            // 同向修订可以下调目标并取消计划，此时已成交数量仍须保留。
-            let cancelled_after_revision = matches!(
-                plan.status(),
-                crate::plans::PlanStatus::Terminated {
-                    reason: crate::plans::TerminationReason::Cancelled,
-                }
-            ) && plan.last_revision().is_some_and(|revision| {
-                revision.version > 1
-                    && revision.version == plan.version()
-                    && revision.trading_day == plan.last_event_trading_day()
-            });
-            if target == 0 || (plan.filled_qty() > target && !cancelled_after_revision) {
+            if target == 0 || (plan.filled_qty() > target && !matches_cancelled_revision(plan)) {
                 // fault2144：计划份额目标/进度非法；仅身份前缀。
                 return Err(SessionError::InvalidSave(ValidationFault::new(
                     2144,

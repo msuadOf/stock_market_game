@@ -72,7 +72,7 @@ fn restore_preserves_cancelled_plan_revised_below_its_fills() {
     let plan = save.plans.plan(id).unwrap();
     let revision = PlanRevision {
         reason: RevisionReason::SignalShift,
-        trading_day: 0,
+        trading_day: 1,
         direction: plan.direction(),
         target: PlanTarget::ShareCount(40),
         opinion: plan.opinion(),
@@ -102,7 +102,7 @@ fn restore_preserves_cancelled_plan_revised_below_its_fills() {
         plan.last_revision(),
         Some(RevisionRecord {
             version: 2,
-            trading_day: 0,
+            trading_day: 1,
             reason: RevisionReason::SignalShift,
         })
     );
@@ -111,6 +111,18 @@ fn restore_preserves_cancelled_plan_revised_below_its_fills() {
         ("status", json!("Active")),
         ("target", json!({"ShareCount": 0})),
         ("last_revision", json!(null)),
+        ("horizon_trading_days", json!(1)),
+        ("last_event_trading_day", json!(2)),
+        ("active_child_order_id", json!(1)),
+        (
+            "execution",
+            json!({
+                "child_qty": 10,
+                "limit_price": "1000",
+                "expires_market_minute": 60,
+                "active_child_remaining_qty": null
+            }),
+        ),
     ] {
         let mut corrupt = wire.clone();
         corrupt["plans"]["plans"][0]["Investor"][field] = value;
@@ -120,7 +132,24 @@ fn restore_preserves_cancelled_plan_revised_below_its_fills() {
             "损坏的 {field} 应以 fault2144 拒绝"
         );
     }
-    for (version, revision_version, revision_day) in [(1, 1, 0), (2, 2, 1), (2, 3, 0)] {
+    for (field, value) in [
+        ("last_review_trading_day", json!(0)),
+        ("last_review_signal_score_bp", json!(0)),
+    ] {
+        let mut corrupt = wire.clone();
+        corrupt["plans"]["plans"][0]["Investor"]["review"][field] = value;
+        let parsed = serde_json::from_value(corrupt).unwrap();
+        assert!(
+            matches!(GameSession::restore(&parsed), Err(SessionError::InvalidSave(fault)) if fault.code == 2144),
+            "损坏的 review.{field} 应以 fault2144 拒绝"
+        );
+    }
+    // 开户日晚于修订日也使复核基线非法，因此在反序列化边界即被拒绝。
+    let mut corrupt = wire.clone();
+    corrupt["plans"]["plans"][0]["Investor"]["created_trading_day"] = json!(2);
+    assert_decode_rejects_with_fault2080(&corrupt);
+
+    for (version, revision_version, revision_day) in [(1, 1, 1), (2, 2, 2), (2, 3, 1)] {
         let mut corrupt = wire.clone();
         let plan = &mut corrupt["plans"]["plans"][0]["Investor"];
         plan["version"] = json!(version);
