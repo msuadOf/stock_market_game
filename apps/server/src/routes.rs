@@ -2327,6 +2327,7 @@ impl WsPublisherConnection {
     async fn wait_push_or_barrier(&mut self, held: bool) -> FrameAction {
         loop {
             let epoch = self.pump.signal().load();
+            let observer_closed = self.pump.signal().is_closed();
             if let Some(action) = self.take_terminal(held || self.awaiting_resync) {
                 return action;
             }
@@ -2341,6 +2342,11 @@ impl WsPublisherConnection {
                     FrameAction::Ignored => continue,
                     action => return action,
                 }
+            }
+            if observer_closed {
+                // This observer can no longer wake us. Keep the socket receptive
+                // to commands (including Resync) instead of polling a closed signal.
+                return std::future::pending().await;
             }
             self.pump.signal().wait_for_change(epoch).await;
         }
