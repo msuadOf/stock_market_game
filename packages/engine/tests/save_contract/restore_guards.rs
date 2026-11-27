@@ -41,7 +41,9 @@ fn baseline() -> serde_json::Value {
 
 #[test]
 fn restore_preserves_cancelled_plan_revised_below_its_fills() {
-    use engine::plans::{PlanEvent, PlanRevision, PlanStatus, RevisionReason, TerminationReason};
+    use engine::plans::{
+        PlanEvent, PlanRevision, PlanStatus, RevisionReason, RevisionRecord, TerminationReason,
+    };
     use engine::OrderId;
     use serde_json::json;
 
@@ -97,8 +99,12 @@ fn restore_preserves_cancelled_plan_revised_below_its_fills() {
     assert_eq!(plan.filled_qty(), 60);
     assert_eq!(plan.target(), PlanTarget::ShareCount(40));
     assert_eq!(
-        plan.last_revision().unwrap().reason,
-        RevisionReason::SignalShift
+        plan.last_revision(),
+        Some(RevisionRecord {
+            version: 2,
+            trading_day: 0,
+            reason: RevisionReason::SignalShift,
+        })
     );
 
     for (field, value) in [
@@ -112,6 +118,18 @@ fn restore_preserves_cancelled_plan_revised_below_its_fills() {
         assert!(
             matches!(GameSession::restore(&parsed), Err(SessionError::InvalidSave(fault)) if fault.code == 2144),
             "损坏的 {field} 应以 fault2144 拒绝"
+        );
+    }
+    for (version, revision_version, revision_day) in [(1, 1, 0), (2, 2, 1), (2, 3, 0)] {
+        let mut corrupt = wire.clone();
+        let plan = &mut corrupt["plans"]["plans"][0]["Investor"];
+        plan["version"] = json!(version);
+        plan["last_revision"]["version"] = json!(revision_version);
+        plan["last_revision"]["trading_day"] = json!(revision_day);
+        let parsed = serde_json::from_value(corrupt).unwrap();
+        assert!(
+            matches!(GameSession::restore(&parsed), Err(SessionError::InvalidSave(fault)) if fault.code == 2144),
+            "错误的修订记录应以 fault2144 拒绝：{version}/{revision_version}/{revision_day}"
         );
     }
 }

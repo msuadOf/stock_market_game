@@ -2231,7 +2231,11 @@ fn validate_plan_contract(context: &SaveValidationContext) -> Result<(), Session
                 crate::plans::PlanStatus::Terminated {
                     reason: crate::plans::TerminationReason::Cancelled,
                 }
-            ) && plan.last_revision().is_some_and(|revision| revision.version == plan.version());
+            ) && plan.last_revision().is_some_and(|revision| {
+                revision.version > 1
+                    && revision.version == plan.version()
+                    && revision.trading_day == plan.last_event_trading_day()
+            });
             if target == 0 || (plan.filled_qty() > target && !cancelled_after_revision) {
                 // fault2144：计划份额目标/进度非法；仅身份前缀。
                 return Err(SessionError::InvalidSave(ValidationFault::new(
