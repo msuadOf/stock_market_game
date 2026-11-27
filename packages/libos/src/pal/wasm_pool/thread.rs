@@ -131,6 +131,12 @@ impl RawJoin for WasmJoin {
         self.0.returned.load(Acquire)
     }
     fn join(self) -> Result<(), RawJoinFailure> {
+        self.join_inner()
+    }
+}
+
+impl WasmJoin {
+    fn join_inner(self) -> Result<(), RawJoinFailure> {
         if CURRENT.get() == Arc::as_ptr(&self.0) {
             return Err(RawJoinFailure::SelfJoin);
         }
