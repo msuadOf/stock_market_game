@@ -266,11 +266,13 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     if (!isCurrentRemoteBaseline(update)) throw new Error("远程权威基线回卷已安装的 generation/tick/seq");
     if (publisher.baselineForRead()?.generation !== update.generation) authorityTerminal = null;
     publisher.installBaseline(update, () => reports.invalidate());
+    const restore = pendingRestore;
+    const replacementObserved = restore !== null && update.generation !== restore.generation;
+    // Install the restored setup before the consumer sees the new baseline.
+    if (replacementObserved && restore.generation !== null) restore.notify();
+    // The baseline must still be accepted before writes can resume.
     if (!deliver(update)) return false;
-    if (pendingRestore !== null) {
-      if (pendingRestore.generation !== null && update.generation !== pendingRestore.generation) pendingRestore.notify();
-      if (pendingRestore.awaitingAuthority && pendingRestore.generation !== update.generation) pendingRestore = null;
-    }
+    if (replacementObserved && restore.awaitingAuthority && pendingRestore === restore) pendingRestore = null;
     if (restoreFloor !== null && BigInt(update.generation) >= BigInt(restoreFloor)) restoreFloor = null;
     lastRemoteCursor = { generation: update.generation, tick: update.snapshot.tick, seq: update.snapshot.seq };
     baselineDelivered = callback !== null;
