@@ -108,7 +108,7 @@ test("Web plans compile real TypeScript, shared WASM and Rust web-ui, without fi
     const assertPlanPathsAndEnvironment = (candidate) => {
       assertWebPlanDoesNotRunPreviewOrRegression(candidate);
       assert.equal(candidate.work, path.join(candidate.root, "target/build-work", `${target}-fixture`));
-      assert.equal(candidate.frontend, path.join(candidate.work, "web"));
+      assert.equal(candidate.frontend, path.join(candidate.work, "apps/web"));
       assert.equal(candidate.frontendDist, path.join(candidate.frontend, "dist"));
       assert.equal(candidate.wasmPackage, path.join(candidate.root, "apps/web-wasm/wasm-pack-output/fixture/wasm/pkg"));
       assert.equal(candidate.wasmRoot, path.join(candidate.root, "apps/web-wasm/wasm-pack-output/fixture"));
@@ -328,6 +328,11 @@ test("fresh frontend staging excludes old assets, keeps TS build-info local, and
     await mkdir(plan.work, { recursive: true });
     await mkdir(plan.wasmPackage, { recursive: true });
     await writeFile(path.join(plan.wasmPackage, "web_wasm.js"), "fresh wasm glue");
+    await mkdir(path.join(root, "packages/libos/browser"), { recursive: true });
+    await mkdir(path.join(root, "packages/libos/tools"), { recursive: true });
+    for (const filename of ["pal-instance-glue.mjs", "pal-instance-glue.d.mts"]) {
+      await writeFile(path.join(root, "packages/libos/tools", filename), "export {};\n");
+    }
     await stageFrontend(plan);
     assert.equal(await readFile(path.join(plan.frontend, "wasm-pkg/web_wasm.js"), "utf8"), "fresh wasm glue");
     for (const name of ["dist", "wasm-diagnostics-pkg", ".env.production", "wasm-pkg/stale", "node_modules/.tmp"]) {
@@ -626,11 +631,11 @@ test("native UI 构建在 wasm-pack 修改 LICENSE 后停止，不运行 Cargo �
     await mkdir(path.join(root, "packages/libos/src"), { recursive: true });
     await mkdir(path.join(root, ".cargo"), { recursive: true });
     await mkdir(path.join(root, "apps/web-wasm/.cargo"), { recursive: true });
-    await writeFile(path.join(root, "apps/web-wasm/Cargo.toml"), '[package]\nlicense-file = "../../LICENSE"\n');
+    await writeFile(path.join(root, "apps/web-wasm/Cargo.toml"), '[package]\nlicense-file = "../../LICENSE"\n[dependencies]\nwasm-bindgen = "=0.2.122"\n');
     await writeFile(path.join(root, "packages/engine/Cargo.toml"), "[package]\n");
     await writeFile(path.join(root, "packages/libos/Cargo.toml"), "[package]\n");
     await writeFile(path.join(root, "Cargo.toml"), "[workspace]\n");
-    await writeFile(path.join(root, "Cargo.lock"), "version = 4\n");
+    await writeFile(path.join(root, "Cargo.lock"), 'version = 4\n[[package]]\nname = "wasm-bindgen"\nversion = "0.2.122"\n');
     await writeFile(path.join(root, "rust-toolchain.toml"), "[toolchain]\nchannel = \"nightly-2026-09-05\"\n");
     await writeFile(path.join(root, ".cargo/config.toml"), "[build]\n");
     await writeFile(path.join(root, "apps/web-wasm/.cargo/config.toml"), "[build]\n");
@@ -671,6 +676,11 @@ test("正式 stageFrontend 布局通过命令显式定位同 bytes 的共享 met
     await mkdir(plan.work, { recursive: true });
     await mkdir(plan.wasmPackage, { recursive: true });
     await writeFile(path.join(plan.wasmPackage, "web_wasm.js"), "fixture glue");
+    await mkdir(path.join(root, "packages/libos/browser"), { recursive: true });
+    await mkdir(path.join(root, "packages/libos/tools"), { recursive: true });
+    for (const filename of ["pal-instance-glue.mjs", "pal-instance-glue.d.mts"]) {
+      await writeFile(path.join(root, "packages/libos/tools", filename), "export {};\n");
+    }
     await stageFrontend(plan);
     const vite = plan.commands.find(({ args }) => args.some((arg) => arg.endsWith("vite.js")));
     const moduleUrl = pathToFileURL(path.join(plan.frontend, "config/wasm-package-capability.ts")).href;

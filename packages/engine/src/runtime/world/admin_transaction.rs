@@ -1767,7 +1767,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn admin_cleanup_unwind_wakes_workers_before_join_and_keeps_primary_panic() {
         let mut w = World::spawn(
             spec(),
@@ -2351,7 +2351,7 @@ mod tests {
 #[cfg(test)]
 mod information_tests;
 
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, libos_native))]
 mod calendar_information_intersection_tests;
 
 #[cfg(test)]

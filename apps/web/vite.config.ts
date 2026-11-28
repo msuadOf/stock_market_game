@@ -1,3 +1,4 @@
+import { poolAdapterPlugin } from "./config/pool-adapter.ts"
 import { defineConfig, type PluginOption } from 'vite'
 import react from '@vitejs/plugin-react'
 import { createRequire } from 'node:module'
@@ -37,7 +38,7 @@ function crossOriginIsolation(): PluginOption {
 }
 
 export default defineConfig({
-  plugins: [react(), crossOriginIsolation(), diagnosticsGluePlugin({ packageDirectory: process.env.STOCK_GAME_DIAGNOSTICS_PKG }), wasmPackageCapabilityPlugin()],
+  plugins: [poolAdapterPlugin(), react(), crossOriginIsolation(), diagnosticsGluePlugin({ packageDirectory: process.env.STOCK_GAME_DIAGNOSTICS_PKG }), wasmPackageCapabilityPlugin()],
   assetsInclude: ['**/*.wasm'],
   resolve: {
     alias: [

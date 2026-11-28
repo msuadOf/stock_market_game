@@ -1,8 +1,10 @@
 //! wasm 三收件入口的实际装配；显式 settings 与同 memory 的单向宿主 abort 分离于 tick Abort。
 use super::wasm_mechanism::{self, WaitConfig, WaitFailure as PollFailure, WaitRuntime};
-use super::{SpinConfig, WaitFailure};
+#[cfg(feature = "verification-harness")]
+use super::WaitObserver;
+use super::{SpinConfig, WaitFailure, WaitWordLayout};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -10,6 +12,12 @@ use std::time::Duration;
 static SETTINGS: OnceLock<WaitConfig> = OnceLock::new();
 // AtomicBool 只允许宿主使用同 memory 的 Uint8Array 原子写入 1；绝不以 Int32Array 跨字覆盖。
 static GLOBAL_ABORT: AtomicBool = AtomicBool::new(false);
+
+// Both the supervisor and a fatal PAL fault permanently close this memory's
+// receive path. Writer-side publication keeps one check on the hot path.
+pub(crate) fn abort_receivers() {
+    GLOBAL_ABORT.store(true, Ordering::SeqCst);
+}
 
 /// 所有时长单位为微秒；首次 World spawn/收件前显式调用，同实例不允许重复或重置。
 /// 引擎不选生产政策值，调用者须明确给出 spin/quiet/fine/coarse。
@@ -44,12 +52,6 @@ pub fn require_wait_initialized() -> Result<(), String> {
     settings().map(|_| ())
 }
 
-/// 宿主只能对 address 的 bytes=1 字节原子写入 1；不提供复位接口，不能唤醒裸 mpsc recv。
-pub struct WaitWordLayout {
-    pub address: u32,
-    pub bytes: u32,
-}
-
 pub fn wasm_wait_abort_layout() -> Result<WaitWordLayout, String> {
     require_wait_initialized()?;
     assert_eq!(
@@ -70,15 +72,8 @@ pub fn wasm_wait_death_layout() -> Result<WaitWordLayout, String> {
     Ok(WaitWordLayout { address, bytes: 4 })
 }
 
-#[cfg(feature = "verification-harness")]
-pub trait WaitObserver {
-    fn note_sleep(&self);
-    fn note_spin(&self);
-    fn note_raw_recv_selected(&self);
-}
-
 struct Runtime<'a> {
-    started: crate::clock::Instant,
+    started: Duration,
     #[cfg(feature = "verification-harness")]
     probe: Option<&'a dyn WaitObserver>,
     #[cfg(not(feature = "verification-harness"))]
@@ -87,7 +82,7 @@ struct Runtime<'a> {
 impl Runtime<'_> {
     fn new() -> Self {
         Self {
-            started: crate::clock::Instant::now(),
+            started: raw_sample(),
             #[cfg(feature = "verification-harness")]
             probe: None,
             #[cfg(not(feature = "verification-harness"))]
@@ -95,17 +90,25 @@ impl Runtime<'_> {
         }
     }
 }
+// 只比较当前 Worker 的原始样本。跨 Worker 的 Instant 单调钳位会隐藏本地回退。
+#[inline]
+fn raw_sample() -> Duration {
+    Duration::from_nanos(crate::clock::shared_line_nanos())
+}
+
 impl WaitRuntime for Runtime<'_> {
     #[inline]
     fn now(&self) -> Duration {
-        crate::clock::Instant::now().wait_sample()
+        raw_sample()
     }
     #[inline]
     fn first_sample(&self) -> Result<Duration, PollFailure> {
-        let previous = self.started.wait_sample();
-        let observed = self.now();
-        if observed < previous {
-            return Err(PollFailure::ClockRegressed { previous, observed });
+        let observed = raw_sample();
+        if observed < self.started {
+            return Err(PollFailure::ClockRegressed {
+                previous: self.started,
+                observed: observed,
+            });
         }
         Ok(observed)
     }
@@ -114,7 +117,10 @@ impl WaitRuntime for Runtime<'_> {
         if let Some(probe) = self.probe {
             probe.note_sleep();
         }
-        std::thread::sleep(duration);
+        use crate::pal::{Platform, RawFault};
+        // 外层已限制本分片的时长，醒后会按原截止时间重算。
+        Platform::wait_while_healthy(Some(duration))
+            .expect("当前宿主线程禁止阻塞等待");
     }
     fn spin(&self) {
         #[cfg(feature = "verification-harness")]
@@ -155,6 +161,36 @@ fn coordinator_recv<T>(
     wasm_mechanism::recv_coordinator(rx, limit, settings, coarse, runtime).map_err(failure)
 }
 
+#[inline]
+fn worker_stopped(shutdown: &AtomicBool) -> Result<bool, WaitFailure> {
+    if GLOBAL_ABORT.load(Ordering::SeqCst) {
+        return Err(WaitFailure::HostAborted);
+    }
+    Ok(shutdown.load(Ordering::SeqCst))
+}
+
+#[inline]
+fn worker_recv_with_budget<T>(
+    rx: &Receiver<T>,
+    shutdown: &AtomicBool,
+    settings: &WaitConfig,
+    spin: Duration,
+) -> Result<Option<T>, WaitFailure> {
+    if worker_stopped(shutdown)? {
+        return Ok(None);
+    }
+    match rx.try_recv() {
+        Ok(message) => return Ok((!worker_stopped(shutdown)?).then_some(message)),
+        Err(TryRecvError::Disconnected) => {
+            worker_stopped(shutdown)?;
+            return Ok(None);
+        }
+        Err(TryRecvError::Empty) => {}
+    }
+    wasm_mechanism::recv_worker(rx, shutdown, settings, spin, &Runtime::new()).map_err(failure)
+}
+
+#[cfg(feature = "verification-harness")]
 fn configured_worker_recv<T>(
     rx: &Receiver<T>,
     shutdown: &AtomicBool,
@@ -173,8 +209,7 @@ pub fn recv_deadline<T>(rx: &Receiver<T>, limit: Duration, coarse: bool) -> Resu
 /// worker 没有相位自杀限；永久关停哨兵负责唤醒裸 recv。
 pub fn worker_recv<T>(rx: &Receiver<T>, shutdown: &AtomicBool) -> Result<Option<T>, WaitFailure> {
     let settings = settings().map_err(WaitFailure::Uninitialized)?;
-    wasm_mechanism::recv_worker(rx, shutdown, settings, settings.spin(), &Runtime::new())
-        .map_err(failure)
+    worker_recv_with_budget(rx, shutdown, settings, settings.spin())
 }
 
 /// 与真实 group 的收件配置同源；不读取 native 环境变量或采用默认值。
@@ -197,7 +232,7 @@ pub fn worker_recv_spin<T>(
     } else {
         Duration::ZERO
     };
-    configured_worker_recv(rx, shutdown, budget, &Runtime::new())
+    worker_recv_with_budget(rx, shutdown, settings().map_err(WaitFailure::Uninitialized)?, budget)
 }
 
 /// 探针只观测真实等待，不替换时钟、消息通道或关停算法。
@@ -209,7 +244,7 @@ pub fn verify_worker_recv<T>(
     probe: &dyn WaitObserver,
 ) -> Result<Option<T>, WaitFailure> {
     let runtime = Runtime {
-        started: crate::clock::Instant::now(),
+        started: raw_sample(),
         probe: Some(probe),
     };
     let budget = if spin.enabled {
@@ -228,7 +263,7 @@ pub fn verify_coordinator_recv<T>(
     probe: &dyn WaitObserver,
 ) -> Result<T, WaitFailure> {
     let runtime = Runtime {
-        started: crate::clock::Instant::now(),
+        started: raw_sample(),
         probe: Some(probe),
     };
     coordinator_recv(rx, limit, coarse, &runtime)

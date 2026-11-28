@@ -47,3 +47,21 @@ export const {
   facade_worker_exit_notify,
   facade_terminate_child,
 } = threadBinding;
+
+/** 浏览器 UI、ServiceWorker 和 PAL 控制 Worker 均不能进入阻塞等待。 */
+export function pal_blocking_worker(): number {
+  return Number(typeof self !== "undefined" && self.constructor.name === "DedicatedWorkerGlobalScope" &&
+    Reflect.get(self, "name") !== "libos-control");
+}
+
+import { palImports, type Submission } from "./pal-imports.mjs";
+
+let submission: ReturnType<typeof palImports> | undefined;
+export function bindProductPool(settings: Submission, port: MessagePort): void {
+  if (submission) throw new Error("重复绑定 R+C 提交端");
+  submission = palImports(settings, true, job => port.postMessage(job));
+}
+export function pal_parallelism(): number { return submission?.pal_parallelism() ?? 0; }
+export function pal_submit(token: number, stack: number, ptr: number, length: number): number {
+  return submission?.pal_submit(token, stack, ptr, length) ?? 0;
+}

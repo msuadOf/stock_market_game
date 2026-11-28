@@ -49,6 +49,10 @@ export type SaveSlot = {
   seed: string;
   snapshot: SaveSnapshot;
   /**
+   * Last committed civil Session fact index at the saved tick.
+   */
+  session_event_index?: number;
+  /**
    * 日内存档恢复集合竞价所需的完整委托队列。
    * 连续竞价未成交委托。
    */

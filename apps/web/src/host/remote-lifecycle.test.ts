@@ -8,7 +8,7 @@ import type { SessionSetup, Intent } from "../types/engine.ts";
 const options = { timeout: 10000, concurrency: true };
 const baseline = JSON.stringify({ Baseline: { ...catalogWireFixture({ seq: 0, tick: 0, day: 0, phase: "Continuous", mirror_origin: mirrorOrigin(0), markets: { "3": market() }, accounts: {}, daily_candles: { "3": [] }, active_daily_candles: { "3": dailyCandle() } }), timeline_generation: 1, snapshot: { seq: 0, tick: 0, day: 0, phase: "Continuous", mirror_origin: mirrorOrigin(0), markets: { "3": market() }, accounts: {}, daily_candles: { "3": [] }, active_daily_candles: { "3": dailyCandle() } }, civil_date: "2030-01-02", public_revision: 0, public_report_ids: [] } });
 
-async function fixture(loadResponse?: () => Promise<Response>) {
+async function fixture(loadResponse?: () => Promise<Response>, typedRestore = false) {
   const sockets: WebSocket[] = [];
   const sent: string[][] = [];
   const requests: { url: string; init: RequestInit | undefined }[] = [];
@@ -16,9 +16,12 @@ async function fixture(loadResponse?: () => Promise<Response>) {
   const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     requests.push({ url, init });
-    if (url.endsWith("/api/load") && loadResponse !== undefined) return loadResponse();
+    if (url.endsWith("/api/load") && loadResponse !== undefined) {
+      if (typedRestore) assert.equal(new Headers(init?.headers).get("x-session-restore-outcome"), "commit-receipt-v1");
+      return loadResponse();
+    }
     if (url.endsWith("/api/new")) return Response.json({ session_id: "s", session_token: "owner-token" });
-    if (url.includes("host-capabilities")) return Response.json({ npcDecisionDiagnostics: false });
+    if (url.includes("host-capabilities")) return Response.json({ npcDecisionDiagnostics: false, ...(typedRestore ? { restoreOutcome: "commit-receipt-v1" } : {}) });
     if (url.includes("/api/speed?")) return Response.json({ requested: { mode: "fixed", multiplier: 1 }, running: false, actual_multiplier: 0, sample_duration_ms: 0, sample_ticks: 0 });
     return new Response(null);
   }) as typeof fetch;
@@ -44,6 +47,64 @@ test("浏览器 WS 凭据不进入 URL，speed GET 携带同一会话授权", op
   assert.equal(new Headers(speed!.init!.headers).get("authorization"), "Bearer owner-token");
   await context.host.dispose();
 });
+
+for (const sendFails of [false, true]) {
+  test(`暂存基线后丢弃增量时，${sendFails ? "重发失败同时拒绝读档和刷新" : "读档与刷新共用重新请求的基线"}`, options, async () => {
+    let acknowledge!: (response: Response) => void;
+    const response = new Promise<Response>(resolve => { acknowledge = resolve; });
+    const context = await fixture(() => response, true);
+    const first = JSON.parse(baseline).Baseline;
+    const replacement = { ...first, timeline_generation: 2 };
+    let restores = 0;
+    const observations: Array<[string, number, number]> = [];
+    try {
+      await context.host.start(update => {
+        if (update.type === "baseline") observations.push([update.generation, update.snapshot.tick, restores]);
+      });
+      context.receive(0, baseline);
+      const loaded = context.host.load({}, () => { restores++; });
+      const refreshing = context.host.refreshBaseline();
+      const completed = Promise.all([loaded, refreshing]);
+      const sendError = new Error("第二次 Resync 发送失败");
+      if (sendFails) {
+        const socket = context.sockets[0];
+        const send = socket.send.bind(socket);
+        socket.send = message => {
+          send(message);
+          if (message === '{"Resync":{}}') throw sendError;
+        };
+      }
+      void completed.catch(() => {});
+      const resyncs = () => context.sent[0].filter(message => message === '{"Resync":{}}').length;
+      assert.equal(resyncs(), 1);
+      context.receive(0, JSON.stringify({ Baseline: replacement }));
+      context.receive(0, JSON.stringify({ PublisherFrame: {
+        timeline_generation: 2, civil_date: "2030-01-02", public_revision: 0,
+        update: { TickBatch: { frames: [{ tick: 1, seq_to: 1 }] } },
+      } }));
+      acknowledge(Response.json({ outcome: "committed", replacement: { previous_generation: "1", generation: "2" } },
+        { headers: { "x-session-restore-outcome": "committed" } }));
+      await new Promise<void>(resolve => setImmediate(resolve));
+
+      assert.equal(resyncs(), 2, "被丢弃的基线必须发出第二次 Resync");
+      assert.deepEqual(observations, [["1", 0, 0]]);
+      await assert.rejects(context.host.setSpeed(2), /读档尚未取得/);
+      if (sendFails) {
+        const outcomes = await Promise.allSettled([loaded, refreshing]);
+        for (const outcome of outcomes) {
+          assert.equal(outcome.status, "rejected");
+          assert.strictEqual(outcome.reason, sendError);
+        }
+        return;
+      }
+      context.receive(0, JSON.stringify({ Baseline: { ...replacement, snapshot: { ...first.snapshot, tick: 1, seq: 1 } } }));
+      await completed;
+      assert.deepEqual(observations, [["1", 0, 0], ["2", 1, 1]]);
+      await context.host.setSpeed(2);
+      assert.equal(resyncs(), 2);
+    } finally { await context.host.dispose(); }
+  });
+}
 
 test("暂停继续不重送旧 baseline，pull 持续请求并忽略旧 socket error", options, async () => {
   const context = await fixture();
@@ -185,55 +246,97 @@ test("启动拒绝读档缓存 baseline 时返回失败且不请求 running true
 test("远程新 generation baseline 先于HTTP读档响应时，先通知恢复配置再交付", options, async () => {
   let acknowledge!: (response: Response) => void;
   const response = new Promise<Response>(resolve => { acknowledge = resolve; });
-  const context = await fixture(() => response);
+  const context = await fixture(() => response, true);
   let restored = false;
   const observations: boolean[] = [];
   await context.host.start(update => { if (update.generation === "2") observations.push(restored); });
   context.receive(0, baseline);
-  const loaded = context.host.load({}, () => { restored = true; });
-  const newBaseline = baseline.replace('"timeline_generation":1', '"timeline_generation":2');
-  context.receive(0, newBaseline);
-  acknowledge(new Response(null));
-  await new Promise(resolve => setImmediate(resolve));
-  context.receive(0, newBaseline);
   try {
+    const loaded = context.host.load({}, () => { restored = true; });
+    const newBaseline = baseline.replace('"timeline_generation":1', '"timeline_generation":2');
+    context.receive(0, newBaseline);
+    acknowledge(Response.json({ outcome: "committed", replacement: { previous_generation: "1", generation: "2" } },
+      { headers: { "x-session-restore-outcome": "committed" } }));
     await loaded;
-    assert.deepEqual(observations, [true, true]);
-  } finally { await context.host.dispose(); }
-});
-
-test("远程读档HTTP响应丢失后，重同步新generation仍先确认已提交配置", options, async () => {
-  let rejectResponse!: (error: Error) => void;
-  const response = new Promise<Response>((_resolve, reject) => { rejectResponse = reject; });
-  const context = await fixture(() => response);
-  let restored = false;
-  const observations: boolean[] = [];
-  await context.host.start(update => { if (update.generation === "2") observations.push(restored); });
-  context.receive(0, baseline);
-  const rejected = assert.rejects(context.host.load({}, () => { restored = true; }), /响应丢失/);
-  rejectResponse(new Error("响应丢失"));
-  await rejected;
-  assert.equal(restored, false);
-  const refreshing = context.host.refreshBaseline();
-  context.receive(0, baseline.replace('"timeline_generation":1', '"timeline_generation":2'));
-  try {
-    await refreshing;
     assert.deepEqual(observations, [true]);
   } finally { await context.host.dispose(); }
 });
 
-test("远程读档失败后旧generation确认不改变配置并允许重试", options, async () => {
-  const context = await fixture(async () => { throw new Error("请求未受理"); });
+test("远程读档响应丢失后，其他控制端的新代基线仅供观察", options, async () => {
+  const lost = new Error("响应丢失");
+  let rejectResponse!: (error: Error) => void;
+  const response = new Promise<Response>((_resolve, reject) => { rejectResponse = reject; });
+  const context = await fixture(() => response, true);
+  let restores = 0;
+  const observations: Array<{ generation: string; restores: number }> = [];
+  try {
+    await context.host.start(update => { observations.push({ generation: update.generation, restores }); });
+    context.receive(0, baseline);
+    const rejected = assert.rejects(context.host.load({}, () => { restores++; }), (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /提交结果未知/);
+      assert.equal(error.cause, lost);
+      return true;
+    });
+    const load = context.requests.find(({ url }) => url.endsWith("/api/load"));
+    assert.ok(load?.init?.signal);
+
+    const refreshing = context.host.refreshBaseline();
+    // 另一控制端的提交推进代次，当前读档的 HTTP 请求仍在途。
+    context.receive(0, baseline.replace('"timeline_generation":1', '"timeline_generation":2'));
+    assert.equal(load.init.signal.aborted, false, "观察重同步不得取消读档回执");
+    assert.deepEqual(observations, [{ generation: "1", restores: 0 }]);
+
+    rejectResponse(lost);
+    await rejected;
+    await refreshing;
+    assert.deepEqual(observations, [{ generation: "1", restores: 0 }, { generation: "2", restores: 0 }]);
+    await assert.rejects(context.host.setSpeed(2), /读档尚未取得/);
+    await assert.rejects(context.host.load({}, () => { restores++; }), /先刷新权威基线/);
+    assert.equal(restores, 0);
+    assert.equal(context.requests.filter(({ url }) => url.endsWith("/api/load")).length, 1);
+    assert.equal(context.requests.some(({ url }) => url.endsWith("/api/speed")), false);
+  } finally { await context.host.dispose(); }
+});
+
+test("远程读档结果未知时，同代基线不安装配置也不解除读档围栏", options, async () => {
+  let restores = 0;
+  let requests = 0;
+  const context = await fixture(async () => {
+    requests++;
+    throw new Error("响应丢失");
+  }, true);
+  const generations: string[] = [];
+  try {
+    await context.host.start(update => { generations.push(update.generation); });
+    context.receive(0, baseline);
+    await assert.rejects(context.host.load({}, () => { restores++; }), /提交结果未知/);
+
+    const refreshing = context.host.refreshBaseline();
+    context.receive(0, baseline);
+    await refreshing;
+    assert.deepEqual(generations, ["1", "1"]);
+    await assert.rejects(context.host.load({}, () => { restores++; }), /先刷新权威基线/);
+    assert.equal(restores, 0);
+    assert.equal(requests, 1, "同代基线不得放行第二次 HTTP 读档");
+  } finally { await context.host.dispose(); }
+});
+
+test("远程读档明确未受理时配置不变并允许直接重试", options, async () => {
+  let requests = 0;
+  const context = await fixture(async () => {
+    requests++;
+    return Response.json({ code: "INVALID_SAVE", message: "请求未受理" }, {
+      status: 400, headers: { "x-session-restore-outcome": "rejected" },
+    });
+  }, true);
   let restores = 0;
   await context.host.start(() => {});
   context.receive(0, baseline);
-  await assert.rejects(context.host.load({}, () => { restores++; }), /请求未受理/);
-  await assert.rejects(context.host.load({}), /先刷新权威基线/);
-  const refreshing = context.host.refreshBaseline();
-  context.receive(0, baseline);
   try {
-    await refreshing;
+    await assert.rejects(context.host.load({}, () => { restores++; }), /HTTP 400.*请求未受理/);
+    await assert.rejects(context.host.load({}, () => { restores++; }), /HTTP 400.*请求未受理/);
+    assert.equal(requests, 2);
     assert.equal(restores, 0);
-    await assert.rejects(context.host.load({}), /请求未受理/);
   } finally { await context.host.dispose(); }
 });

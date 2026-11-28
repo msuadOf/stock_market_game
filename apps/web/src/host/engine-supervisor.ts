@@ -6,5 +6,5 @@ export type EngineSupervisorOptions = Omit<LibosOptions, "parseHostFailure" | "w
 
 /** 宿主注入协议错误解析；线程、槽位和关停机制均由 LibOS 管理。 */
 export function createEngineSupervisor(options: EngineSupervisorOptions) {
-  return createLibosSupervisor({ ...options, parseHostFailure, workerNamePrefix: "stock-game" });
+  return createLibosSupervisor({ ...options, poolAdapter: diagnostics => new URL(import.meta.env.BASE_URL + (diagnostics ? "assets/libos-pool-diagnostics.mjs" : "assets/libos-pool.mjs"), self.location.origin).href, parseHostFailure, workerNamePrefix: "stock-game" });
 }

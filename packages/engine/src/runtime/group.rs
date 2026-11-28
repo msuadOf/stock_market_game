@@ -28,7 +28,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 use std::time::Duration;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 #[path = "pending_cash_tests.rs"]
 mod pending_cash_tests;
 
@@ -7694,7 +7694,7 @@ pub(crate) fn group_main(
 // apply_staging——外来单的成交/终结事实不得触碰本票执行腿。
 // ═══ Sol 五审件 3（四审 A1 指定回归）：正常关停 >50ms 空闲窗 × 在途资源 ═══
 
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, libos_native))]
 mod v5_shutdown_idle_window_tests {
     #[cfg(test)]
     use super::{
@@ -7844,7 +7844,7 @@ mod v5_shutdown_idle_window_tests {
 /// "关停前置永久标记"缺陷，空闲组在停顿窗内被标记驱退提前退出、
 /// Shutdown 消息不被处理 → observed 缺项显红（此前无 seam 时该
 /// 缺陷被 32/32 漏检——再复核实证）。
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, libos_native))]
 #[test]
 fn v5_world_shutdown_stall_window_keeps_message_protocol() {
     let spec = crate::runtime::skeleton_tests::basic_spec(
@@ -8848,7 +8848,7 @@ mod sol_recheck1_tests {
 // 防未来把序敏感族混进即时域时数学基础被无声破坏）。批 2 实现后合同 2
 // 转绿；突变旋钮红证（延迟项即时化→sol4 红/即时相漏 undo push→合同 2
 // 红）随批 2 实证归档 evidence。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod eager_domain_tests {
     use super::*;
 
@@ -9469,7 +9469,7 @@ mod eager_domain_tests {
 
 // ═══ 组端 Seal Failed 路径注入（登记项收口——seal_tests 承载的组内
 // 直连形态，私有字段可见性归本模块）═══
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod seal_failed_injection_tests {
     use super::*;
     // ═══ 组端 Seal Failed 路径注入（第 20 任登记项收口）═══

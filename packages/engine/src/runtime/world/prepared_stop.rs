@@ -130,7 +130,7 @@ mod tests {
         assert!(error.to_string().contains("static Full"));
     }
 
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn private_world() -> World {
         World::spawn(
             crate::runtime::skeleton_tests::basic_spec(
@@ -145,7 +145,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn prepared_stop_joins_real_private_world_without_publishing_final() {
         let world = private_world();
         let publication = world.publication();
@@ -159,7 +159,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn prepared_stop_keeps_real_worker_error_after_joining_all_workers() {
         let world = private_world();
         world.group_txs[0]

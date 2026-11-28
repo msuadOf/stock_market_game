@@ -3,6 +3,16 @@
 use super::*;
 
 fn state(history_len: usize, ticks_per_day: u64, auction: u64, closing: u64) -> DeskState {
+    state_with_groups(history_len, ticks_per_day, auction, closing, 1)
+}
+
+fn state_with_groups(
+    history_len: usize,
+    ticks_per_day: u64,
+    auction: u64,
+    closing: u64,
+    groups: usize,
+) -> DeskState {
     DeskState::new(
         DeskSetup {
             stock: 0,
@@ -25,7 +35,7 @@ fn state(history_len: usize, ticks_per_day: u64, auction: u64, closing: u64) -> 
             initial_public_cutoff: 0,
             initial_next_serial: 1,
         },
-        1,
+        groups,
         Arc::new(GameConfig::proposed_defaults()),
     )
 }
@@ -307,4 +317,30 @@ fn ex_empty_tick_marks_new_reference_then_real_trade_preserves_old_history() {
     assert_eq!(desk.market.minute_closes.last().unwrap().1, 810);
     assert_eq!(desk.market.minute_bars.len(), 1);
     assert_eq!(desk.market.minute_bars[0].trade_count, 1);
+}
+
+#[test]
+fn group_admission_preserves_fifo_when_later_group_arrives_first() {
+    let mut desk = state_with_groups(8, 8, 3, 2, 2);
+    begin(&mut desk, 1);
+    let place = |owner| DeskIn::Place {
+        owner,
+        side: Side::Sell,
+        price: RoutedPrice::Fixed(1000),
+        qty: 100,
+        purse: 0,
+        #[cfg(feature = "simulation-diagnostics")]
+        source: super::super::diagnostics::OperationSource::NonPlayerUnresolved,
+    };
+    assert!(!desk
+        .accept_group_ops(1, 1, vec![place((1, 0))], true)
+        .unwrap());
+    assert!(!desk
+        .accept_group_ops(1, 0, vec![place((0, 1))], false)
+        .unwrap());
+    assert!(desk
+        .accept_group_ops(1, 0, vec![place((0, 0))], true)
+        .unwrap());
+    let owners: Vec<_> = desk.lifecycle_facts.iter().map(|fact| fact.owner).collect();
+    assert_eq!(owners, [(0, 1), (0, 0), (1, 0)]);
 }

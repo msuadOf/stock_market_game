@@ -77,8 +77,8 @@ const REQUIRED: &[&str] = &[
 /// 一份硬编码名字，导致本常量成为死代码）。新增残留必须同时给出所在文件，禁止在用例体里
 /// 再抄一份；本用例还会断言残留与 BANNED 不冲突，防止"既登记不改又列入清零"的矛盾。
 const REGISTERED_RESIDUE: &[(&str, &str)] = &[
-    ("ENGINE_SPIN_DISABLE", "src/wait/native.rs"),
-    ("ENGINE_SPIN_US", "src/wait/native.rs"),
+    ("ENGINE_SPIN_DISABLE", "src/pal/native_wait.rs"),
+    ("ENGINE_SPIN_US", "src/pal/native_wait.rs"),
 ];
 
 fn collect_sources(root: &Path, out: &mut Vec<PathBuf>) {

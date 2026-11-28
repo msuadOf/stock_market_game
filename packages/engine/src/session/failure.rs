@@ -71,7 +71,7 @@ impl GameSession {
 
     /// runtime 驱动器翻转面（D2）：玩家意图冻结取出。
     pub fn take_runtime_player_intents(&mut self) -> Vec<crate::session::ReceiptBearingIntent> {
-        #[cfg(all(test, not(target_family = "wasm")))]
+        #[cfg(all(test, libos_native))]
         crate::session::calendar_entry_cache_tests::record_entry_call(
             crate::session::calendar_entry_cache_tests::EntryCall::Take,
         );

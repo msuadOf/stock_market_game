@@ -1,3 +1,4 @@
+import { captureMemoryBufferGetter, captureSharedByteLengthGetter } from "../../../../packages/libos/browser/wasm-memory-observation.ts";
 export type WasmMemoryByteObservation = {
   readonly kind: "observed";
   readonly source: "WebAssembly.Memory.buffer.byteLength" | "performance.memory.totalJSHeapSize";
@@ -20,10 +21,8 @@ export class WasmMemoryObservationError extends Error {
 
 const PAGE_BYTES = 64 * 1024;
 // 只承诺保留导入时realm的原生getter；不认证导入前已被篡改的运行环境。
-const memoryBufferGetter = typeof WebAssembly === "object" && typeof WebAssembly.Memory === "function"
-  ? Object.getOwnPropertyDescriptor(WebAssembly.Memory.prototype, "buffer")?.get : undefined;
-const sharedByteLengthGetter = typeof SharedArrayBuffer === "function"
-  ? Object.getOwnPropertyDescriptor(SharedArrayBuffer.prototype, "byteLength")?.get : undefined;
+const memoryBufferGetter = captureMemoryBufferGetter();
+const sharedByteLengthGetter = captureSharedByteLengthGetter();
 
 function failed(field: string, message: string, cause?: unknown): WasmMemoryObservationError {
   return new WasmMemoryObservationError(`wasm-memory-observation.${field}`, message, { unit: "bytes" }, cause);

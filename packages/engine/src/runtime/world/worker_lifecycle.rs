@@ -33,12 +33,12 @@ impl<G, D, I: std::fmt::Display, H> ConstructionGuard<G, D, I, H> {
         self.handles.push((who, handle));
     }
 
-    #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+    #[cfg(feature = "verification-harness")]
     pub(super) fn handles_for_verification(&self) -> &[(I, H)] {
         &self.handles
     }
 
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     pub(super) fn worker_count(&self) -> usize {
         self.handles.len()
     }

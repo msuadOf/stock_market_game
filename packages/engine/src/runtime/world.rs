@@ -9,10 +9,10 @@
 //!
 //! 代码本体零线程数管理概念：线程数 = G+N(+调用线程)，由世界构造参数决定。
 
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, libos_native))]
 mod native_construction;
 mod prepared_stop;
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, libos_native))]
 pub(crate) use native_construction::{
     fail_next_spawn_after_for_test, fail_next_spawn_with_cleanup_error_for_test,
 };
@@ -22,11 +22,16 @@ mod shutdown_completion;
 pub use shutdown_completion::{
     ShutdownCompletion, ShutdownFailure, ShutdownIssue, ShutdownWorkerResult,
 };
-#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+#[cfg(feature = "verification-harness")]
 mod shutdown_verification;
 mod worker_lifecycle;
-#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+#[cfg(feature = "verification-harness")]
 pub use shutdown_verification::{verify_world_stop, WorldStopProbe};
+
+pub(super) struct DrainedMarketFacts {
+    pub auction: Vec<super::protocol::DeskAuctionFact>,
+    pub trades: Vec<super::protocol::DeskTradeFact>,
+}
 
 type WorldConstructionGuard = worker_lifecycle::ConstructionGuard<
     GroupIn,
@@ -76,7 +81,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::Arc;
-#[cfg(any(test, all(target_family = "wasm", feature = "verification-harness")))]
+#[cfg(any(test, feature = "verification-harness"))]
 use std::time::Duration;
 
 /// 每股交易部规格（类别差异显式建模：主板/创业板）。
@@ -807,21 +812,43 @@ impl World {
         .map_err(|error| RuntimeError::ProtocolInvariant {
             detail: error.to_string(),
         })?;
-        Self::spawn_with_calendar_source(
-            spec,
-            source,
-            bindings,
-            #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-            None,
-        )
+        Self::spawn_with_calendar_source(spec, source, bindings)
     }
 
     pub(crate) fn spawn_with_calendar_source(
         spec: WorldSpec,
         calendar_source: Arc<crate::session::market_calendar_context::MarketCalendarSource>,
         calendar_bindings: Vec<(crate::StockId, crate::calendar::CalendarExchange)>,
-        #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-        construction_probe: Option<&WorldStopProbe>,
+    ) -> Result<Self, RuntimeError> {
+        Self::spawn_with_calendar_source_inner(
+            spec,
+            calendar_source,
+            calendar_bindings,
+            #[cfg(feature = "verification-harness")]
+            None,
+        )
+    }
+
+    #[cfg(feature = "verification-harness")]
+    pub(super) fn spawn_with_calendar_source_with_probe(
+        spec: WorldSpec,
+        calendar_source: Arc<crate::session::market_calendar_context::MarketCalendarSource>,
+        calendar_bindings: Vec<(crate::StockId, crate::calendar::CalendarExchange)>,
+        construction_probe: &WorldStopProbe,
+    ) -> Result<Self, RuntimeError> {
+        Self::spawn_with_calendar_source_inner(
+            spec,
+            calendar_source,
+            calendar_bindings,
+            Some(construction_probe),
+        )
+    }
+
+    fn spawn_with_calendar_source_inner(
+        spec: WorldSpec,
+        calendar_source: Arc<crate::session::market_calendar_context::MarketCalendarSource>,
+        calendar_bindings: Vec<(crate::StockId, crate::calendar::CalendarExchange)>,
+        #[cfg(feature = "verification-harness")] construction_probe: Option<&WorldStopProbe>,
     ) -> Result<Self, RuntimeError> {
         let mut actual_bindings = std::collections::BTreeMap::new();
         for (index, stock) in spec.stocks.iter().enumerate() {
@@ -952,7 +979,7 @@ impl World {
             closing_auction_ticks,
             first_tick,
         ) == super::desk::DeskPhase::Continuous;
-        let public_views = Self::initial_views(&stocks, cage_on, cage_applies_first_tick)?;
+        let public_views = Self::initial_views(&stocks, history_len, cage_on, cage_applies_first_tick)?;
         // 任何线程启动前校验完整组集合、唯一账户 writer 与所有 child 引用。
         let roster = root_projection
             .as_ref()
@@ -1186,7 +1213,7 @@ impl World {
             state.install_plan_seed(prepared_plans.next().expect("全部组已预检"));
             state.install_repurchase_seeds(&initial_repurchase_projections);
             let rx = group_rxs.remove(0);
-            #[cfg(all(test, not(target_family = "wasm")))]
+            #[cfg(all(test, libos_native))]
             if let Some(worker_error) =
                 native_construction::inject_failure(construction.worker_count())
             {
@@ -1199,7 +1226,7 @@ impl World {
                     &mut desk_txs,
                 ));
             }
-            let handle = WorkerHandle::spawn(format!("rt-group-{g}"), {
+            let handle = WorkerHandle::spawn_ready(format!("rt-group-{g}"), {
                 let desk_txs = desk_txs.clone();
                 let up_tx = up_tx.clone();
                 let abort = Arc::clone(&abort);
@@ -1235,7 +1262,7 @@ impl World {
         for (s, stock_spec) in stocks.into_iter().enumerate() {
             let s = s as StockIdx;
             let rx = desk_rxs.remove(0);
-            #[cfg(all(test, not(target_family = "wasm")))]
+            #[cfg(all(test, libos_native))]
             if let Some(worker_error) =
                 native_construction::inject_failure(construction.worker_count())
             {
@@ -1276,7 +1303,7 @@ impl World {
                     .copied()
                     .unwrap_or(0),
             };
-            let handle = WorkerHandle::spawn(format!("rt-desk-{s}"), {
+            let handle = WorkerHandle::spawn_ready(format!("rt-desk-{s}"), {
                 let group_txs = group_txs.clone();
                 let up_tx = up_tx.clone();
                 let abort = Arc::clone(&abort);
@@ -1315,7 +1342,7 @@ impl World {
         // 世界不持上行发送端：全部 worker 退出后 recv 才会断连（显式失败面）。
         drop(up_tx);
         // Q1 发布槽 v0：初始公共态即第一个一致读点（tick=initial）。
-        #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+        #[cfg(feature = "verification-harness")]
         if let Some(probe) = construction_probe {
             probe.record_handles(construction.handles_for_verification());
             if probe.mode() == 4 {
@@ -1335,7 +1362,7 @@ impl World {
                 })
                 .is_err()
             {
-                #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+                #[cfg(feature = "verification-harness")]
                 if let Some(probe) = construction_probe {
                     probe.note_bind_failure();
                 }
@@ -1691,6 +1718,7 @@ impl World {
     /// 初始公共态是首个 Start 的决策观察基；连续竞价按配置叠加买卖笼子。
     fn initial_views(
         specs: &[DeskStockSpec],
+        history_len: usize,
         cage_on: bool,
         cage_applies_first_tick: bool,
     ) -> Result<Vec<StockPublic>, RuntimeError> {
@@ -1766,7 +1794,11 @@ impl World {
                     daily_upper_limit: up.cents(),
                     daily_lower_limit: down.cents(),
                     min_sell_price: min_sell,
-                    recent_prices: vec![last],
+                    recent_prices: if s.initial_recent_prices.is_empty() {
+                        vec![last]
+                    } else {
+                        super::desk::seed_prices(&s.initial_recent_prices, history_len).collect()
+                    },
                     // 首个 Start 已消费观察价；当前日聚合必须与恢复到 Desk 的同一 seed 一致。
                     minute_closes: s
                         .initial_market
@@ -2948,7 +2980,7 @@ impl World {
             // D4：tick 起点先达交易部（FIFO 保证先于同 tick Ops）——
             // 每 tick 必推进 begin_tick（到期/清算/快照不再依赖 Ops 到达）。
             for tx in &self.desk_txs {
-                #[cfg(all(test, not(target_family = "wasm")))]
+                #[cfg(all(test, libos_native))]
                 crate::session::calendar_entry_cache_tests::record_entry_call(
                     crate::session::calendar_entry_cache_tests::EntryCall::Start,
                 );
@@ -4105,6 +4137,16 @@ impl World {
         Ok(())
     }
 
+    pub(super) fn install_drained_market_facts(
+        &mut self,
+        reports: Vec<(StockIdx, DrainedMarketFacts)>,
+    ) {
+        for facts in super::coordinator::in_stock_order(reports) {
+            self.drained_auction.extend(facts.auction);
+            self.drained_day_trades.extend(facts.trades);
+        }
+    }
+
     fn run_day_end_inner(
         &mut self,
         day_final_tick: u64,
@@ -4122,7 +4164,7 @@ impl World {
         )?;
         // ① Drain。
         for tx in &self.desk_txs {
-            #[cfg(all(test, not(target_family = "wasm")))]
+            #[cfg(all(test, libos_native))]
             crate::session::calendar_entry_cache_tests::record_entry_call(
                 crate::session::calendar_entry_cache_tests::EntryCall::Drain,
             );
@@ -4135,6 +4177,7 @@ impl World {
         let mut desks: Vec<(StockIdx, i64, i64)> = Vec::with_capacity(self.n_stocks);
         let mut drained_views = vec![None; self.n_stocks];
         let mut drained = 0usize;
+        let mut market_fragments = Vec::new();
         let mut retail_fragments = Vec::new();
         #[cfg(feature = "simulation-diagnostics")]
         let mut causal_fragments = Vec::new();
@@ -4191,8 +4234,6 @@ impl World {
                         &drained_lifecycle,
                     )?;
                     self.drained_lifecycle.extend(drained_lifecycle);
-                    // Sol 六审段 1.2：日结收盘竞价事实（末拍清算事件源）。
-                    self.drained_auction.extend(drained_auction);
                     // 日界批：收盘竞价成交（事件流+receipt 消费面）。
                     let context = super::retail_lifecycle::BatchContext::Drain {
                         ended_date: self.civil_date,
@@ -4202,13 +4243,13 @@ impl World {
                     #[cfg(all(
                         test,
                         feature = "simulation-diagnostics",
-                        not(target_arch = "wasm32")
+                        libos_native
                     ))]
                     let mut drained_causal = drained_causal;
                     #[cfg(all(
                         test,
                         feature = "simulation-diagnostics",
-                        not(target_arch = "wasm32")
+                        libos_native
                     ))]
                     super::diagnostics::report_fault_tests::remove_drain_execution_once(
                         stock,
@@ -4238,7 +4279,12 @@ impl World {
                     if !facts.is_empty() {
                         retail_fragments.push((stock, facts));
                     }
-                    self.drained_day_trades.extend(drained_trades);
+                    if !drained_auction.is_empty() || !drained_trades.is_empty() {
+                        market_fragments.push((stock, DrainedMarketFacts {
+                            auction: drained_auction,
+                            trades: drained_trades,
+                        }));
+                    }
                     drained += 1;
                 }
                 UpMsg::Failed { who, error } => {
@@ -4255,15 +4301,12 @@ impl World {
                 }
             }
         }
+        self.install_drained_market_facts(market_fragments);
         #[cfg(feature = "simulation-diagnostics")]
-        {
-            causal_fragments.sort_unstable_by_key(|(stock, _)| *stock);
-            self.drained_causal
-                .extend(causal_fragments.into_iter().flat_map(|(_, facts)| facts));
-        }
-        retail_fragments.sort_unstable_by_key(|(stock, _)| *stock);
+        self.drained_causal
+            .extend(super::coordinator::in_stock_order(causal_fragments).flatten());
         self.drained_retail
-            .extend(retail_fragments.into_iter().flat_map(|(_, facts)| facts));
+            .extend(super::coordinator::in_stock_order(retail_fragments).flatten());
         #[cfg(feature = "simulation-diagnostics")]
         self.prepare_drained_causal_time(calendar, input, projection)?;
         // ② 组日翻转 + 权益落账（可逆）。
@@ -4414,7 +4457,7 @@ impl World {
             *stage = "Drain";
             if self.last_day_end_tick != Some(self.global.committed_tick) {
                 for tx in &self.desk_txs {
-                    #[cfg(all(test, not(target_family = "wasm")))]
+                    #[cfg(all(test, libos_native))]
                     crate::session::calendar_entry_cache_tests::record_entry_call(
                         crate::session::calendar_entry_cache_tests::EntryCall::Drain,
                     );
@@ -4664,6 +4707,16 @@ pub(in crate::runtime) fn validate_sparse_echo_reply(
 }
 
 #[cfg(test)]
+#[test]
+fn initial_start_uses_desk_history_in_chronological_order() {
+    let mut stock = DeskStockSpec::main_board(1000);
+    let first = |stock| World::initial_views(&[stock], 3, false, false).unwrap().remove(0);
+    assert_eq!(first(stock.clone()).recent_prices, [1000]);
+    stock.initial_recent_prices = vec![900, 950, 975, 1000];
+    assert_eq!(first(stock).recent_prices, [950, 975, 1000]);
+}
+
+#[cfg(test)]
 #[path = "world/committed_calendar_tests.rs"]
 mod committed_calendar_tests;
 
@@ -4671,7 +4724,7 @@ mod committed_calendar_tests;
 #[path = "group_roster_consumer_tests.rs"]
 mod group_roster_consumer_tests;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod failed_cleanup_tests {
     use super::*;
     use crate::runtime::decision::PendingOp;

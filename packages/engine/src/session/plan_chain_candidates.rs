@@ -611,7 +611,7 @@ impl Drop for PlanRootCoordinator {
                             // 本线程不占 worker，等待有限）。
                             match receiver.recv() {
                                 Ok(message) => message,
-                                Err(_) if !std::thread::panicking() => {
+                                Err(_) if !libos::thread_facade::panicking() => {
                                     panic!(
                                         "plan root worker ended without a result（Drop 排空期无标记静默消失）"
                                     );
@@ -622,7 +622,7 @@ impl Drop for PlanRootCoordinator {
                                 }
                             }
                         }
-                        Err(mpsc::TryRecvError::Disconnected) if !std::thread::panicking() => {
+                        Err(mpsc::TryRecvError::Disconnected) if !libos::thread_facade::panicking() => {
                             panic!(
                                 "plan root worker ended without a result（Drop 排空期无标记静默消失）"
                             );
@@ -646,7 +646,7 @@ impl Drop for PlanRootCoordinator {
             // 「panic in a destructor」abort 并吞掉**原始**失败原因——改为显式
             // stderr 登记（固定字面量；payload 随原始 unwind 一起终结，不静默：
             // 已有进程级失败在途）。非 unwind 路径（外层 Err 提前销毁）照常重抛。
-            if std::thread::panicking() {
+            if libos::thread_facade::panicking() {
                 eprintln!("plan root coordinator dropped mid-unwind: TaskDied payload not re-raised (double panic would mask the original failure)");
                 return;
             }

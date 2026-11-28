@@ -567,7 +567,7 @@ impl GameSession {
 
     // 纯 raw 翻译 fixture；真实入口只消费 caller 已持有的原 Arc。
     #[cfg(test)]
-    fn prepare_runtime_causal_facts(
+    pub(crate) fn prepare_runtime_causal_facts(
         &self,
         driver: &crate::runtime::drive::RuntimeDriver,
         facts: Vec<crate::runtime::diagnostics::DeskCausalFact>,
@@ -1016,7 +1016,7 @@ mod tests {
         assert_eq!(origin.code, stock);
         assert_eq!(origin.company, Some(company));
     }
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(all(test, libos_native))]
     mod runtime_prepare_tests {
         use super::*;
 

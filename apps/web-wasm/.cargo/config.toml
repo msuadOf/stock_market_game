@@ -45,8 +45,9 @@
 # W0：旧解阻塞实证使用4GiB；最终工程预算按设计 §7.5/§8.5/§17.1 收紧至2GiB。
 [target.wasm32-unknown-unknown]
 rustflags = [
-  "-C", "target-feature=+atomics,+bulk-memory,+mutable-globals",
-  "-C", "panic=abort",
+  "-C", "target-feature=+atomics,+bulk-memory,+mutable-globals,+exception-handling",
+  "-C", "panic=unwind",
+  "-C", "llvm-args=-wasm-use-legacy-eh=false",
   "-C", "link-arg=--import-memory",
   "-C", "link-arg=--shared-memory",
   "-C", "link-arg=--max-memory=2147483648",
@@ -60,4 +61,4 @@ rustflags = [
 ]
 
 [unstable]
-build-std = ["core", "std"]
+build-std = ["core", "std", "panic_unwind"]

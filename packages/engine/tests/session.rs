@@ -418,7 +418,7 @@ impl TestOrderSaveFixture {
 }
 
 /// 既有迁移边界（trading-rules.md §初始静点接管）：不以改写合法旧簿身份换取接管成功。
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(libos_native)]
 fn assert_legacy_native_adoption_rejects_atomically(save: &engine::SaveSlot, description: String) {
     let mut rejected = GameSession::restore(save).unwrap();
     let before = rejected.save().unwrap();
@@ -3448,7 +3448,7 @@ fn all_stocks_produce_trades_multistock() {
     let mut sess = fixture
         .restore()
         .expect("five allocated sell books must restore");
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(libos_native)]
     {
         let legacy_save = sess.save().unwrap();
         let stock = engine::StockId(1);
@@ -4555,7 +4555,7 @@ fn restore_preserves_sparse_same_price_fifo_before_matching() {
             .collect::<Vec<_>>(),
         vec![3, 9]
     );
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(libos_native)]
     assert_legacy_native_adoption_rejects_atomically(
         &save,
         "初始静点接管不能保真同价 FIFO：stock=StockId(0) order=OrderId(1)".to_owned(),

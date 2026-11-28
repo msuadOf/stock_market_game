@@ -1,5 +1,5 @@
 // 持久化副实例：不消费观察流，序列化和存储都在此执行。
-import { sharedControlWord } from "../../../../packages/libos/browser/shared-substrate-publisher.ts";
+import { readControlWord, readWaitAsync, sharedControlWord } from "../../../../packages/libos/browser/shared-substrate-publisher.ts";
 import { bindFacadeThreadEnvironment, getArenaView, installFacadeSlotLayout } from "./engine-clock-env.ts";
 import { instantiateFacadeModule, type FacadeSyncInitializer } from "./facade-wasm-module.ts";
 import { parseFacadePrimarySubstrate } from "./facade-engine-protocol.ts";
@@ -62,15 +62,13 @@ async function bootstrap(raw: unknown): Promise<void> {
     repo = new WorkerCheckpointRepository(scope.indexedDB, message.lease);
     await repo.activate();
 
-    const waitAsync = Reflect.get(Atomics, "waitAsync") as ((array: Int32Array, index: number, value: number) =>
-      { async: false; value: "not-equal" } | { async: true; value: Promise<"ok"> }) | undefined;
-    if (typeof waitAsync !== "function") throw new Error("存档 Worker 需要 Atomics.waitAsync");
+    const waitAsync = readWaitAsync();
     scope.postMessage({ type: "ready" });
     while (true) {
-      const before = Atomics.load(signal, 0);
+      const before = readControlWord(signal);
       const data = bindings.market_archive_take();
       if (data === null) {
-        const waiting = waitAsync.call(Atomics, signal, 0, before);
+        const waiting = waitAsync(signal, 0, before);
         if (waiting.async) await waiting.value;
         continue;
       }
@@ -104,6 +102,11 @@ async function bootstrap(raw: unknown): Promise<void> {
     try { await repo?.close(); }
     finally {
       bindings.market_archive_release();
+      // 与池执行器相同，先运行 Rust TLS 析构，再释放实例栈并确认退场。
+      if (!("libos_pal_teardown" in exports) || typeof exports.libos_pal_teardown !== "function") {
+        throw new Error("归档 Worker 缺少 TLS 析构入口");
+      }
+      exports.libos_pal_teardown();
       exports.__wbindgen_thread_destroy(0, 0, 0);
       clean = true;
     }

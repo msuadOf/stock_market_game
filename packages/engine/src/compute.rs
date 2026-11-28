@@ -280,7 +280,7 @@ mod context_tests {
         ));
     }
 
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(all(test, libos_native))]
     #[test]
     fn compute_context_default_uses_available_os_resources() {
         assert_eq!(
@@ -294,7 +294,7 @@ mod context_tests {
     /// 数 = min(len, active_width)；active_width 可低于池宽（128=上限语义，
     /// 实际参与宽度按需收缩，空闲线程无可见工作即入睡，消灭 join 等待自旋
     /// 与全池空扫描）。
-    #[cfg(all(test, not(target_arch = "wasm32")))]
+    #[cfg(all(test, libos_native))]
     #[test]
     fn parallel_map_chunks_gathers_in_order_with_active_width_cap() {
         let compute = ComputeContext::with_workers(4).unwrap();
@@ -367,7 +367,7 @@ mod context_tests {
         assert!(9usize.div_ceil(parallel_grain(9, 4)) <= 4);
     }
 
-    #[cfg(all(test, target_arch = "wasm32"))]
+    #[cfg(all(test, libos_wasm))]
     #[test]
     fn compute_context_wasm_is_explicitly_sequential() {
         let compute = ComputeContext::available().unwrap();
@@ -1024,7 +1024,7 @@ pub(crate) fn join<A: Send, B: Send>(
     (left(), right())
 }
 
-thread_local! {
+libos::tls::declare! {
     /// install 深度（串行垫片的 is_worker 判据）。
     static INSTALL_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }

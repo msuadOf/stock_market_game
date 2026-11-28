@@ -395,10 +395,10 @@ impl World {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 #[path = "stage_tests.rs"]
 mod tests;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 #[path = "stage_information_tests.rs"]
 mod information_tests;

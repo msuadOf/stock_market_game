@@ -74,5 +74,5 @@ impl GameSession {
     }
 }
 
-#[cfg(all(test, not(target_family = "wasm")))]
+#[cfg(all(test, libos_native))]
 mod tests;

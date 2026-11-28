@@ -417,7 +417,7 @@ impl Collector {
     }
 }
 
-thread_local! {
+libos::tls::declare! {
     static COLLECTOR: RefCell<Option<std::sync::Arc<std::sync::Mutex<Collector>>>> = const { RefCell::new(None) };
 }
 

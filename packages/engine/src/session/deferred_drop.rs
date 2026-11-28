@@ -323,7 +323,7 @@ pub fn drain(
 
 // D5 wasm 方向 A：deferred_drop 测试面依赖专用线程 backend（wasm 宿主
 // 无 OS 线程）——wasm 下不编译。
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod tests {
     use super::*;
     use libos::deferred_drop::{TestBackend, QUEUE_CAPACITY};
@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn defer_runs_on_dedicated_thread_and_counts() {
         struct Probe {
             flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn full_queue_distinguishes_attempts_from_queued_and_inline_release() {
         let dropped = Arc::new(AtomicUsize::new(0));
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
@@ -465,7 +465,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn exited_worker_releases_the_value_synchronously_once() {
         let dropped = Arc::new(AtomicUsize::new(0));
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
@@ -489,7 +489,7 @@ mod tests {
     /// 语义结构性保证（闭包随 Err 一起 drop，值就地析构）。此测试验证
     /// 大量并发 defer 调用不会死锁或溢出。
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn many_rapid_defers_do_not_block_or_panic() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
@@ -514,7 +514,7 @@ mod tests {
 
     /// usize::MAX 栈申请会被 OS 真实拒绝（非模拟错误）：负控的 errno 来自真实失败。
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn impossible_stack_request_is_a_real_os_spawn_failure() {
         let error = std::thread::Builder::new()
             .name("probe-impossible-stack".to_owned())
@@ -530,7 +530,7 @@ mod tests {
     /// 真实 spawn 失败（生产同款 backend_from_spawn）→ 持久退化：
     /// 值同步释放恰一次、不计入队、诊断带真实 errno、后续 defer 不重试。
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn spawn_failed_backend_releases_once_and_reports_errno_without_retry() {
         let real = std::thread::Builder::new()
             .name("probe-impossible-stack".to_owned())
@@ -568,7 +568,7 @@ mod tests {
     /// 在途线程退出（receiver 已 drop）→ 断连退化：恰一次释放 + 诊断可见；
     /// 后续同 backend 的 defer 仍是同步释放。
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn disconnected_backend_releases_once_and_reports_unexpected_disconnected() {
         let dropped = Arc::new(AtomicUsize::new(0));
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
@@ -591,7 +591,7 @@ mod tests {
 
     /// 队列满（受控容量 1）→ 正常背压：不产生任何退化诊断。
     #[test]
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     fn full_queue_backpressure_is_not_a_degradation() {
         let dropped = Arc::new(AtomicUsize::new(0));
         let (sender, receiver) = mpsc::sync_channel(1);

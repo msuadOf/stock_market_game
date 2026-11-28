@@ -154,7 +154,7 @@ impl RuntimeDriver {
         }
         let mut groups = vec![Vec::new(); self.world.n_groups()];
         for (owner, row) in self.sync_inputs.accounts() {
-            #[cfg(all(test, not(target_arch = "wasm32")))]
+            #[cfg(all(test, libos_native))]
             super::sync_input_tests::record_sync_copy(
                 super::sync_input_tests::SyncCopy::MirrorAccount,
             );
@@ -167,7 +167,7 @@ impl RuntimeDriver {
             .iter()
             .map(|(owner, row)| {
                 let index = self.global_index((owner.group, owner.local));
-                #[cfg(all(test, not(target_arch = "wasm32")))]
+                #[cfg(all(test, libos_native))]
                 super::sync_input_tests::record_sync_copy(
                     super::sync_input_tests::SyncCopy::MirrorPersonal,
                 );

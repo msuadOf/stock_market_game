@@ -25,7 +25,7 @@
 // native：编译期同义 re-export（§0——零运行期间接；asm 对照留证）。
 // ---------------------------------------------------------------------------
 #[cfg(not(target_family = "wasm"))]
-pub use std::time::Instant;
+pub use crate::pal::native_facade::Instant;
 
 // ---------------------------------------------------------------------------
 // wasm32：env.host_clock_now（f64 绝对 ms）→ 协调者共享时间线 Instant。
@@ -55,7 +55,7 @@ mod wasm_impl {
     /// 共享时间线纳秒（自协调者 timeOrigin 起）。负值/溢出=不变量破坏
     /// （同一单调时间线上 later-or-equal 恒成立），显式 panic 不静默夹逼。
     #[inline]
-    fn shared_line_nanos() -> u64 {
+    pub(crate) fn shared_line_nanos() -> u64 {
         let raw = unsafe { host_clock_now() };
         let raw_bits = raw.to_bits();
         let mut current = COORDINATOR_ORIGIN_BITS.load(AtomicOrdering::Acquire);
@@ -85,7 +85,7 @@ mod wasm_impl {
                 "libos::clock 时间线纳秒溢出：{delta_ns}——协调者 timeOrigin 未锚定即跨实例取时"
             );
         }
-        ANCHOR_NANOS + delta_ns as u64
+        delta_ns as u64
     }
 
     /// 协调者共享时间线上的时刻（结构等价 native Instant 的 opaque 语义：
@@ -99,16 +99,8 @@ mod wasm_impl {
         #[inline]
         pub fn now() -> Instant {
             Instant {
-                nanos: shared_line_nanos(),
+                nanos: ANCHOR_NANOS + <crate::pal::Platform as crate::pal::RawClock>::now_ns(),
             }
-        }
-
-        /// 将当前宿主样本表示在固定的共享原点上，而非以每次等待的入口为原点。
-        /// 只用于 wait 内部对 `Instant::now()` 样本诊断顺序，保留回退值，
-        /// 不供 `checked_sub` 构造出的原点前坐标调用。
-        #[inline]
-        pub(crate) fn wait_sample(self) -> Duration {
-            Duration::from_nanos(self.nanos - ANCHOR_NANOS)
         }
 
         #[inline]
@@ -173,6 +165,8 @@ mod wasm_impl {
 
 #[cfg(target_family = "wasm")]
 pub use wasm_impl::Instant;
+#[cfg(target_family = "wasm")]
+pub(crate) use wasm_impl::shared_line_nanos;
 
 #[cfg(test)]
 mod tests {

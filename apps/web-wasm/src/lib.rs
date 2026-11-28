@@ -1478,7 +1478,7 @@ pub fn verification_facade_spawn(ack_timeout_ms: u32) -> Result<u32, JsValue> {
         .spawn(|| 0x5A5Au32)
         .map_err(|error| JsValue::from_str(&format!("verification_facade_spawn 失败：{error}")))?;
     // JoinHandle 必须存活到 join；返回 join 槽索引供宿主侧 join。
-    let index = facade_join_index_of(&handle);
+    let index = u32::MAX; // R+C 句柄没有 arena 槽号。
     FACADE_VERIFY_HANDLES.with(|slot| {
         let mut store = slot.borrow_mut();
         if store.is_some() {
@@ -1510,7 +1510,7 @@ pub fn verification_facade_spawn_death(mode: u32) -> Result<u32, JsValue> {
             }
         })
         .map_err(|error| JsValue::from_str(&format!("verification death spawn 失败：{error}")))?;
-    let index = facade_join_index_of(&handle);
+    let index = u32::MAX; // R+C 句柄没有 arena 槽号。
     FACADE_VERIFY_HANDLES.with(|slot| {
         let mut store = slot.borrow_mut();
         if store.is_some() {
@@ -1536,7 +1536,7 @@ pub fn verification_facade_spawn_probed(ack_timeout_ms: u32) -> Result<u32, JsVa
         })
         .map_err(|error| JsValue::from_str(&format!("verification_facade_spawn 失败：{error}")))?;
     // JoinHandle 必须存活到 join；返回 join 槽索引供宿主侧 join。
-    let index = facade_join_index_of(&handle);
+    let index = u32::MAX; // R+C 句柄没有 arena 槽号。
     FACADE_VERIFY_HANDLES.with(|slot| {
         let mut store = slot.borrow_mut();
         if store.is_some() {
@@ -1571,7 +1571,7 @@ pub fn verification_facade_spawn_nested() -> Result<u32, JsValue> {
                 .expect("verification nested join 失败")
         })
         .map_err(|error| JsValue::from_str(&format!("verification nested spawn 失败：{error}")))?;
-    let index = facade_join_index_of(&handle);
+    let index = u32::MAX; // R+C 句柄没有 arena 槽号。
     FACADE_VERIFY_HANDLES.with(|slot| {
         let mut store = slot.borrow_mut();
         if store.is_some() {
@@ -1655,11 +1655,6 @@ pub fn verification_facade_join() -> Result<u32, JsValue> {
 thread_local! {
     static FACADE_VERIFY_HANDLES: RefCell<Option<libos::thread_facade::JoinHandle<u32>>> =
         const { RefCell::new(None) };
-}
-
-#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-fn facade_join_index_of(handle: &libos::thread_facade::JoinHandle<u32>) -> u32 {
-    handle.join_index()
 }
 
 #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
