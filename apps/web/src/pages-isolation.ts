@@ -1,3 +1,5 @@
+import { scheduleDeadline } from "../../../packages/libos/browser/browser-transport.ts";
+
 type IsolationContext = {
   isolated: boolean;
   secure: boolean;
@@ -27,13 +29,13 @@ export async function ensurePagesIsolation(base: string, context: IsolationConte
   }
   await new Promise<void>((resolve, reject) => {
     const finish = (error?: Error) => {
-      clearTimeout(timer);
+      cancelDeadline();
       serviceWorker.removeEventListener("controllerchange", controlled);
       if (error) reject(error);
       else resolve();
     };
     const controlled = () => { if (serviceWorker.controller) finish(); };
-    const timer = setTimeout(() => finish(new Error("Pages Service Worker 启动超时；请检查浏览器权限和网络后手动刷新。")), timeoutMs);
+    const cancelDeadline = scheduleDeadline(timeoutMs, () => finish(new Error("Pages Service Worker 启动超时；请检查浏览器权限和网络后手动刷新。")));
     serviceWorker.addEventListener("controllerchange", controlled);
     serviceWorker.register(new URL("pages-isolation.js", new URL(base, page)).href, { scope: base, updateViaCache: "none" })
       .then(controlled, (error: unknown) => finish(new Error(`Pages Service Worker 注册失败：${String(error)}`)));

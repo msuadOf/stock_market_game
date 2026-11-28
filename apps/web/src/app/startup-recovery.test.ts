@@ -48,7 +48,7 @@ function memoryApp() {
     internals.ReactCurrentDispatcher.current = dispatcher;
     cursor = 0;
     try {
-      root = AppRoot({ createCredentialStore: () => { throw new Error("unexpected remote credentials"); }, renderShell: (props) => React.createElement("div", props) });
+      root = AppRoot({ startup: { selectTarget: (mode, baseUrl) => { assert.equal(mode, "remote"); return { kind: "remote", baseUrl }; } }, createCredentialStore: () => { throw new Error("unexpected remote credentials"); }, renderShell: (props) => React.createElement("div", props) });
       return Array.isArray(root.props.failures) ? root.props.children : root;
     } finally { internals.ReactCurrentDispatcher.current = previous; }
   }

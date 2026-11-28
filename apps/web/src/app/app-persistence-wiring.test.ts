@@ -26,7 +26,7 @@ test("App save controls schedule day-end persistence rather than writing intrada
 test("App restores its initial archive before starting the memory session", () => {
   const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   const lifecycle = readFileSync(new URL("./useSessionHostLifecycle.ts", import.meta.url), "utf8");
-  const initialization = lifecycle.slice(lifecycle.indexOf("let ownedHost"), lifecycle.indexOf("function createSessionHost("));
+  const initialization = lifecycle.slice(lifecycle.indexOf("let ownedHost"), lifecycle.indexOf("export interface SessionHostPlatform"));
   assert.ok(source.includes("useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef"));
   assert.ok(initialization.includes("initialSaveSourceRef.current.read("));
   assert.ok(initialization.includes("await host.load(initialSlot)"));

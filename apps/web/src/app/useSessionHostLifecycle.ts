@@ -1,21 +1,17 @@
-import { prepareDocumentWasmRestoreCapability } from "../host/wasm-restore-capability-source.ts";
 import { setSpeed, store } from "../store/store.ts";
 import { useEffect, useState, type MutableRefObject } from "react";
 import { createMemoryHandoverSelection } from "./memory-handover-selection.ts";
 import type { MemoryHandoverPanelProps } from "./MemoryHandoverPanel.tsx";
-import { getDocumentWasmMemoryOwner, WasmDocumentMemoryError } from "../host/wasm-document-memory-owner.ts";
+import { WasmDocumentMemoryError } from "../host/wasm-document-memory-owner.ts";
 import type { WasmDocumentMemoryOwner, WasmMemoryAdmissionTicket } from "../host/wasm-document-memory-owner.ts";
 import type { WasmMemoryHandover, WasmMemoryPendingIntent } from "../host/wasm-memory-handover.ts";
 import type { DeliveryMode, EngineHost } from "../host/engine-host.ts";
 import type { HostFailure, HostUpdate } from "../host/host-update.ts";
 import { createProtocolUpdate } from "../host/host-update.ts";
-import { createTauriHost } from "../host/tauri-host.ts";
-import { attachRemoteHost } from "../host/remote-host.ts";
-import { createWorkerHost, type WorkerE2EHost } from "../host/worker-host.ts";
+import type { WorkerE2EHost } from "../host/worker-host.ts";
 import { WasmHostInitializationError } from "../host/wasm-host-initialization-error.ts";
 import { WasmMemoryStorageError } from "../host/wasm-memory-storage.ts";
-import { parseWasmRuntimeOptions } from "../host/wasm-runtime-options.ts";
-import { assertWasmEnvironment, browserWasmEnvironment, fatalDesktopInitializationMessage, fatalRemoteInitializationMessage, fatalWasmInitializationMessage, type StartupTarget } from "../host/startup-policy.ts";
+import { fatalDesktopInitializationMessage, fatalRemoteInitializationMessage, fatalWasmInitializationMessage, type StartupTarget } from "../host/startup-policy.ts";
 import { DEFAULT_SEED } from "../config/defaults.ts";
 import { createNewSessionSeed } from "../config/session-seed.ts";
 import type { SessionSetup } from "../types/engine.ts";
@@ -448,27 +444,16 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
   };
   return { start, stopCurrentSession, releaseOwnedHost, dispose };
 }
-export function createSessionHost(setup: SessionSetup, seed: bigint, startupTarget: StartupTarget, tradingE2EMode: boolean, onSpawnFailure: (failure: HostFailure) => void, initialArchive: StrictSaveEnvelope | null, memoryAdmissionTicket?: WasmMemoryAdmissionTicket, onInitializationProgress?: (message: string) => void): Promise<EngineHost> {
-  if (startupTarget.kind === "tauri") return createTauriHost(setup, seed);
-  if (startupTarget.kind === "remote") {
-    if (startupTarget.market === undefined) throw new Error("远程市场尚未登录或选定");
-    return attachRemoteHost(startupTarget.baseUrl, startupTarget.market.token, startupTarget.market.context);
-  }
-  let wasmRuntimeOptions;
-  try { wasmRuntimeOptions = parseWasmRuntimeOptions(window.location.search); }
-  catch (error) {
-    // query 校验尚未调用 Worker 工厂，只有这里能明确证明本票据没有启动分配。
-    try { memoryAdmissionTicket?.registerRelease(Promise.resolve({ kind: "not-allocated" })); }
-    catch (registrationError) {
-      throw new AggregateError([error, registrationError], `WASM runtime query 校验失败：${error instanceof Error ? error.message : String(error)}；零分配回执登记也失败：${registrationError instanceof Error ? registrationError.message : String(registrationError)}`);
-    }
-    throw error;
-  }
-  const options = { enableE2EStepping: tradingE2EMode, onSpawnFailure, initialArchive, memoryAdmissionTicket, onInitializationProgress, ...wasmRuntimeOptions };
-  return createWorkerHost(setup, seed, options);
+export interface SessionHostPlatform {
+  createHost: SessionHostLifecyclePorts["createHost"];
+  checkWasmEnvironment(): void;
+  isDocumentHidden(): boolean;
+  getDocumentOwner(): WasmDocumentMemoryOwner;
+  prepareWasmRestoreCapability(): Promise<void>;
 }
 
 interface Options extends Omit<SessionHostLifecyclePorts, "createHost" | "checkWasmEnvironment" | "isDocumentHidden" | "hostTransitionRef" | "wasmMemoryOwner" | "prepareWasmRestoreCapability" | "confirmMemoryHandover" | "confirmMemoryReloadRetry" | "reloadAfterMemoryNotice"> {
+  platform: SessionHostPlatform;
   stopStartupRef: MutableRefObject<() => Promise<void>>;
   returningToStartupRef: MutableRefObject<boolean>;
   pausePreferencesReady: boolean;
@@ -487,14 +472,11 @@ export function useSessionHostLifecycle(options: Options): MemoryHandoverPanelPr
       onChange: setMemoryHandoverPanel,
     });
     setMemoryHandoverPanel(null);
-    const documentOwner = getDocumentWasmMemoryOwner(document);
+    const documentOwner = options.platform.getDocumentOwner();
     const lifecycle = createSessionHostLifecycle({ ...options,
       hostTransitionRef: documentOwner.hostTransitionRef,
       wasmMemoryOwner: startupTarget.kind === "wasm" ? documentOwner : undefined,
-      prepareWasmRestoreCapability: async () => {
-        const runtime = parseWasmRuntimeOptions(window.location.search);
-        await prepareDocumentWasmRestoreCapability(document, { runtimeOverride: runtime.runtimeOverride });
-      },
+      prepareWasmRestoreCapability: options.platform.prepareWasmRestoreCapability,
       confirmMemoryHandover: selection.request,
       confirmMemoryReloadRetry: async (handover) => {
         const intent = handover.pendingIntent;
@@ -506,9 +488,9 @@ export function useSessionHostLifecycle(options: Options): MemoryHandoverPanelPr
         await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
         window.location.reload();
       },
-      createHost: (setup, seed, target, onSpawnFailure, initialArchive, memoryAdmissionTicket, onInitializationProgress) => createSessionHost(setup, seed, target, options.TRADING_E2E_MODE, onSpawnFailure, initialArchive, memoryAdmissionTicket, onInitializationProgress),
-      checkWasmEnvironment: () => assertWasmEnvironment(browserWasmEnvironment()),
-      isDocumentHidden: () => document.hidden,
+      createHost: options.platform.createHost,
+      checkWasmEnvironment: options.platform.checkWasmEnvironment,
+      isDocumentHidden: options.platform.isDocumentHidden,
     });
     options.stopStartupRef.current = lifecycle.stopCurrentSession;
     if (!pausePreferencesReady || options.returningToStartupRef.current) return undefined;

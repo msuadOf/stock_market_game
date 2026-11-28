@@ -5,17 +5,18 @@ import { describe, it } from "node:test";
 describe("Tauri host startup contract", () => {
   it("awaits a ready Tauri host before App configures speed and reads snapshot", () => {
     const appSource = readFileSync(new URL("../app/useSessionHostLifecycle.ts", import.meta.url), "utf8");
+    const startupSource = readFileSync(new URL("./session-startup.ts", import.meta.url), "utf8");
     const hostSource = readFileSync(new URL("./tauri-host.ts", import.meta.url), "utf8");
     const timelineSource = readFileSync(new URL("./tauri-timeline-state.ts", import.meta.url), "utf8");
     const updateSource = readFileSync(new URL("./host-update.ts", import.meta.url), "utf8");
 
-    assert.match(appSource, /return createTauriHost\(setup, seed\)/);
+    assert.match(appSource, /createHost: options\.platform\.createHost/);
     assert.match(appSource, /const onSpawnFailure = \(failure: HostFailure\) => \{ if \(!cancelled\) ports\.onSpawnFailure\(failure\); \};/);
     assert.match(appSource, /if \(memoryTicket === undefined\) host = await createHost\(setup, seed, startupTarget, onSpawnFailure, initialSlot, undefined, onInitializationProgress\);/);
     assert.match(appSource, /else host = await createHost\(setup, seed, startupTarget, onSpawnFailure, initialSlot, memoryTicket, onInitializationProgress\);/);
-    assert.match(appSource, /if \(startupTarget\.kind === "tauri"\) return createTauriHost\(setup, seed\);/);
-    assert.match(appSource, /if \(startupTarget\.kind === "remote"\) \{\s*if \(startupTarget\.market === undefined\) throw new Error\([^)]+\);\s*return attachRemoteHost\(startupTarget\.baseUrl, startupTarget\.market\.token, startupTarget\.market\.context\);/);
-    assert.match(appSource, /const options = \{ enableE2EStepping: tradingE2EMode, onSpawnFailure, initialArchive, memoryAdmissionTicket, onInitializationProgress, \.\.\.wasmRuntimeOptions \};/);
+    assert.match(startupSource, /if \(startupTarget\.kind === "tauri"\) return createTauriHost\(setup, seed\);/);
+    assert.match(startupSource, /if \(startupTarget\.kind === "remote"\) \{\s*if \(startupTarget\.market === undefined\) throw new Error\([^)]+\);\s*return attachRemoteHost\(startupTarget\.baseUrl, startupTarget\.market\.token, startupTarget\.market\.context\);/);
+    assert.match(startupSource, /const options = \{ enableE2EStepping: tradingE2EMode, onSpawnFailure, initialArchive, memoryAdmissionTicket, onInitializationProgress, \.\.\.wasmRuntimeOptions \};/);
     const hostReadyIndex = appSource.indexOf("host = await createHost(setup, seed, startupTarget, onSpawnFailure, initialSlot, undefined, onInitializationProgress);");
     const ticketHostReadyIndex = appSource.indexOf("host = await createHost(setup, seed, startupTarget, onSpawnFailure, initialSlot, memoryTicket, onInitializationProgress);");
     const conditionalLoadIndex = appSource.indexOf("if (initialSlot !== null && startupTarget.kind !== \"wasm\") await host.load(initialSlot);");
@@ -94,12 +95,13 @@ describe("Tauri host startup contract", () => {
 
   it("pauses a host that finishes initialization after the page became hidden", () => {
     const appSource = readFileSync(new URL("../app/useSessionHostLifecycle.ts", import.meta.url), "utf8");
+    const startupSource = readFileSync(new URL("./session-startup.ts", import.meta.url), "utf8");
     const startIndex = appSource.indexOf("await host.start(");
     const hiddenStopIndex = appSource.indexOf("if (sharedMarket === undefined && isDocumentHidden()) await host.stop();", startIndex);
 
     assert.notEqual(startIndex, -1);
     assert.notEqual(hiddenStopIndex, -1);
     assert.ok(hiddenStopIndex > startIndex);
-    assert.match(appSource, /isDocumentHidden: \(\) => document\.hidden/);
+    assert.match(startupSource, /isDocumentHidden: \(\) => document\.hidden/);
   });
 });

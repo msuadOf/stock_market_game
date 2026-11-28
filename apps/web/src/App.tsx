@@ -42,7 +42,7 @@ import {
   clearTriggeredOrders,
   type RootState,
 } from "./store/store";
-import { useSessionHostLifecycle } from "./app/useSessionHostLifecycle.ts";
+import { useSessionHostLifecycle, type SessionHostPlatform } from "./app/useSessionHostLifecycle.ts";
 import { MemoryHandoverPanel } from "./app/MemoryHandoverPanel.tsx";
 import { useSaveCommands } from "./app/useSaveCommands.ts";
 import { useTradingCommands } from "./app/useTradingCommands.ts";
@@ -50,9 +50,9 @@ import { useSpeedMetricsPolling } from "./app/useSpeedMetricsPolling.ts";
 import { useSecurityBrowser } from "./app/useSecurityBrowser.ts";
 import type { MobilePrimaryTab } from "./mobile/mobile-ui-state";
 import { usePausePreferences } from "./app/usePausePreferences.ts";
-import { AppRoot, type AppRootShellProps } from "./app/AppRoot.tsx";
+import { AppRoot, type AppRootShellProps, type StartupSelectionPort } from "./app/AppRoot.tsx";
 import { ReturnToStartupControl } from "./app/ReturnToStartupControl.tsx";
-import { TRADING_E2E_MODE } from "./app/runtime-mode.ts";
+import { malformedProtocolFixture, TRADING_E2E_MODE } from "./host/runtime-mode.ts";
 import "./App.css";
 import "./app/desktop-terminal.css";
 import "ag-grid-community/styles/ag-grid.css";
@@ -120,11 +120,12 @@ interface PersistencePorts {
   pauseStorage(): KeyValueStorage | null;
 }
 
-type AppShellProps = AppRootShellProps & { persistence: PersistencePorts };
+type AppStartup = StartupSelectionPort & SessionHostPlatform;
+type AppShellProps = AppRootShellProps & { persistence: PersistencePorts; startup: AppStartup };
 
 export { ReturnToStartupControl };
 
-function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, sessionSetup, setSessionSetup, returningToStartup, returningToStartupRef, startupReturnError, onSpawnFailure, onSelectHost, autoOrderMgrRef, hostRef, notice, setNotice, persistence }: AppShellProps) {
+function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, sessionSetup, setSessionSetup, returningToStartup, returningToStartupRef, startupReturnError, onSpawnFailure, onSelectHost, autoOrderMgrRef, hostRef, notice, setNotice, persistence, startup }: AppShellProps) {
   const { loadFromFile, selectDayEndFileTarget } = persistence.saveFiles;
   const canControlMarket = startupTarget.kind !== "remote" || startupTarget.market?.context.can_control === true;
   const hasSnapshot = useSelector((s: RootState) => s.snapshot.snapshot !== null);
@@ -392,10 +393,10 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     });
   }
 
-  const memoryHandoverPanel = useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef, sessionReplacementGateRef,
+  const memoryHandoverPanel = useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, platform: startup, autoOrderMgrRef, sessionReplacementGateRef,
     saveSelectionGenerationRef, playerOrderRefreshGateRef, hostUpdateRef, fatalHostErrorRef, stopStartupRef, returningToStartupRef,
     startupTarget, sessionSetup, speed, pauseAfterClose, pauseBeforeOpen, TRADING_E2E_MODE, pausePreferencesReady,
-    malformedProtocolFixture: () => import.meta.env.DEV && new URLSearchParams(window.location.search).get("protocolFixture") === "malformed",
+    malformedProtocolFixture,
     setIndicatorCalculator, configureMarketTiming, setActiveSetup, setStartDateDraft, setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setDeliveryModes, setDeliveryModeState,
     setNotice, setReady, setError, onSpawnFailure, setHostBaselineReady, refreshPlayerOrders, getQuickArchive, connectProtocol,
     onMemoryHandoverCancelled: () => onSelectHost(stopStartupRef.current),
@@ -755,12 +756,12 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   );
 }
 
-function App({ persistence }: { persistence: PersistencePorts }) {
+function App({ persistence, startup }: { persistence: PersistencePorts; startup: AppStartup }) {
   return <AppRoot renderShell={(props) => (
     <MarketRuntimeProvider autoOrderManagerRef={props.autoOrderMgrRef} setNotice={props.setNotice} hostRef={props.hostRef}>
-      <AppShell {...props} persistence={persistence} />
+      <AppShell {...props} persistence={persistence} startup={startup} />
     </MarketRuntimeProvider>
-  )} createCredentialStore={persistence.createCredentialStore} />;
+  )} createCredentialStore={persistence.createCredentialStore} startup={startup} />;
 }
 
 export default App;
