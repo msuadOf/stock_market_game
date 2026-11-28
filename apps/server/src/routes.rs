@@ -676,6 +676,8 @@ fn parse_host_parity_generation(value: &str) -> Result<u64, Box<Response>> {
 
 #[derive(Debug, Deserialize)]
 struct RestoreEnvelope {
+    operation_id: Option<String>,
+    instance_id: Option<String>,
     pub session_id: String,
     pub slot: Box<serde_json::value::RawValue>,
 }
@@ -1325,10 +1327,16 @@ pub async fn api_host_capabilities(
     Query(query): Query<SessionQuery>,
 ) -> Response {
     match authorized_market(&state, &query.session_id, authorization_token(&headers)).await {
-        Ok(_) => (StatusCode::OK, Json(serde_json::json!({
-            "npcDecisionDiagnostics": cfg!(all(feature = "simulation-diagnostics", debug_assertions)),
-            "restoreOutcome": "commit-receipt-v1",
-        }))).into_response(),
+        Ok(_) => {
+            let mut caps = serde_json::json!({
+                "npcDecisionDiagnostics": cfg!(all(feature = "simulation-diagnostics", debug_assertions)),
+                "restoreOutcome": "commit-receipt-v1",
+            });
+            if headers.get("x-restore-lookup").is_some_and(|v| v == "1") {
+                caps["restoreLookupInstance"] = query.session_id.into();
+            }
+            (StatusCode::OK, Json(caps)).into_response()
+        }
         Err(response) => *response,
     }
 }
@@ -1705,7 +1713,7 @@ async fn api_load_inner(state: AppState, headers: HeaderMap, body: Bytes, typed:
             );
         }
     };
-    let (handles, _subject) =
+    let (handles, subject) =
         match authorized_market_controller(&state, &body.session_id, authorization_token(&headers))
             .await
         {
@@ -1729,6 +1737,57 @@ async fn api_load_inner(state: AppState, headers: HeaderMap, body: Bytes, typed:
         }
         Err(error) => return api_error(StatusCode::BAD_REQUEST, "INVALID_SAVE", error.to_string()),
     };
+    if body.operation_id.is_some() || body.instance_id.is_some() {
+        use crate::restore_operations::{Admission, Entry};
+        use sha2::{Digest, Sha256};
+        let Some(id) = body
+            .operation_id
+            .as_deref()
+            .and_then(|s| uuid::Uuid::parse_str(s).ok())
+        else {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "INVALID_OPERATION",
+                "expected operation UUID",
+            );
+        };
+        if !typed || body.instance_id.as_deref() != Some(&body.session_id) {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "INVALID_INSTANCE",
+                "invalid restore scope",
+            );
+        }
+        let digest = format!("{:x}", Sha256::digest(body.slot.get().as_bytes()));
+        let entry = match handles
+            .restore_operations
+            .reserve(subject, id, digest.clone())
+        {
+            Admission::New(completion) => {
+                // reserve and synchronous mailbox enqueue precede the first await inside restore_tracked.
+                let _ = handles
+                    .restore_tracked(slot, Some(completion.clone()))
+                    .await;
+                Entry { digest, completion }
+            }
+            Admission::Existing(entry) => entry,
+            Admission::Conflict => {
+                return operation_response(
+                    StatusCode::CONFLICT,
+                    "unknown",
+                    serde_json::json!({"error":"operation conflict"}),
+                )
+            }
+            Admission::Full => {
+                return api_error(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "RESTORE_CAPACITY",
+                    "restore operation capacity reached",
+                )
+            }
+        };
+        return operation_receipt(&body.session_id, id, &entry);
+    }
     match handles.restore_with_receipt(slot).await {
         Ok(result) if typed => {
             let mut response = (StatusCode::OK, Json(serde_json::json!({
@@ -1759,6 +1818,92 @@ async fn api_load_inner(state: AppState, headers: HeaderMap, body: Bytes, typed:
             api_error(StatusCode::BAD_REQUEST, "INVALID_SAVE", reason)
         }
     }
+}
+
+fn operation_response(
+    status: StatusCode,
+    outcome: &'static str,
+    body: serde_json::Value,
+) -> Response {
+    (
+        status,
+        [
+            ("x-session-restore-outcome", outcome),
+            ("cache-control", "no-store"),
+        ],
+        Json(body),
+    )
+        .into_response()
+}
+
+fn operation_receipt(
+    session: &str,
+    id: uuid::Uuid,
+    entry: &crate::restore_operations::Entry,
+) -> Response {
+    use crate::restore_operations::Outcome;
+    let (status, outcome, replacement) = match entry.completion.outcome() {
+        Some(Outcome::Committed(receipt)) => (StatusCode::OK, "committed", Some(receipt)),
+        Some(Outcome::Rejected) => (StatusCode::CONFLICT, "rejected", None),
+        None => (StatusCode::ACCEPTED, "pending", None),
+    };
+    operation_response(
+        status,
+        outcome,
+        serde_json::json!({
+            "session_id": session, "instance_id": session, "operation_id": id.to_string(),
+            "digest": entry.digest, "outcome": outcome, "replacement": replacement,
+        }),
+    )
+}
+
+#[derive(Deserialize)]
+pub struct OperationQuery {
+    session_id: String,
+    instance_id: String,
+}
+
+pub async fn api_restore_operation(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Query(query): Query<OperationQuery>,
+) -> Response {
+    let (handles, subject) = match authorized_market_controller(
+        &state,
+        &query.session_id,
+        authorization_token(&headers),
+    )
+    .await
+    {
+        Ok(context) => context,
+        Err(mut response) => {
+            response.headers_mut().insert(
+                axum::http::header::CACHE_CONTROL,
+                axum::http::HeaderValue::from_static("no-store"),
+            );
+            return *response;
+        }
+    };
+    if !handles.restore_operations.allow_query() {
+        return operation_response(
+            StatusCode::TOO_MANY_REQUESTS,
+            "unknown",
+            serde_json::json!({"error":"LOOKUP_RATE_LIMIT"}),
+        );
+    }
+    if query.instance_id == query.session_id {
+        if let Ok(id) = uuid::Uuid::parse_str(&id) {
+            if let Some(entry) = handles.restore_operations.get(subject, id) {
+                return operation_receipt(&query.session_id, id, &entry);
+            }
+        }
+    }
+    operation_response(
+        StatusCode::NOT_FOUND,
+        "unknown",
+        serde_json::json!({"outcome":"unknown"}),
+    )
 }
 
 /// POST /api/speed：改变倍速。

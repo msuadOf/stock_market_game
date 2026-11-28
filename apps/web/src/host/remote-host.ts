@@ -1,3 +1,4 @@
+import { trackedRestore } from "./remote-restore-operation.ts";
 import { remoteRestoreJson, RemoteRestoreFailure, parseRestoreCommit } from "./remote-restore.ts";
 import { ObserverLease } from "./observer-resync.ts";
 import { isRecoverableAuthorityFailure } from "./protocol-failure.ts";
@@ -74,11 +75,12 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
   const capabilityParams = new URLSearchParams({ session_id: sessionId });
   const rawCapabilities = await remoteJson(fetchFn, `${baseUrl}/api/host-capabilities?${capabilityParams}`, {
     method: "GET",
-    headers: { authorization: `Bearer ${token}` },
+    headers: { "x-restore-lookup": "1", authorization: `Bearer ${token}` },
   });
   if (rawCapabilities === null || typeof rawCapabilities !== "object" || Array.isArray(rawCapabilities)) throw new Error("远程宿主能力响应必须是对象");
   const capabilityRecord = rawCapabilities as Record<string, unknown>;
-  if (Object.keys(capabilityRecord).some(key => !["npcDecisionDiagnostics", "restoreOutcome"].includes(key))
+  if (Object.keys(capabilityRecord).some(key => !["npcDecisionDiagnostics", "restoreOutcome", "restoreLookupInstance"].includes(key))
+    || (capabilityRecord.restoreLookupInstance !== undefined && (capabilityRecord.restoreLookupInstance !== sessionId || capabilityRecord.restoreOutcome !== "commit-receipt-v1"))
     || (capabilityRecord.restoreOutcome !== undefined && capabilityRecord.restoreOutcome !== "commit-receipt-v1") || typeof capabilityRecord.npcDecisionDiagnostics !== "boolean") throw new Error("远程宿主能力响应不符合契约");
   const socketFactory = options.webSocketFactory ?? openWebSocket;
   const publisher = new RemotePublisherState();
@@ -88,6 +90,8 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
   let restoreFloor: string | null = null;
   type PendingRestore = {
     readonly generation: string | null;
+    trackedGeneration?: string;
+    acceptedGeneration?: string;
     readonly notify: () => void;
     awaitingAuthority: boolean;
     receiptPending: Promise<void> | null;
@@ -297,10 +301,11 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     publisher.installBaseline(update, () => reports.invalidate());
     const restore = pendingRestore;
     // A generation change alone cannot identify which controller's load committed.
-    const replacementObserved = restore !== null && restoreFloor !== null;
+    const replacementObserved = restore !== null && (restore.trackedGeneration === undefined ? restoreFloor !== null : restore.trackedGeneration === update.generation && callback !== null);
     if (replacementObserved) restore.notify();
     // The baseline must still be accepted before writes can resume.
     if (!deliver(update)) return false;
+    if (replacementObserved) restore.acceptedGeneration = update.generation;
     if (replacementObserved && restore.awaitingAuthority && pendingRestore === restore) pendingRestore = null;
     if (restoreFloor !== null && BigInt(update.generation) >= BigInt(restoreFloor)) restoreFloor = null;
     lastRemoteCursor = { generation: update.generation, tick: update.snapshot.tick, seq: update.snapshot.seq };
@@ -658,7 +663,14 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     connect();
     const baseline = publisher.baselineForRead();
     if (baseline !== null && !baselineDelivered && publisher.isProtocolReady()) {
+      const restore = pendingRestore;
+      const ownsBaseline = restore !== null && restore.trackedGeneration === baseline.generation;
+      if (ownsBaseline) restore.notify();
       if (!deliver(baseline)) throw new Error("应用层拒绝远程初始基线，启动未确认");
+      if (ownsBaseline) {
+        restore.acceptedGeneration = baseline.generation;
+        if (restore.awaitingAuthority) pendingRestore = null;
+      }
       baselineDelivered = true;
     }
   };
@@ -930,18 +942,25 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
       };
       try {
         const typed = capabilityRecord.restoreOutcome === "commit-receipt-v1";
-        const init = remotePost({ session_id: sessionId, slot }, token);
-        if (typed) init.headers = { ...(init.headers as Record<string, string>), "x-session-restore-outcome": "commit-receipt-v1" };
-        const response = await restoreRequests.request(fetchFn, `${baseUrl}/api/load`, init, typed ? remoteRestoreJson : undefined);
-        if (typed) {
-          const committedGeneration = parseRestoreCommit(response, restore.generation);
+        const tracked = capabilityRecord.restoreLookupInstance === sessionId;
+        let committedGeneration: string | null = null;
+        if (tracked) {
+          committedGeneration = await trackedRestore(restoreRequests, fetchFn, baseUrl, token, sessionId, slot, () => disposed);
+          restore.trackedGeneration = committedGeneration;
+        } else {
+          const init = remotePost({ session_id: sessionId, slot }, token);
+          if (typed) init.headers = { ...(init.headers as Record<string, string>), "x-session-restore-outcome": "commit-receipt-v1" };
+          const response = await restoreRequests.request(fetchFn, `${baseUrl}/api/load`, init, typed ? remoteRestoreJson : undefined);
+          if (typed) committedGeneration = parseRestoreCommit(response, restore.generation);
+        }
+        if (committedGeneration !== null) {
           restoreFloor = lastRemoteCursor !== null && BigInt(lastRemoteCursor.generation) >= BigInt(committedGeneration)
             ? null : committedGeneration;
           companyWriteEpoch += 1;
           reports.invalidate();
         }
         if (disposed) throw new Error("远程会话已销毁，读档响应已失效");
-        restore.notify();
+        if (!tracked) restore.notify();
         reports.invalidate();
         const refreshing = activeResync();
         // Replay can settle the shared waiter synchronously, including on rejection.
@@ -950,6 +969,10 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
         if (publisher.currentSocket() === null) await connectRestoredBaseline();
         else if (restoreFloor !== null ? publisher.baselineForRead()?.generation !== restoreFloor
           : (publisher.baselineForRead()?.generation ?? null) === restore.generation) await requestResync();
+        if (tracked && callback === null && lastRemoteCursor?.generation === committedGeneration) restore.awaitingAuthority = true;
+        else if (tracked && (restore.acceptedGeneration !== committedGeneration || lastRemoteCursor?.generation !== committedGeneration)) {
+          throw new RemoteRestoreFailure("unknown", "当前权威基线与本次读档配置不匹配，继续限制写入");
+        }
       } catch (error) {
         // typed拒绝证明旧状态仍有效；其余失败保留未知/已提交围栏，不允许猜测回滚。
         restore.awaitingAuthority = !(error instanceof RemoteRestoreFailure && error.outcome === "rejected");

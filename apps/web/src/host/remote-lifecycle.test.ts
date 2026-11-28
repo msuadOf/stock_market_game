@@ -8,7 +8,7 @@ import type { SessionSetup, Intent } from "../types/engine.ts";
 const options = { timeout: 10000, concurrency: true };
 const baseline = JSON.stringify({ Baseline: { ...catalogWireFixture({ seq: 0, tick: 0, day: 0, phase: "Continuous", mirror_origin: mirrorOrigin(0), markets: { "3": market() }, accounts: {}, daily_candles: { "3": [] }, active_daily_candles: { "3": dailyCandle() } }), timeline_generation: 1, snapshot: { seq: 0, tick: 0, day: 0, phase: "Continuous", mirror_origin: mirrorOrigin(0), markets: { "3": market() }, accounts: {}, daily_candles: { "3": [] }, active_daily_candles: { "3": dailyCandle() } }, civil_date: "2030-01-02", public_revision: 0, public_report_ids: [] } });
 
-async function fixture(loadResponse?: () => Promise<Response>, typedRestore = false) {
+async function fixture(loadResponse?: () => Promise<Response>, typedRestore = false, lookup?: (url: URL, init?: RequestInit) => Promise<Response>) {
   const sockets: WebSocket[] = [];
   const sent: string[][] = [];
   const requests: { url: string; init: RequestInit | undefined }[] = [];
@@ -16,12 +16,13 @@ async function fixture(loadResponse?: () => Promise<Response>, typedRestore = fa
   const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     requests.push({ url, init });
+    if (lookup && (url.endsWith("/api/load") || url.includes("/api/restore-operations/"))) return lookup(new URL(url), init);
     if (url.endsWith("/api/load") && loadResponse !== undefined) {
       if (typedRestore) assert.equal(new Headers(init?.headers).get("x-session-restore-outcome"), "commit-receipt-v1");
       return loadResponse();
     }
     if (url.endsWith("/api/new")) return Response.json({ session_id: "s", session_token: "owner-token" });
-    if (url.includes("host-capabilities")) return Response.json({ npcDecisionDiagnostics: false, ...(typedRestore ? { restoreOutcome: "commit-receipt-v1" } : {}) });
+    if (url.includes("host-capabilities")) return Response.json({ npcDecisionDiagnostics: false, ...(lookup ? { restoreLookupInstance: "s" } : {}), ...(typedRestore ? { restoreOutcome: "commit-receipt-v1" } : {}) });
     if (url.includes("/api/speed?")) return Response.json({ requested: { mode: "fixed", multiplier: 1 }, running: false, actual_multiplier: 0, sample_duration_ms: 0, sample_ticks: 0 });
     return new Response(null);
   }) as typeof fetch;
@@ -340,3 +341,59 @@ test("远程读档明确未受理时配置不变并允许直接重试", options,
     assert.equal(restores, 0);
   } finally { await context.host.dispose(); }
 });
+
+
+for (const scenario of ["own", "superseded", "wrong-instance", "expired", "rejected", "forbidden-query"] as const) {
+  test(`读档丢包后按本次操作重查：${scenario}`, options, async () => {
+    let signalQuery!: () => void;
+    const querying = new Promise<void>(resolve => { signalQuery = resolve; });
+    let release!: () => void;
+    const proceed = new Promise<void>(resolve => { release = resolve; });
+    let posts = 0;
+    let operation = "";
+    const context = await fixture(undefined, true, async (url, init) => {
+      if (init?.method === "POST") {
+        posts++;
+        const body = JSON.parse(String(init.body));
+        assert.equal(body.instance_id, "s");
+        operation = body.operation_id;
+        assert.match(operation, /^[0-9a-f-]{36}$/);
+        throw new Error("response lost");
+      }
+      assert.equal(url.pathname, "/api/restore-operations/" + operation);
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer owner-token");
+      signalQuery();
+      await proceed;
+      if (scenario === "expired") return Response.json({}, { status: 404 });
+      if (scenario === "forbidden-query") return Response.json({ error: "forbidden" }, { status: 403, headers: { "x-session-restore-outcome": "rejected" } });
+      const outcome = scenario === "rejected" ? "rejected" : "committed";
+      return Response.json({
+        instance_id: scenario === "wrong-instance" ? "other" : "s", session_id: "s", operation_id: operation,
+        digest: "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+        outcome, replacement: { previous_generation: "1", generation: "2" },
+      }, { status: outcome === "rejected" ? 409 : 200, headers: { "x-session-restore-outcome": outcome } });
+    });
+    const observations: string[] = [];
+    try {
+      await context.host.start(update => { if (update.type === "baseline") observations.push(update.generation); });
+      context.receive(0, baseline);
+      const loaded = context.host.load({}, () => observations.push("config"));
+      await querying;
+      await assert.rejects(context.host.setSpeed(2), /读档尚未取得/);
+      const generation = scenario === "superseded" ? 3 : 2;
+      context.receive(0, JSON.stringify({ Baseline: { ...JSON.parse(baseline).Baseline, timeline_generation: generation } }));
+      release();
+      if (scenario === "own") {
+        await loaded;
+        assert.deepEqual(observations, ["1", "config", "2"]);
+        await context.host.setSpeed(2);
+      } else {
+        await assert.rejects(loaded);
+        assert.deepEqual(observations, ["1", String(generation)]);
+        if (scenario === "rejected") await context.host.setSpeed(2);
+        else await assert.rejects(context.host.setSpeed(2), /读档尚未取得/);
+      }
+      assert.equal(posts, 1);
+    } finally { await context.host.dispose(); }
+  });
+}

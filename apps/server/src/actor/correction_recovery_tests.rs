@@ -769,6 +769,7 @@ async fn target_day_not_ready_uses_the_actual_save_error_conversion() {
         ticks_per_day: 2,
         auction_ticks: 0,
         closing_auction_ticks: 0,
+        restore_operations: Default::default(),
         session_token: "private-test-token".into(),
         startup_setup: setup,
         startup_seed: 7181,

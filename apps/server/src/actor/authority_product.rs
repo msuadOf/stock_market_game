@@ -155,6 +155,7 @@ impl SessionActor {
     async fn contract_restore(&mut self, slot: SaveSlot) -> Result<RestoreCommitted, String> {
         let (reply, result) = oneshot::channel();
         Box::pin(self.handle_command(SessionCommand::Restore {
+            completion: None,
             slot: Box::new(slot),
             reply,
         }))
