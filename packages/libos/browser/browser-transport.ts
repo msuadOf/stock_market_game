@@ -1,5 +1,7 @@
 // 浏览器传输原语；不理解协议消息、会话状态或重连策略。
 
+import { requireTimeOrigin } from "./pal-imports.mjs";
+
 /** 由调用方声明入口，Vite 给出打包 URL；未打包的直接运行环境使用原入口。 */
 export function browserWorkerEntry(source: string, base: string, assets: Readonly<Record<string, string>> | undefined): URL {
   if (assets === undefined) return new URL(source, base);
@@ -9,6 +11,7 @@ export function browserWorkerEntry(source: string, base: string, assets: Readonl
 }
 
 export function spawnModuleWorker(entry: URL, name: string): Worker {
+  requireTimeOrigin();
   return new Worker(entry, { type: "module", name });
 }
 

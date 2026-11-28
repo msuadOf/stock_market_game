@@ -1,3 +1,4 @@
+export function requireTimeOrigin(): number;
 export interface Submission {
   width: number;
   lifecycle: Int32Array;
