@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
+import { gzipSaveCodec } from "../host/gzip-save-codec.ts"
 import { CompressedLocalStorageSaveRepository } from "./save-repository.ts"
 import { parseSaveSlot } from "./save-schema.ts"
 import { currentSaveFixture } from "./current-save-fixture.ts"
@@ -14,7 +15,7 @@ test("browser save rejects an old generation after asynchronous compression", as
   const repository = new CompressedLocalStorageSaveRepository({
     getItem: () => stored,
     setItem: (_key, value) => { stored = value; },
-  }, "save", { encode: async () => compressed, decode: async (text) => text });
+  }, { encode: async () => compressed, decode: async (text) => text }, "save");
   const pending = repository.save(mature, () => current);
   current = false;
   release("new save");
@@ -31,7 +32,7 @@ test("compressed browser save repository preserves the current authority state",
   const repository = new CompressedLocalStorageSaveRepository({
     getItem: () => stored,
     setItem: (_key, value) => { stored = value },
-  }, "save", codec)
+  }, codec, "save")
 
   await repository.save(mature)
   assert.equal(typeof stored, "string")
@@ -43,7 +44,7 @@ test("compressed browser save repository rejects unwrapped local data", async ()
   const repository = new CompressedLocalStorageSaveRepository({
     getItem: () => JSON.stringify(mature),
     setItem: () => undefined,
-  })
+  }, gzipSaveCodec)
   await assert.rejects(repository.load(), /gzip:/)
 })
 
@@ -52,7 +53,7 @@ test("compressed browser save repository reports malformed JSON and rejects old 
   const repository = new CompressedLocalStorageSaveRepository({
     getItem: () => stored,
     setItem: () => undefined,
-  }, "save", { encode: async (text) => text, decode: async (text) => text })
+  }, { encode: async (text) => text, decode: async (text) => text }, "save")
   await assert.rejects(repository.load(), /存档不是合法 JSON/)
   stored = `gzip:${JSON.stringify({ ...mature, schema_version: 1 })}`
   await assert.rejects(repository.load(), /schema_version/)
@@ -69,18 +70,18 @@ test("compressed browser save repository reports storage and decoding failures",
   const writeFailure = new CompressedLocalStorageSaveRepository({
     getItem: () => null,
     setItem: () => { throw new Error("quota exhausted") },
-  }, "save", { encode: async (text) => text, decode: async (text) => text })
+  }, { encode: async (text) => text, decode: async (text) => text }, "save")
   await assert.rejects(writeFailure.save(mature), /写入浏览器存档失败.*quota exhausted/)
 
   const readFailure = new CompressedLocalStorageSaveRepository({
     getItem: () => { throw new Error("storage unavailable") },
     setItem: () => undefined,
-  })
+  }, gzipSaveCodec)
   await assert.rejects(readFailure.load(), /读取浏览器存档失败.*storage unavailable/)
 
   const decodeFailure = new CompressedLocalStorageSaveRepository({
     getItem: () => "gzip:broken",
     setItem: () => undefined,
-  }, "save", { encode: async (text) => text, decode: async () => { throw new Error("bad gzip") } })
+  }, { encode: async (text) => text, decode: async () => { throw new Error("bad gzip") } }, "save")
   await assert.rejects(decodeFailure.load(), /解压浏览器存档失败.*bad gzip/)
 })

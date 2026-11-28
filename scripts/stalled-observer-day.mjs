@@ -133,7 +133,8 @@ try {
       }
       // 不放回 ACK：等待独立存储提交，直接从产品使用的 IndexedDB 读取，不能以 publish 或同页内存冒充。
       const { CompressedIndexedDbSaveRepository } = await import("/src/save/indexed-db-save-repository.ts");
-      const quick = new CompressedIndexedDbSaveRepository(indexedDB, { getItem: () => null });
+      const { gzipSaveCodec } = await import("/src/host/gzip-save-codec.ts");
+      const quick = new CompressedIndexedDbSaveRepository(indexedDB, { getItem: () => null }, gzipSaveCodec);
       let archive = await quick.load();
       const storageDeadline = performance.now() + 6_000;
       while ((!archive || archive.civil_clock.settled_through < startDate) && performance.now() < storageDeadline) {
@@ -177,7 +178,8 @@ try {
   await page.reload();
   const reopened = await page.evaluate(async () => {
     const { CompressedIndexedDbSaveRepository } = await import("/src/save/indexed-db-save-repository.ts");
-    const archive = await new CompressedIndexedDbSaveRepository(indexedDB, localStorage).load();
+    const { gzipSaveCodec } = await import("/src/host/gzip-save-codec.ts");
+    const archive = await new CompressedIndexedDbSaveRepository(indexedDB, localStorage, gzipSaveCodec).load();
     return archive && { date: archive.civil_clock.settled_through, seq: archive.snapshot.seq };
   });
   assert.deepEqual(reopened, { date: result.stored.date, seq: result.stored.seq }, "刷新后从老格式快速槽读取相同世代的持久化正文");
