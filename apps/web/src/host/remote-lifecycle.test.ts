@@ -91,7 +91,10 @@ for (const sendFails of [false, true]) {
       await assert.rejects(context.host.setSpeed(2), /读档尚未取得/);
       if (sendFails) {
         const outcomes = await Promise.allSettled([loaded, refreshing]);
-        assert.deepEqual(outcomes, [{ status: "rejected", reason: sendError }, { status: "rejected", reason: sendError }]);
+        for (const outcome of outcomes) {
+          assert.equal(outcome.status, "rejected");
+          assert.strictEqual(outcome.reason, sendError);
+        }
         return;
       }
       context.receive(0, JSON.stringify({ Baseline: { ...replacement, snapshot: { ...first.snapshot, tick: 1, seq: 1 } } }));
