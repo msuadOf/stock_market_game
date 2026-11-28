@@ -1,6 +1,6 @@
 export const WATCHLIST_STORAGE_KEY = "stock-game-watchlist";
 
-interface KeyValueStorage {
+export interface KeyValueStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
 }
