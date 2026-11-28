@@ -440,6 +440,36 @@ test("POST 409 身份错配只能重查，匹配的 GET 拒绝才允许重试", 
   } finally { await context.host.dispose(); }
 });
 
+test("配置安装抛错后重新连接并接受同代基线仍限制写入", options, async () => {
+  let attempts = 0;
+  const delivered: string[] = [];
+  const context = await fixture(undefined, true, async (_url, init) => {
+    const { operation_id, instance_id, session_id } = JSON.parse(String(init?.body));
+    return operationReceipt({ operation_id, instance_id, session_id }, "committed");
+  });
+  try {
+    const observe = (update: { type: string; generation?: string }) => {
+      if (update.type === "baseline") delivered.push(update.generation!);
+    };
+    await context.host.start(observe);
+    context.receive(0, baseline);
+    const resync = deferredResult<void>();
+    context.sockets[0].send = message => { if (message === '{"Resync":{}}') resync.resolve(); };
+    const load = context.host.load({}, () => { attempts++; throw new Error("partial configuration"); });
+    const rejected = assert.rejects(load);
+    await Promise.race([resync.promise, load]);
+    const replacement = JSON.stringify({ Baseline: { ...JSON.parse(baseline).Baseline, timeline_generation: 2 } });
+    context.receive(0, replacement);
+    await rejected;
+    await assert.rejects(context.host.start(observe), /读档尚未取得/);
+    context.receive(1, replacement);
+    assert.deepEqual(delivered, ["1", "2"]);
+    assert.equal(attempts, 1);
+    await assert.rejects(context.host.setSpeed(2), /读档尚未取得/);
+    await assert.rejects(context.host.load({}), /尚未确认/);
+  } finally { await context.host.dispose(); }
+});
+
 test("本地序列化失败零请求，派发前明确未受理也可直接重试", options, async () => {
   const methods: string[] = [];
   const context = await fixture(undefined, true, async (_url, init) => {

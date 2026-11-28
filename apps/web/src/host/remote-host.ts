@@ -92,7 +92,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     readonly generation: string | null;
     trackedGeneration?: string;
     acceptedGeneration?: string;
-    readonly notify: () => void;
+    readonly notify: () => boolean;
     awaitingAuthority: boolean;
     receiptPending: Promise<void> | null;
     deferredBaseline: { readonly replay: () => Promise<void> | undefined; missedFrame: boolean } | null;
@@ -302,11 +302,11 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     const restore = pendingRestore;
     // A generation change alone cannot identify which controller's load committed.
     const replacementObserved = restore !== null && (restore.trackedGeneration === undefined ? restoreFloor !== null : restore.trackedGeneration === update.generation && callback !== null);
-    if (replacementObserved) restore.notify();
+    const configured = replacementObserved && restore.notify();
     // The baseline must still be accepted before writes can resume.
     if (!deliver(update)) return false;
-    if (replacementObserved) restore.acceptedGeneration = update.generation;
-    if (replacementObserved && restore.awaitingAuthority && pendingRestore === restore) pendingRestore = null;
+    if (configured) restore.acceptedGeneration = update.generation;
+    if (configured && restore.awaitingAuthority && pendingRestore === restore) pendingRestore = null;
     if (restoreFloor !== null && BigInt(update.generation) >= BigInt(restoreFloor)) restoreFloor = null;
     lastRemoteCursor = { generation: update.generation, tick: update.snapshot.tick, seq: update.snapshot.seq };
     baselineDelivered = callback !== null;
@@ -665,9 +665,9 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     if (baseline !== null && !baselineDelivered && publisher.isProtocolReady()) {
       const restore = pendingRestore;
       const ownsBaseline = restore !== null && restore.trackedGeneration === baseline.generation;
-      if (ownsBaseline) restore.notify();
+      const configured = ownsBaseline && restore.notify();
       if (!deliver(baseline)) throw new Error("应用层拒绝远程初始基线，启动未确认");
-      if (ownsBaseline) {
+      if (configured) {
         restore.acceptedGeneration = baseline.generation;
         if (restore.awaitingAuthority) pendingRestore = null;
       }
@@ -918,7 +918,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
     async load(slot: unknown, onRestored?: () => void) {
       if (disposed) throw new Error("远程会话已经销毁，不能读档");
       if (pendingRestore !== null) throw new Error("上一项远程读档尚未确认，请先刷新权威基线");
-      let notified = false;
+      let configuration: "pending" | "installing" | "installed" | "failed" = "pending";
       let resolveReceipt!: () => void;
       const receiptPending = new Promise<void>(resolve => { resolveReceipt = resolve; });
       const restore: PendingRestore = {
@@ -927,9 +927,16 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
         receiptPending,
         deferredBaseline: null,
         notify() {
-          if (notified || disposed) return;
-          notified = true;
-          onRestored?.();
+          if (disposed || configuration !== "pending") return configuration === "installed";
+          configuration = "installing";
+          try {
+            onRestored?.();
+            configuration = "installed";
+            return true;
+          } catch (cause) {
+            configuration = "failed";
+            throw new Error("远程读档配置安装失败", { cause });
+          }
         },
       };
       pendingRestore = restore;
