@@ -16,7 +16,9 @@ function operationId(): string {
 export async function trackedRestore(scope: RemoteRequestScope, fetcher: typeof fetch, base: string, token: string,
   session: string, slot: unknown, disposed: () => boolean): Promise<string> {
   const operation_id = operationId();
-  const raw = JSON.stringify(slot);
+  let raw: string | undefined;
+  try { raw = JSON.stringify(slot); }
+  catch (cause) { throw new RemoteRestoreFailure("rejected", "读档 slot 无法序列化，请求未发送", { cause }); }
   if (raw === undefined) throw new RemoteRestoreFailure("rejected", "读档缺少 slot");
   const digest = bytesToHex(sha256(new TextEncoder().encode(raw)));
   const identity = { session_id: session, instance_id: session, operation_id };
@@ -27,10 +29,13 @@ export async function trackedRestore(scope: RemoteRequestScope, fetcher: typeof 
   async function receipt(fetchFn: typeof fetch, url: string, init: RequestInit): Promise<string> {
     const response = await fetchFn(url, init);
     const outcome = response.headers.get("x-session-restore-outcome");
-    if (init.method === "POST" && !response.ok && outcome === "rejected") {
-      throw new RemoteRestoreFailure("rejected", "服务端拒绝读档：" + await response.text());
-    }
     const body = await response.json();
+    // Tracked POST pre-admission errors use the plain ApiError envelope. Registered
+    // rejections are always 409 and must pass the same identity checks as GET.
+    if (init.method === "POST" && outcome === "rejected" && [400, 401, 403, 413, 429, 500].includes(response.status)
+      && body && typeof body.code === "string" && typeof body.message === "string" && Object.keys(body).length === 2) {
+      throw new RemoteRestoreFailure("rejected", "服务端未受理读档：" + body.message);
+    }
     if (!body || body.operation_id !== operation_id || body.session_id !== session ||
       body.instance_id !== session || body.digest !== digest || body.outcome !== outcome) {
       throw new RemoteRestoreFailure("unknown", "未取得属于本次读档的回执");

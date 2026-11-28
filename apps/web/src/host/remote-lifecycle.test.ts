@@ -397,3 +397,61 @@ for (const scenario of ["own", "superseded", "wrong-instance", "expired", "rejec
     } finally { await context.host.dispose(); }
   });
 }
+
+function deferredResult<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+const emptySlotDigest = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+function operationReceipt(identity: object, outcome: "committed" | "rejected") {
+  return Response.json({ digest: emptySlotDigest, ...identity, outcome,
+    replacement: outcome === "committed" ? { previous_generation: "1", generation: "2" } : null },
+  { status: outcome === "committed" ? 200 : 409, headers: { "x-session-restore-outcome": outcome } });
+}
+
+test("POST 409 身份错配只能重查，匹配的 GET 拒绝才允许重试", options, async () => {
+  const querying = deferredResult<void>();
+  const lookup = deferredResult<Response>();
+  let identity = {};
+  let posts = 0;
+  const context = await fixture(undefined, true, async (_url, init) => {
+    if (init?.method === "GET") {
+      querying.resolve();
+      return lookup.promise;
+    }
+    posts++;
+    const { operation_id, instance_id, session_id } = JSON.parse(String(init?.body));
+    identity = { operation_id, instance_id, session_id };
+    return operationReceipt(posts === 1 ? { ...identity, operation_id: "other" } : identity, "rejected");
+  });
+  try {
+    const load = context.host.load({});
+    await Promise.race([querying.promise, load]);
+    const rejected = assert.rejects(load, /确认本次读档被拒绝/);
+    await assert.rejects(context.host.load({}), /尚未确认/);
+    await assert.rejects(context.host.stop(), /读档尚未取得/);
+    assert.equal(posts, 1);
+    lookup.resolve(operationReceipt(identity, "rejected"));
+    await rejected;
+    await assert.rejects(context.host.load({}), /确认本次读档被拒绝/);
+    assert.equal(posts, 2);
+  } finally { await context.host.dispose(); }
+});
+
+test("本地序列化失败零请求，派发前明确未受理也可直接重试", options, async () => {
+  const methods: string[] = [];
+  const context = await fixture(undefined, true, async (_url, init) => {
+    methods.push(init!.method!);
+    return Response.json({ code: "INVALID_SAVE", message: "invalid slot" },
+      { status: 400, headers: { "x-session-restore-outcome": "rejected" } });
+  });
+  try {
+    await assert.rejects(context.host.load({ amount: 1n }));
+    assert.deepEqual(methods, []);
+    await assert.rejects(context.host.load({}), /未受理读档/);
+    await assert.rejects(context.host.load({}), /未受理读档/);
+    assert.deepEqual(methods, ["POST", "POST"]);
+  } finally { await context.host.dispose(); }
+});
