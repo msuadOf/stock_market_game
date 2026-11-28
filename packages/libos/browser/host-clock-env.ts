@@ -12,22 +12,13 @@
 // 每 Worker 的 timeOrigin=其真实创建时刻，跨 Worker 同源单调钟可比）。
 // Rust 侧（libos::clock）减共享内存中的协调者 timeOrigin 得统一时间线。
 //
-// 旧浏览器无 performance.timeOrigin → 降级 §7.3.3 旧式（per-Worker 原点，
-// 绝对差值含启动偏差 Δ）并**显式登记**（degraded 导出 + 一次性 console.warn，
-// 不静默——铁律二）。诊断级精度语义不变（协议等待不依赖绝对对齐）。
+// 缺少可比较的原点时，模块初始化直接报告能力错误，避免把局部读数送入共享锚。
+import { palImports, requireTimeOrigin, type Submission } from "./pal-imports.mjs";
 
-const hasTimeOrigin = typeof performance !== "undefined" && typeof performance.timeOrigin === "number";
-
-export const hostClockDegradation: "none" | "no-time-origin" = hasTimeOrigin ? "none" : "no-time-origin";
-
-if (!hasTimeOrigin) {
-  console.warn(
-    "[host-clock] performance.timeOrigin 不可用：host 时钟门面降级为 per-Worker 原点（§7.3.3 旧式公式），跨 Worker 绝对时戳含启动偏差 Δ，仅诊断级可比（hostClockDegradation=no-time-origin）。",
-  );
-}
+const origin = requireTimeOrigin();
+export const hostClockDegradation = "none";
 
 export function host_clock_now(): number {
-  const origin = hasTimeOrigin ? performance.timeOrigin : 0;
   return origin + performance.now();
 }
 
@@ -54,7 +45,6 @@ export function pal_blocking_worker(): number {
     Reflect.get(self, "name") !== "libos-control");
 }
 
-import { palImports, type Submission } from "./pal-imports.mjs";
 
 let submission: ReturnType<typeof palImports> | undefined;
 export function bindProductPool(settings: Submission, port: MessagePort): void {

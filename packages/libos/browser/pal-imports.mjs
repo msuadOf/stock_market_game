@@ -6,8 +6,16 @@ export function accepting(settings) { return (Atomics.load(settings.lifecycle, 0
 export function pending(settings) { return Atomics.load(settings.lifecycle, 0) & (CLOSED - 1); }
 export function settled(settings) { Atomics.sub(settings.lifecycle, 0, 1); }
 
+export function requireTimeOrigin() {
+  const origin = globalThis.performance?.timeOrigin;
+  if (!Number.isFinite(origin)) {
+    throw new Error("[host-clock] 无法启动 WASM 共享时钟：需要有限的 performance.timeOrigin (hostClockDegradation=no-time-origin)");
+  }
+  return origin;
+}
+
 export function palImports(settings, blocking, submit) {
-  const offset = performance.timeOrigin - settings.origin;
+  const offset = requireTimeOrigin() - settings.origin;
   return {
     pal_blocking_worker: () => Number(blocking),
     pal_parallelism: () => submit && accepting(settings) ? settings.width : 0,

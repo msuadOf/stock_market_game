@@ -14,13 +14,9 @@ test("时钟 bootstrap 返回绝对毫秒且随调用单调非递减", () => {
     previous = current;
   }
   // 有 timeOrigin 的环境（Node ≥ 24 基线）返回绝对时间线值（epoch ms 量级）。
-  if (hostClockDegradation === "none") {
-    assert.ok(first > 1e12, `绝对时间线值应为 epoch 级毫秒，实际 ${first}`);
-  }
+  assert.ok(first > 1e12, `绝对时间线值应为 epoch 级毫秒，实际 ${first}`);
 });
 
-test("timeOrigin 能力位显式登记，不静默", () => {
-  // Node 24/浏览器基线均有 performance.timeOrigin——本仓支持面下恒 none；
-  // 降级值只能是显式枚举 no-time-origin（§7.3.3 登记语义）。
-  assert.ok(hostClockDegradation === "none" || hostClockDegradation === "no-time-origin");
+test("时钟绑定成功加载时导出的降级状态为 none", () => {
+  assert.equal(hostClockDegradation, "none");
 });

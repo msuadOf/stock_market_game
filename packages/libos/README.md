@@ -14,9 +14,9 @@ LibOS 只处理执行设施——时钟、线程、阻塞等待、死亡通知�
 | Native（`target_family` 非 wasm） | `std::time::Instant` | `std::thread` | OS 线程阻塞 + 热态自旋窗口 | 专用后台线程 FIFO |
 | `wasm32-unknown-unknown` | `env.host_clock_now` 协调者共享时间线 | `facade_slot` 槽协议（共享内存 + Atomics） | 共享内存 `Atomics.wait` | 主线程内联释放（`FullInline`） |
 
-两端的**语义契约一致**：同一套失败分类、同一套 deadline 语义、同一套
-提交面。差异只体现在「由谁提供底层能力」：Native 由 OS 提供，
-WASM 由宿主经 env import 提供。
+- 线程入口的普通 Rust panic 可以经 unwind 将 payload 交给 join。WASM 宿主 trap 由 Worker 故障协议上报，可能缺少 payload。
+- 逻辑完成由任务退出标记确认。WASM 池的线程入口返回后还要完成 TLS 析构与栈释放；池可复用执行 Worker，物理 Worker 销毁由宿主确认。
+- 等待超时的 `waited` 用于诊断。Native 接收超时返回调用方给定的预算，WASM 轮询路径返回时钟采样的经过时间，调度延迟可使它超过预算。
 
 ## 快速开始
 
@@ -69,7 +69,7 @@ match libos::deferred_drop::degradation() {
 WASM 端没有 OS 线程，宿主需经 env import 提供：
 
 - `env.host_clock_now() -> f64`：绝对毫秒（`performance.timeOrigin +
-  performance.now()`），用于协调者共享时间线。
+  performance.now()`），用于协调者共享时间线。启动需要有限的 `performance.timeOrigin`；缺失时报告 `hostClockDegradation=no-time-origin`。跨 Worker 对齐用于诊断。
 - futex 导入：供共享内存 `Atomics.wait` 阻塞使用。
 - `facade_slot_init(容量)`：在首次 `spawn` 之前由 bootstrap 调用。
 
