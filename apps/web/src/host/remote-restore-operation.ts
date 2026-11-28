@@ -1,4 +1,4 @@
-import { scheduleTimeout } from "../../../../packages/libos/browser/browser-transport.ts";
+import { fillRandomBytes, scheduleTimeout } from "../../../../packages/libos/browser/browser-transport.ts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { remotePost } from "./remote-request.ts";
@@ -6,7 +6,7 @@ import type { RemoteRequestScope } from "./remote-request-scope.ts";
 import { RemoteRestoreFailure, parseRestoreCommit } from "./remote-restore.ts";
 
 function operationId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const bytes = fillRandomBytes(new Uint8Array(16));
   bytes[6] = (bytes[6] & 15) | 64;
   bytes[8] = (bytes[8] & 63) | 128;
   const hex = bytesToHex(bytes);

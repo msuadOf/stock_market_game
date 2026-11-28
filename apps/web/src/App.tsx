@@ -59,12 +59,13 @@ import "ag-grid-community/styles/ag-grid.css";
 import "ag-grid-community/styles/ag-theme-alpine.css";
 import { AUTO_ORDER_LABELS, type AutoOrderType } from "./components/auto-order-manager";
 import { useOrientation } from "./hooks/useOrientation";
-import { selectDayEndFileTarget, loadFromFile, type DayEndFileTarget } from "./save/save-file";
+import type { createSaveFileCommands, DayEndFileTarget } from "./save/save-file";
+import type { KeyValueStorage } from "./config/watchlist-preferences.ts";
+import type { StrictSaveEnvelope } from "./save/schema/root.ts";
 import { validateDayEndArchive, validateDayEndCandidate, type DayEndSaveReference } from "./save/day-end-candidate.ts";
 import { readQuickArchive } from "./save/quick-archive-read.ts";
 import { parseSaveSlot } from "./save/save-schema.ts";
 import { SessionReplacementGate } from "./save/session-replacement.ts";
-import { CompressedIndexedDbSaveRepository } from "./save/indexed-db-save-repository";
 import { PlayerOrderRefreshGate, playerOrderFactsRequireRefresh } from "./components/player-orders.ts";
 import { MobileSpeedSelect } from "./mobile/MobileSpeedSelect";
 import { MobileRunToggle } from "./mobile/MobileRunToggle";
@@ -98,7 +99,6 @@ const DELIVERY_MODE_LABELS: Record<DeliveryMode, string> = {
   push: "服务端推送 60Hz",
   pull: "客户端拉取 60Hz",
 };
-let browserSaveRepository: CompressedIndexedDbSaveRepository | null = null;
 
 declare global {
   interface Window {
@@ -110,19 +110,20 @@ declare global {
   }
 }
 
-function getBrowserSaveRepository(): CompressedIndexedDbSaveRepository {
-  if (typeof window === "undefined") throw new Error("浏览器存储在当前运行环境不可用");
-  browserSaveRepository ??= new CompressedIndexedDbSaveRepository(window.indexedDB, {
-    getItem: (key) => window.localStorage.getItem(key),
-  });
-  return browserSaveRepository;
+interface PersistencePorts {
+  saveFiles: ReturnType<typeof createSaveFileCommands>;
+  readLegacy(): Promise<StrictSaveEnvelope | null>;
+  readDesktopStartup(): Promise<unknown>;
+  watchlistStorage(): KeyValueStorage;
+  pauseStorage(): KeyValueStorage | null;
 }
 
-type AppShellProps = AppRootShellProps;
+type AppShellProps = AppRootShellProps & { persistence: PersistencePorts };
 
 export { ReturnToStartupControl };
 
-function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, sessionSetup, setSessionSetup, returningToStartup, returningToStartupRef, startupReturnError, onSpawnFailure, onSelectHost, autoOrderMgrRef, hostRef, notice, setNotice }: AppShellProps) {
+function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, sessionSetup, setSessionSetup, returningToStartup, returningToStartupRef, startupReturnError, onSpawnFailure, onSelectHost, autoOrderMgrRef, hostRef, notice, setNotice, persistence }: AppShellProps) {
+  const { loadFromFile, selectDayEndFileTarget } = persistence.saveFiles;
   const canControlMarket = startupTarget.kind !== "remote" || startupTarget.market?.context.can_control === true;
   const hasSnapshot = useSelector((s: RootState) => s.snapshot.snapshot !== null);
   const snapshotGeneration = useSelector((state: RootState) => state.snapshot.generation);
@@ -228,7 +229,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   useEffect(() => {
     if (desktopTradingOpen && orientation === "landscape") tradeSheetRef.current?.querySelector<HTMLInputElement>(`.trade-ticket[data-side="${desktopTradeSide}"] input:not(:disabled)`)?.focus();
   }, [desktopTradingOpen, desktopTradeSide, orientation, tradeSheetRef]);
-  const securityBrowser = useSecurityBrowser(setNotice);
+  const securityBrowser = useSecurityBrowser(setNotice, persistence.watchlistStorage);
   function switchMobileTab(tab: MobilePrimaryTab) {
     if (tab === "market" || tab === "watchlist") securityBrowser.setView(tab === "market" ? "all" : "watchlist");
     switchPrimaryTab(tab);
@@ -276,12 +277,12 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
       if (startupTarget.kind === "remote") throw new Error("共享市场不能读取浏览器快速槽");
       const host = hostRef.current;
       const desktopStartup = host === null && startupTarget.kind === "tauri"
-        ? async () => (await import("@tauri-apps/api/core")).invoke("load_desktop_archive")
+        ? persistence.readDesktopStartup
         : undefined;
       return readQuickArchive({
         fence: host?.waitCheckpointIdle?.bind(host),
         readAuthority: host?.readQuickArchive?.bind(host) ?? desktopStartup,
-        readLegacy: () => getBrowserSaveRepository().load(),
+        readLegacy: persistence.readLegacy,
         validate: (slot) => validateDayEndArchive(parseSaveSlot(slot)),
       });
     },
@@ -406,7 +407,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     onAutoTriggered: (id) => { store.dispatch(markTriggered(id)); },
   });
 
-  const pausePreferences = usePausePreferences({ hostRef, pauseAfterClose, pauseBeforeOpen,
+  const pausePreferences = usePausePreferences({ hostRef, pauseAfterClose, pauseBeforeOpen, storage: persistence.pauseStorage,
     apply(preferences) {
       store.dispatch(setPauseAfterClose(preferences.pause_after_close));
       store.dispatch(setPauseBeforeOpen(preferences.pause_before_open));
@@ -752,10 +753,10 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   );
 }
 
-function App() {
+function App({ persistence }: { persistence: PersistencePorts }) {
   return <AppRoot renderShell={(props) => (
     <MarketRuntimeProvider autoOrderManagerRef={props.autoOrderMgrRef} setNotice={props.setNotice} hostRef={props.hostRef}>
-      <AppShell {...props} />
+      <AppShell {...props} persistence={persistence} />
     </MarketRuntimeProvider>
   )} />;
 }

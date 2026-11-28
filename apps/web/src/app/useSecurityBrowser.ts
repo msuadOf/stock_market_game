@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { validateSecuritySort, type SecuritySort } from "./security-sort-model.ts";
-import { WatchlistPreferences } from "../config/watchlist-preferences.ts";
+import { WatchlistPreferences, type KeyValueStorage } from "../config/watchlist-preferences.ts";
 import { toggleWatchlistCode, type SecurityListView } from "./security-browser-model.ts";
 
 /** 名单与查询只有一个 owner，证券选中仍由 MarketRuntime 管理。 */
-export function useSecurityBrowser(onNotice: (message: string) => void) {
-  const [repository] = useState(() => new WatchlistPreferences(() => window.localStorage));
+export function useSecurityBrowser(onNotice: (message: string) => void, storage: () => KeyValueStorage) {
+  const [repository] = useState(() => new WatchlistPreferences(storage));
   const [favorites, setFavorites] = useState<readonly string[]>([]);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
