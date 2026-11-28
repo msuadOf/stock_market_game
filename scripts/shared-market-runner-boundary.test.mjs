@@ -92,8 +92,30 @@ it("日终编排只在 ArchiveAuthority，端点只提供非阻塞传输", { tim
     if (sink !== null) assert.match(source, sink, path);
     assert.doesNotMatch(source, /\bCapturedCheckpoint::take\s*\(|\.(?:can_stage|staged|accept_receipt|accept_pending_seq)\s*\(/, path);
   }
-  const app = await read("apps/web/src/App.tsx");
-  assert.doesNotMatch(app, /getBrowserSaveRepository\(\)\.save\(/);
+  const app = code(await read("apps/web/src/App.tsx"));
+  const startupLoad = app.match(/^  const getQuickArchive\s*=[\s\S]*?^  \}\);/m)?.[0];
+  assert.ok(startupLoad, "缺少启动快速档读取入口");
+  assert.match(startupLoad, /\breturn\s+readQuickArchive\s*\(/);
+  const storageWrite = /\.\s*(?:save|write|writeText|put|add|delete|remove|clear|setItem|removeItem)\s*\(/;
+  assert.doesNotMatch(startupLoad, storageWrite, "启动快速档读取不得写回");
+  const quickArchive = code(await read("apps/web/src/save/quick-archive-read.ts"));
+  assert.match(quickArchive, /\breturn\s+ports\.readLegacy\(\)/);
+  assert.doesNotMatch(quickArchive, storageWrite, "共同快速档读取不得写回");
+
+  if (/\breadLegacy:\s*persistence\.readLegacy\s*,/.test(startupLoad)) {
+    const entry = code(await read("apps/web/src/render-app.tsx"));
+    assert.match(entry, /\breadLegacy:\s*readLegacyBrowserSave\s*,/);
+    assert.match(entry, /<App\s+persistence=\{persistence\}\s*\/>/);
+    const adapter = code(await read("apps/web/src/host/startup-save-storage.ts"));
+    assert.match(adapter, /\breturn\s+repository\.load\(\)/);
+    assert.doesNotMatch(adapter, storageWrite, "启动存档适配器不得写回");
+  } else {
+    assert.match(startupLoad, /\breadLegacy:\s*\(\)\s*=>\s*getBrowserSaveRepository\(\)\.load\(\)\s*,/);
+    assert.equal([...app.matchAll(/\bgetBrowserSaveRepository\b/g)].length, 2, "旧存档仓库只可由启动读取入口取得");
+    const factory = app.match(/^function getBrowserSaveRepository\([\s\S]*?^\}/m)?.[0];
+    assert.ok(factory, "缺少旧存档读取仓库");
+    assert.doesNotMatch(factory, storageWrite, "启动读取仓库初始化不得写回");
+  }
   assert.match(app, /mirrorAuthorizedCheckpoint/);
 });
 
