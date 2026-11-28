@@ -20,6 +20,7 @@ pub mod deployment;
 pub mod identity;
 pub mod identity_routes;
 pub mod publisher;
+mod restore_operations;
 pub mod routes;
 #[cfg(feature = "web-ui")]
 mod web_ui;
@@ -120,6 +121,10 @@ fn app_router_with_state(state: AppState) -> Router {
             get(routes::api_npc_decision_diagnostics),
         )
         .route("/api/save", post(routes::api_save))
+        .route(
+            "/api/restore-operations/:id",
+            get(routes::api_restore_operation),
+        )
         .route("/api/load", post(routes::api_load))
         .route(
             "/api/speed",

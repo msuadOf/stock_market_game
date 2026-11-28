@@ -204,6 +204,7 @@ pub enum SessionCommand {
         reply: oneshot::Sender<Result<SaveSlot, SessionError>>,
     },
     Restore {
+        completion: Option<crate::restore_operations::Completion>,
         slot: Box<SaveSlot>,
         reply: oneshot::Sender<Result<RestoreCommitted, RestoreSessionError>>,
     },
@@ -553,6 +554,7 @@ pub struct SessionHandles {
     pub ticks_per_day: u64,
     pub auction_ticks: u64,
     pub closing_auction_ticks: u64,
+    pub(crate) restore_operations: Arc<crate::restore_operations::Operations>,
     pub session_token: String,
     /// B3 远程登录：启动形态（新局/恢复）与原始 setup/seed——市场列表与
     /// 上下文应答（MarketContext/resumed）消费。
@@ -1120,10 +1122,21 @@ impl SessionHandles {
         &self,
         slot: SaveSlot,
     ) -> Result<RestoreCommitted, RestoreDispatchError> {
+        self.restore_tracked(slot, None).await
+    }
+
+    pub(crate) async fn restore_tracked(
+        &self,
+        slot: SaveSlot,
+        completion: Option<crate::restore_operations::Completion>,
+    ) -> Result<RestoreCommitted, RestoreDispatchError> {
         if slot.setup.ticks_per_day != self.ticks_per_day
             || slot.setup.auction_ticks != self.auction_ticks
             || slot.setup.closing_auction_ticks != self.closing_auction_ticks
         {
+            if let Some(record) = &completion {
+                record.finish(crate::restore_operations::Outcome::Rejected);
+            }
             return Err(RestoreDispatchError::Rejected(format!(
                 "存档交易时钟配置与当前会话不一致：当前 ticks_per_day={}, auction_ticks={}, closing_auction_ticks={}；存档 ticks_per_day={}, auction_ticks={}, closing_auction_ticks={}",
                 self.ticks_per_day,
@@ -1137,10 +1150,14 @@ impl SessionHandles {
         let (tx, rx) = oneshot::channel();
         self.cmd_tx
             .send(SessionCommand::Restore {
+                completion: completion.clone(),
                 slot: Box::new(slot),
                 reply: tx,
             })
             .map_err(|_| {
+                if let Some(record) = &completion {
+                    record.finish(crate::restore_operations::Outcome::Rejected);
+                }
                 RestoreDispatchError::Rejected("session actor gone before restore dispatch".into())
             })?;
         rx.await
@@ -1562,6 +1579,7 @@ impl SessionManager {
             ticks_per_day,
             auction_ticks,
             closing_auction_ticks,
+            restore_operations: Default::default(),
             session_token: uuid::Uuid::new_v4().to_string(),
             startup_setup: setup,
             startup_seed: seed,
@@ -2804,7 +2822,16 @@ impl SessionActor {
                 };
                 let _ = reply.send(result);
             }
-            SessionCommand::Restore { slot, reply } => {
+            SessionCommand::Restore {
+                slot,
+                reply,
+                completion,
+            } => {
+                let reject = || {
+                    if let Some(record) = &completion {
+                        record.finish(crate::restore_operations::Outcome::Rejected);
+                    }
+                };
                 match ProtocolSession::restore_with_topology(&slot, self.runtime_topology) {
                     Ok(restored) => {
                         let settings = engine::session::replacement::RestoreSettings::capture(
@@ -2817,6 +2844,7 @@ impl SessionActor {
                             ) {
                                 Ok(plan) => plan,
                                 Err(error) => {
+                                    reject();
                                     let _ = reply.send(Err(error.into()));
                                     return;
                                 }
@@ -2834,12 +2862,17 @@ impl SessionActor {
                                 native_store::StoreError::Session(error) => error.into(),
                                 error => RestoreSessionError::Archive(error),
                             };
+                            reject();
                             let _ = reply.send(Err(error));
                             return;
                         }
+                        let receipt = completion.as_ref().map(|_| replacement_plan.receipt());
                         let retired = replacement_plan
                             .commit(&mut self.game, &mut self.timeline_generation, restored)
                             .expect("串行 authority 的已围栏计划不能过期");
+                        if let (Some(record), Some(receipt)) = (&completion, receipt) {
+                            record.finish(crate::restore_operations::Outcome::Committed(receipt));
+                        }
                         libos::deferred_drop::defer(retired);
                         self.fatal_failure = None;
                         self.archive_order
@@ -2854,6 +2887,7 @@ impl SessionActor {
                         }));
                     }
                     Err(error) => {
+                        reject();
                         let _ = reply.send(Err(error.into()));
                     }
                 }
