@@ -1,3 +1,4 @@
+import { createSessionHostAdapter } from "./session-host-adapter.ts";
 import { prepareDocumentWasmRestoreCapability } from "./wasm-restore-capability-source.ts";
 import { getDocumentWasmMemoryOwner, type WasmMemoryAdmissionTicket } from "./wasm-document-memory-owner.ts";
 import { createTauriHost } from "./tauri-host.ts";
@@ -14,15 +15,25 @@ export function createSessionStartup(tradingE2EMode: boolean) {
   return {
     selectTarget: (mode: string, remoteAddress: string) =>
       resolveStartupTarget(mode, remoteAddress, isDesktopShell(window), browserWasmEnvironment),
-    createHost: (setup: SessionSetup, seed: bigint, target: StartupTarget, onSpawnFailure: (failure: HostFailure) => void,
-      initialArchive: StrictSaveEnvelope | null, ticket?: WasmMemoryAdmissionTicket, onProgress?: (message: string) => void) =>
-      createSessionHost(setup, seed, target, tradingE2EMode, onSpawnFailure, initialArchive, ticket, onProgress),
-    getDocumentOwner: () => getDocumentWasmMemoryOwner(document),
-    async prepareWasmRestoreCapability() {
-      const runtime = parseWasmRuntimeOptions(window.location.search);
-      await prepareDocumentWasmRestoreCapability(document, { runtimeOverride: runtime.runtimeOverride });
+    createHostSession(target: StartupTarget) {
+      const owner = getDocumentWasmMemoryOwner(document);
+      return createSessionHostAdapter({
+        target,
+        hostTransitionRef: owner.hostTransitionRef,
+        memoryOwner: owner,
+        createHost: (setup, seed, target, onSpawnFailure, archive, ticket, onProgress) =>
+          createSessionHost(setup, seed, target, tradingE2EMode, onSpawnFailure, archive, ticket, onProgress),
+        async prepareWasmRestoreCapability() {
+          const runtime = parseWasmRuntimeOptions(window.location.search);
+          await prepareDocumentWasmRestoreCapability(document, { runtimeOverride: runtime.runtimeOverride });
+        },
+        checkWasmEnvironment: () => assertWasmEnvironment(browserWasmEnvironment()),
+      });
     },
-    checkWasmEnvironment: () => assertWasmEnvironment(browserWasmEnvironment()),
+    async waitAndReload() {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      window.location.reload();
+    },
     isDocumentHidden: () => document.hidden,
   };
 }

@@ -29,8 +29,9 @@ test("App restores its initial archive before starting the memory session", () =
   const initialization = lifecycle.slice(lifecycle.indexOf("let ownedHost"), lifecycle.indexOf("export interface SessionHostPlatform"));
   assert.ok(source.includes("useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef"));
   assert.ok(initialization.includes("initialSaveSourceRef.current.read("));
-  assert.ok(initialization.includes("await host.load(initialSlot)"));
-  assert.ok(initialization.indexOf("await host.load(initialSlot)") < initialization.indexOf("host.start("));
+  const archiveLoad = initialization.indexOf("await hostSession.loadArchive(host, initialSlot)");
+  assert.ok(archiveLoad >= 0);
+  assert.ok(archiveLoad < initialization.indexOf("host.start("));
   assert.ok(initialization.includes("initialSaveSourceRef.current.complete()"));
 });
 

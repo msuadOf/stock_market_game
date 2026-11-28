@@ -30,12 +30,19 @@ test("外层 App 先选择，再挂载游戏；一次读档源在外层生命周
 
 test("WASM 校验在快速槽读取和 Worker 创建前，远程地址显式传入宿主", () => {
   const initialization = lifecycle.slice(lifecycle.indexOf("let ownedHost"), lifecycle.indexOf("export interface SessionHostPlatform"));
-  assert.ok(initialization.indexOf("checkWasmEnvironment()") >= 0);
-  assert.ok(initialization.indexOf("checkWasmEnvironment()") < initialization.indexOf("initialSaveSourceRef.current.read("));
-  assert.ok(initialization.indexOf("checkWasmEnvironment()") < initialization.indexOf("await createHost("));
-  assert.match(initialization, /if \(startupTarget.kind === "wasm"\) checkWasmEnvironment/);
+  const adapter = readFileSync(new URL("../host/session-host-adapter.ts", import.meta.url), "utf8");
+  const environmentCheck = initialization.indexOf("hostSession.checkEnvironment()");
+  assert.ok(environmentCheck >= 0);
+  assert.ok(environmentCheck < initialization.indexOf("initialSaveSourceRef.current.read("));
+  assert.ok(environmentCheck < initialization.indexOf("await hostSession.createHost("));
+  assert.match(adapter, /if \(target.kind === "wasm"\) options.checkWasmEnvironment/);
+  assert.match(hostStartup, /checkWasmEnvironment: \(\) => assertWasmEnvironment\(browserWasmEnvironment\(\)\)/);
   assert.match(hostStartup, /return attachRemoteHost\(startupTarget.baseUrl, startupTarget.market.token, startupTarget.market.context\)/);
   assert.doesNotMatch(initialization, /VITE_ENGINE_HOST|VITE_REMOTE_BASE_URL/);
+});
+
+test("公共启动生命周期不识别 WASM 内存票据、错误或平台分支", () => {
+  assert.doesNotMatch(lifecycle, /WasmDocumentMemory|WasmMemoryAdmission|WasmMemoryStorageError|startupTarget\.kind[^\n]*"wasm"/);
 });
 
 test("加载和失败可以结束当前启动并重选，普通设置不重建宿主", () => {

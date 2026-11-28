@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSessionHostLifecycle, type SessionHostLifecyclePorts } from "./useSessionHostLifecycle.ts";
+import { createSessionHostLifecycle as createLifecycle, type SessionHostLifecyclePorts } from "./useSessionHostLifecycle.ts";
+import { createSessionHostAdapter } from "../host/session-host-adapter.ts";
 import { InitialSaveSource, SessionReplacementGate } from "../save/session-replacement.ts";
 import { DayEndPersistence } from "../save/day-end-persistence.ts";
 import { PlayerOrderRefreshGate } from "../components/player-orders.ts";
@@ -17,7 +18,24 @@ import type { MemoryHandoverPanelProps } from "./MemoryHandoverPanel.tsx";
 import { parseSaveSlot } from "../save/save-schema.ts";
 import { store } from "../store/store.ts";
 
-function fixture(overrides: Partial<SessionHostLifecyclePorts> = {}) {
+type HostAdapterOptions = Parameters<typeof createSessionHostAdapter>[0];
+type FixturePorts = Omit<SessionHostLifecyclePorts, "hostSession"> &
+  Pick<HostAdapterOptions, "hostTransitionRef" | "createHost" | "checkWasmEnvironment" | "prepareWasmRestoreCapability"> &
+  { wasmMemoryOwner?: WasmDocumentMemoryOwner };
+
+function createSessionHostLifecycle(ports: FixturePorts) {
+  const hostSession = createSessionHostAdapter({
+    target: ports.startupTarget,
+    hostTransitionRef: ports.hostTransitionRef,
+    memoryOwner: ports.wasmMemoryOwner,
+    checkWasmEnvironment: ports.checkWasmEnvironment,
+    prepareWasmRestoreCapability: ports.prepareWasmRestoreCapability,
+    createHost: (...args) => ports.createHost(...args),
+  });
+  return createLifecycle({ ...ports, hostSession });
+}
+
+function fixture(overrides: Partial<FixturePorts> = {}) {
   const calls: string[] = [];
   let update!: (value: HostUpdate) => void, failure!: (value: HostFailure) => void;
   const host = commandHostFixture({
@@ -29,7 +47,7 @@ function fixture(overrides: Partial<SessionHostLifecyclePorts> = {}) {
     initialAllocation: async () => ({ stocks: [] }),
   });
   const source = new InitialSaveSource<StrictSaveEnvelope>();
-  const ports: SessionHostLifecyclePorts = {
+  const ports: FixturePorts = {
     hostRef: { current: null }, hostTransitionRef: { current: Promise.resolve({ kind: "released" }) }, initialSaveSourceRef: { current: source }, dayEndPersistenceRef: { current: new DayEndPersistence() },
     autoOrderMgrRef: { current: null }, sessionReplacementGateRef: { current: new SessionReplacementGate() }, saveSelectionGenerationRef: { current: 0 },
     playerOrderRefreshGateRef: { current: new PlayerOrderRefreshGate() },
@@ -1028,7 +1046,7 @@ test("正式 WASM 初始 X 在 metadata 准备完成之前不得 admit 或创建
   let ready!: () => void;
   const waiting = new Promise<void>((resolve) => { ready = resolve; });
   const calls: string[] = [];
-  const owner = { pendingReloadRetry: () => undefined, pendingHandover: () => undefined, admit() { calls.push("admit"); throw new Error("fixture 已确认准入排序"); } } as unknown as NonNullable<SessionHostLifecyclePorts["wasmMemoryOwner"]>;
+  const owner = { pendingReloadRetry: () => undefined, pendingHandover: () => undefined, admit() { calls.push("admit"); throw new Error("fixture 已确认准入排序"); } } as unknown as WasmDocumentMemoryOwner;
   const f = fixture({ wasmMemoryOwner: owner, prepareWasmRestoreCapability: async (archive) => { assert.deepEqual(archive, expected); calls.push("prepare"); await waiting; }, createHost: async () => { calls.push("create"); throw new Error("不可创建"); } });
   const expected = commandDayEndArchiveFixture(); f.source.select(expected);
   const starting = f.runtime.start();
