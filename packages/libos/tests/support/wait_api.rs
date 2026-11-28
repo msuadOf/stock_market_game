@@ -41,10 +41,11 @@ pub fn coordinator_queue() {
         );
 
         let (tx, rx) = mpsc::channel();
-        assert!(matches!(
-            wait::recv_deadline(&rx, Duration::ZERO, coarse),
-            Err(WaitFailure::Deadline { .. })
-        ));
+        let limit = Duration::from_millis(1);
+        assert_eq!(
+            wait::recv_deadline(&rx, limit, coarse),
+            Err(WaitFailure::Deadline { waited: limit })
+        );
         tx.send(55).unwrap(); // 超时已经返回，后续消息不得被已结束调用消费。
         assert_eq!(wait::recv_deadline(&rx, Duration::ZERO, coarse), Ok(55));
     }

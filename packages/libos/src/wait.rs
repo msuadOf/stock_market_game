@@ -15,11 +15,12 @@ pub struct SpinConfig {
     pub window: Duration,
 }
 
-/// 语义分类不暴露等待策略。waited 是诊断值：底座回报的等待时长，或实际观测时长。
+/// 语义分类不暴露等待策略。
 #[derive(Debug, PartialEq, Eq)]
 pub enum WaitFailure {
     Disconnected,
     Deadline {
+        /// 本次接收的超时预算，等于调用方传入的 limit。
         waited: Duration,
     },
     HostAborted,

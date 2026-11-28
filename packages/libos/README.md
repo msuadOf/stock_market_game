@@ -16,7 +16,9 @@ LibOS 只处理执行设施——时钟、线程、阻塞等待、死亡通知�
 
 - 线程入口的普通 Rust panic 可以经 unwind 将 payload 交给 join。WASM 宿主 trap 由 Worker 故障协议上报，可能缺少 payload。
 - 逻辑完成由任务退出标记确认。WASM 池的线程入口返回后还要完成 TLS 析构与栈释放；池可复用执行 Worker，物理 Worker 销毁由宿主确认。
-- 等待超时的 `waited` 用于诊断。Native 接收超时返回调用方给定的预算，WASM 轮询路径返回时钟采样的经过时间，调度延迟可使它超过预算。
+- 两端的 `WaitFailure::Deadline { waited }` 均回报调用方传入的超时预算。需要测量实际耗时时，由调用方在接收前后读取单调时钟。
+- `WorkerHandle::spawn_ready` 在两端都以 `io::Result` 交付句柄。Native 在线程创建成功时返回，创建失败保留 OS 错误码。WASM 在可阻塞的角色上等待入口回执，禁止阻塞返回 `WouldBlock`，10 秒内未取得回执且取消成功返回 `TimedOut`；若入口先取得启动权，重读启动状态后交付句柄。故障域终止可返回 `Other`。调用方可统一处理启动失败；依赖具体错误种类的恢复逻辑须考虑底座机制。
+- 两端的普通任务 panic 均归入 `PanicPayload`，可取回原载荷。Native 的 std join 同步到线程退出。WASM 单独确认执行资源释放；逻辑完成后遇到域故障且释放仍未确认时，PAL 返回 `PhysicalExitUnconfirmed`，公开门面归入 `Transport`。若宿主记录了硬 trap，门面交付 `WorkerDied(HardTrap, code)`。Native 致命进程故障可能直接结束进程，无法通过线程 join 提供同类回执。
 
 ## 快速开始
 
