@@ -216,6 +216,7 @@ impl ServerTracePort {
         let (reply, result) = oneshot::channel();
         self.actor
             .handle_command(SessionCommand::Restore {
+                completion: None,
                 slot: Box::new(slot),
                 reply,
             })

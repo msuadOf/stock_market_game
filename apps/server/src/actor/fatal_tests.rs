@@ -288,6 +288,7 @@ async fn shared_ingress_receives_player_without_actor_command_polling() {
         ticks_per_day: setup.ticks_per_day,
         auction_ticks: setup.auction_ticks,
         closing_auction_ticks: setup.closing_auction_ticks,
+        restore_operations: Default::default(),
         session_token: "shared-ingress".into(),
         startup_setup: setup.clone(),
         startup_seed: 7,
@@ -683,6 +684,7 @@ async fn capture(successful_steps: usize) {
     let (reply, response) = oneshot::channel();
     actor
         .handle_command(SessionCommand::Restore {
+            completion: None,
             // 恢复使用已完成真实日界的公共档，而非失败前的日内核对快照。
             slot: Box::new(verification.save().unwrap()),
             reply,
@@ -875,6 +877,7 @@ async fn command_burst_keeps_submission_order_after_callers_stop_waiting() {
         ticks_per_day: setup.ticks_per_day,
         auction_ticks: setup.auction_ticks,
         closing_auction_ticks: setup.closing_auction_ticks,
+        restore_operations: Default::default(),
         session_token: "command-burst".into(),
         startup_setup: setup.clone(),
         startup_seed: 42,

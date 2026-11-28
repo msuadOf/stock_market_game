@@ -1870,3 +1870,61 @@ async fn authority_contract_requires_real_controller_and_current_generation() {
         assert_eq!(response.status(), expected);
     }
 }
+
+#[tokio::test]
+async fn tracked_restore_recovers_original_commit_and_duplicate_never_advances_generation() {
+    let app = server::app_router();
+    let (session, token) = new_session_credentials(app.clone()).await;
+    let mut setup: engine::SessionSetup = serde_json::from_value(sample_setup_json()).unwrap();
+    setup.start_date = engine::CivilDate::from_iso("2030-01-05").unwrap();
+    let mut game = engine::session::protocol::ProtocolSession::new(setup, 42).unwrap();
+    game.end_civil_day_update().unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let slot = game.save().unwrap();
+    let body = serde_json::to_vec(
+        &json!({"session_id":session, "instance_id":session, "operation_id":id, "slot":slot}),
+    )
+    .unwrap();
+    let post = || {
+        Request::builder()
+            .method("POST")
+            .uri("/api/load")
+            .header("authorization", format!("Bearer {token}"))
+            .header("x-session-restore-outcome", "commit-receipt-v1")
+            .body(axum::body::Body::from(body.clone()))
+            .unwrap()
+    };
+    drop(app.clone().oneshot(post()).await.unwrap());
+    let lookup = |instance: &str, credential: &str| {
+        Request::builder()
+            .uri(format!(
+                "/api/restore-operations/{id}?session_id={session}&instance_id={instance}"
+            ))
+            .header("authorization", format!("Bearer {credential}"))
+            .body(axum::body::Body::empty())
+            .unwrap()
+    };
+    let result = app.clone().oneshot(lookup(&session, &token)).await.unwrap();
+    assert_eq!(result.headers()["cache-control"], "no-store");
+    assert_eq!(result.headers()["x-session-restore-outcome"], "committed");
+    let (status, receipt) = response_json(result).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(receipt["operation_id"], id);
+    assert_eq!(receipt["replacement"]["generation"], "2");
+    let (_, duplicate) = response_json(app.clone().oneshot(post()).await.unwrap()).await;
+    assert_eq!(duplicate, receipt);
+    assert_eq!(
+        app.clone()
+            .oneshot(lookup("other", &token))
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(!app
+        .oneshot(lookup(&session, "invalid"))
+        .await
+        .unwrap()
+        .status()
+        .is_success());
+}
