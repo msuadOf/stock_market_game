@@ -3,14 +3,26 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { store } from "./store/store";
 import App from "./App.tsx";
+import { localPreferenceStorage, sessionPreferenceStorage } from "./host/browser-storage.ts";
+import { platformSaveFiles } from "./host/save-file-platform.ts";
+import { createSaveFileCommands } from "./save/save-file.ts";
+import { readDesktopStartupSave, readLegacyBrowserSave } from "./host/startup-save-storage.ts";
 import { RenderErrorBoundary } from "./app/RenderErrorBoundary.tsx";
+
+const persistence = {
+  saveFiles: createSaveFileCommands(platformSaveFiles),
+  readLegacy: readLegacyBrowserSave,
+  readDesktopStartup: readDesktopStartupSave,
+  watchlistStorage: localPreferenceStorage,
+  pauseStorage: sessionPreferenceStorage,
+};
 
 export function renderApp(root: HTMLElement): void {
   createRoot(root).render(
     <StrictMode>
       <RenderErrorBoundary>
         <Provider store={store}>
-          <App />
+          <App persistence={persistence} />
         </Provider>
       </RenderErrorBoundary>
     </StrictMode>,

@@ -53,6 +53,7 @@ export function createPausePreferencesLifecycle(ports: Ports) {
 
 interface Options extends Ports {
   hostRef: MutableRefObject<EngineHost | null>;
+  storage(): Storage | null;
   pauseAfterClose: boolean;
   pauseBeforeOpen: boolean;
 }
@@ -62,7 +63,7 @@ export function usePausePreferences(options: Options) {
   const lifecycleRef = useRef<ReturnType<typeof createPausePreferencesLifecycle> | null>(null);
   if (lifecycleRef.current === null) lifecycleRef.current = createPausePreferencesLifecycle(options);
   useEffect(() => {
-    lifecycleRef.current!.loadOnce(() => typeof window === "undefined" ? null : window.sessionStorage);
+    lifecycleRef.current!.loadOnce(options.storage);
   }, []);
   async function changePreferences(preferences: PausePreferences) {
     const host = options.hostRef.current;
@@ -70,7 +71,7 @@ export function usePausePreferences(options: Options) {
     setPendingCount((count) => count + 1);
     try {
       await lifecycleRef.current!.synchronize(host, preferences,
-        () => typeof window === "undefined" ? null : window.sessionStorage, () => host === options.hostRef.current);
+        options.storage, () => host === options.hostRef.current);
     } finally { setPendingCount((count) => count - 1); }
   }
   return { pending: pendingCount > 0, changePreferences };

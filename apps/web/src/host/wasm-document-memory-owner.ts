@@ -1,3 +1,4 @@
+import { fillRandomBytes } from "../../../../packages/libos/browser/browser-transport.ts";
 import { WasmMemoryStorage, WasmMemoryStorageError } from "./wasm-memory-storage.ts";
 import type { WasmMemoryStorageRecovery, WasmMemoryReloadReady } from "./wasm-memory-storage.ts";
 import { addWasmMemoryBytes, evaluateWasmMemoryBudget, WASM_MEMORY_MAXIMUM_BYTES, WASM_MEMORY_RECLAIM_BYTES } from "./wasm-memory-budget.ts";
@@ -304,7 +305,7 @@ export class WasmDocumentMemoryOwner {
   }
   private nonce(): string {
     if (this.options.randomNonce !== undefined) return this.options.randomNonce();
-    const bytes = new Uint8Array(16); globalThis.crypto.getRandomValues(bytes);
+    const bytes = fillRandomBytes(new Uint8Array(16));
     return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 }

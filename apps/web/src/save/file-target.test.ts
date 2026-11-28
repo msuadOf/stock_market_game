@@ -5,7 +5,7 @@ import { currentSaveFixture } from "./current-save-fixture.ts";
 import { DayEndPersistence } from "./day-end-persistence.ts";
 
 let vite: ViteDevServer;
-let files: typeof import("./save-file.ts");
+let files: ReturnType<typeof import("./save-file.ts").createSaveFileCommands>;
 const initialWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const originalWindows = new WeakMap<TestContext, PropertyDescriptor | undefined>();
 
@@ -16,7 +16,9 @@ before(async () => {
     server: { middlewareMode: true, ws: false },
     optimizeDeps: { noDiscovery: true },
   });
-  files = await vite.ssrLoadModule("/src/save/save-file.ts") as typeof files;
+  const { createSaveFileCommands } = await vite.ssrLoadModule("/src/save/save-file.ts") as typeof import("./save-file.ts");
+  const { platformSaveFiles } = await vite.ssrLoadModule("/src/host/save-file-platform.ts") as typeof import("../host/save-file-platform.ts");
+  files = createSaveFileCommands(platformSaveFiles);
 });
 
 after(async () => {

@@ -1,5 +1,7 @@
 // 浏览器传输原语；不理解协议消息、会话状态或重连策略。
 
+import { requireTimeOrigin } from "./pal-imports.mjs";
+
 /** 由调用方声明入口，Vite 给出打包 URL；未打包的直接运行环境使用原入口。 */
 export function browserWorkerEntry(source: string, base: string, assets: Readonly<Record<string, string>> | undefined): URL {
   if (assets === undefined) return new URL(source, base);
@@ -9,6 +11,7 @@ export function browserWorkerEntry(source: string, base: string, assets: Readonl
 }
 
 export function spawnModuleWorker(entry: URL, name: string): Worker {
+  requireTimeOrigin();
   return new Worker(entry, { type: "module", name });
 }
 
@@ -64,6 +67,10 @@ export function openWebSocket(url: string, protocols: string[]): WebSocket {
 /** HTML WebSocket 的 OPEN 是固定的 readyState 1；注入的连接也适用。 */
 export function isWebSocketOpen(socket: Pick<WebSocket, "readyState"> | undefined | null): boolean {
   return socket?.readyState === 1;
+}
+
+export function fillRandomBytes(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+  return globalThis.crypto.getRandomValues(bytes);
 }
 
 export type TimeoutHandle = ReturnType<typeof globalThis.setTimeout>;

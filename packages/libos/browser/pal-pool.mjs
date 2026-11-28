@@ -1,4 +1,4 @@
-import { CLOSED, palImports } from "./pal-imports.mjs";
+import { CLOSED, palImports, requireTimeOrigin } from "./pal-imports.mjs";
 export { palImports } from "./pal-imports.mjs";
 
 export async function startProductPool(settings, options) {
@@ -34,6 +34,7 @@ export async function startPool(settings, owner, { signal, observe, releaseOwner
   }
   try {
     signal?.throwIfAborted();
+    requireTimeOrigin();
     if (!Number.isSafeInteger(settings.width) || settings.width < 1) throw new RangeError("预热数必须为正整数");
     if (owner && typeof owner.libos_pal_teardown !== "function") throw new Error("宿主缺少锁定的 TLS 析构入口");
     worker = new Worker(new URL("./pal-control.mjs", import.meta.url), { type: "module", name: "libos-control" });

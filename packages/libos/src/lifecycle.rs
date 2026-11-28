@@ -1,6 +1,6 @@
 //! 永久停止的执行层协议。调用方决定何时永久停止并提供唤醒消息；
 //! LibOS 不了解任何业务阶段或可重试 Abort。
-//! 两端使用同一套停止及清理协议。清理中的诊断不能覆盖正在展开的原始 payload。
+//! Native 线程和 WASM Worker 使用同一套停止及清理协议。清理中的诊断不能覆盖正在展开的原始 payload。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
