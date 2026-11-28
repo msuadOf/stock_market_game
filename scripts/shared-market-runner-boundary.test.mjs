@@ -70,7 +70,7 @@ it("Cargo 实际清单禁止 engine 平台依赖和 LibOS 反向业务依赖", {
 
 it("日终编排只在 ArchiveAuthority，端点只提供非阻塞传输", { timeout: 10000 }, async () => {
   for (const [path, sink] of [
-    ["apps/server/src/actor.rs", /\blane\.stage\(/],
+    ["apps/server/src/actor.rs", /\bSome\(lane\)\s*=>\s*lane\s*\.stage\(writer,\s*captured\)/],
     ["apps/desktop/src-tauri/src/actor.rs", /\blane\.ok_or_else\([\s\S]{0,150}?\)\?\s*\.stage\(writer\.clone\(\), captured\)/],
     ["apps/web-wasm/src/market_runner/checkpoint.rs", /\b(?:self\.)?tx\.try_send\(/],
   ]) {
