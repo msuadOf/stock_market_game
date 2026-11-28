@@ -69,14 +69,27 @@ it("Cargo 实际清单禁止 engine 平台依赖和 LibOS 反向业务依赖", {
 });
 
 it("日终编排只在 ArchiveAuthority，端点只提供非阻塞传输", { timeout: 10000 }, async () => {
+  const serverPath = "apps/server/src/actor.rs";
+  const server = code(await read(serverPath));
+  const stageDayEnd = server.match(/^    fn stage_day_end\([\s\S]*?^    \}/m)?.[0];
+  assert.ok(stageDayEnd, `${serverPath}: 缺少 stage_day_end`);
+  const laneArms = stageDayEnd.match(/\bself\.archive_order\s*\.stage\(&self\.game,\s*update,\s*\|captured\|\s*\{\s*match lane\s*\{([^{}]*)\}\s*\}\s*\)/)?.[1];
+  assert.ok(laneArms, `${serverPath}: 缺少日终 ArchiveAuthority 回调内的 lane 分派`);
+  assert.match(laneArms, /\bSome\(lane\)\s*=>\s*lane\s*\.stage\(writer,\s*captured\)/, serverPath);
+  assert.match(laneArms, /#\[cfg\(test\)\]\s*None\s*=>\s*native_store::DayEndCandidate::from_captured\(captured\.slot\)\s*\.and_then\(\|candidate\|\s*writer\.save_day_end\(&candidate\)\)/,
+    `${serverPath}: 同步写档必须只在 cfg(test) 的缺 lane 分支`);
+  assert.match(laneArms, /#\[cfg\(not\(test\)\)\]\s*None\s*=>\s*Err\(""\.into\(\)\)/,
+    `${serverPath}: 生产缺 lane 必须返回错误`);
+  assert.equal([...stageDayEnd.matchAll(/\.\s*save_day_end\s*\(/g)].length, 1, `${serverPath}: 日终只允许测试分支同步写档`);
+
   for (const [path, sink] of [
-    ["apps/server/src/actor.rs", /\bSome\(lane\)\s*=>\s*lane\s*\.stage\(writer,\s*captured\)/],
+    [serverPath, null],
     ["apps/desktop/src-tauri/src/actor.rs", /\blane\.ok_or_else\([\s\S]{0,150}?\)\?\s*\.stage\(writer\.clone\(\), captured\)/],
     ["apps/web-wasm/src/market_runner/checkpoint.rs", /\b(?:self\.)?tx\.try_send\(/],
   ]) {
-    const source = code(await read(path));
+    const source = path === serverPath ? server : code(await read(path));
     assert.match(source, /\bArchiveAuthority\b/, path);
-    assert.match(source, sink, path);
+    if (sink !== null) assert.match(source, sink, path);
     assert.doesNotMatch(source, /\bCapturedCheckpoint::take\s*\(|\.(?:can_stage|staged|accept_receipt|accept_pending_seq)\s*\(/, path);
   }
   const app = await read("apps/web/src/App.tsx");
