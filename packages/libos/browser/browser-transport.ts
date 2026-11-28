@@ -66,6 +66,10 @@ export function isWebSocketOpen(socket: Pick<WebSocket, "readyState"> | undefine
   return socket?.readyState === 1;
 }
 
+export function fillRandomBytes(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+  return globalThis.crypto.getRandomValues(bytes);
+}
+
 export type TimeoutHandle = ReturnType<typeof globalThis.setTimeout>;
 export type IntervalHandle = ReturnType<typeof globalThis.setInterval>;
 

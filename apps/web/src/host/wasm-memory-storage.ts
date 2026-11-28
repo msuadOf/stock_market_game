@@ -1,3 +1,4 @@
+import { fillRandomBytes } from "../../../../packages/libos/browser/browser-transport.ts";
 import { parseWasmMemoryHandover, type WasmMemoryHandover } from "./wasm-memory-handover.ts";
 import {
   checksumWasmMemoryRecord, parseWasmMemoryGenesis, parseWasmMemoryLedger, parseWasmMemorySnapshot,
@@ -117,7 +118,7 @@ export class WasmMemoryStorage {
   private randomId(): string {
     const bytes = new Uint8Array(16);
     try {
-      if (this.options.randomValues === undefined) globalThis.crypto.getRandomValues(bytes);
+      if (this.options.randomValues === undefined) fillRandomBytes(bytes);
       else this.options.randomValues(bytes);
     } catch (cause) { throw this.error("MEMORY_CHAIN_UNAVAILABLE", "无法生成128bit残留链/文档写者身份", { channel: "crypto" }, cause); }
     return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
