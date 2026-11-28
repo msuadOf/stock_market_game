@@ -69,6 +69,10 @@ export function isWebSocketOpen(socket: Pick<WebSocket, "readyState"> | undefine
   return socket?.readyState === 1;
 }
 
+export function hasRandomBytes(): boolean {
+  return typeof globalThis.crypto?.getRandomValues === "function";
+}
+
 export function fillRandomBytes(bytes: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
   return globalThis.crypto.getRandomValues(bytes);
 }
