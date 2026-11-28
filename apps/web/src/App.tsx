@@ -61,6 +61,7 @@ import { AUTO_ORDER_LABELS, type AutoOrderType } from "./components/auto-order-m
 import { useOrientation } from "./hooks/useOrientation";
 import type { createSaveFileCommands, DayEndFileTarget } from "./save/save-file";
 import type { KeyValueStorage } from "./config/watchlist-preferences.ts";
+import type { CredentialStore } from "./auth/credential-store.ts";
 import type { StrictSaveEnvelope } from "./save/schema/root.ts";
 import { validateDayEndArchive, validateDayEndCandidate, type DayEndSaveReference } from "./save/day-end-candidate.ts";
 import { readQuickArchive } from "./save/quick-archive-read.ts";
@@ -112,6 +113,7 @@ declare global {
 
 interface PersistencePorts {
   saveFiles: ReturnType<typeof createSaveFileCommands>;
+  createCredentialStore(): CredentialStore;
   readLegacy(): Promise<StrictSaveEnvelope | null>;
   readDesktopStartup(): Promise<unknown>;
   watchlistStorage(): KeyValueStorage;
@@ -758,7 +760,7 @@ function App({ persistence }: { persistence: PersistencePorts }) {
     <MarketRuntimeProvider autoOrderManagerRef={props.autoOrderMgrRef} setNotice={props.setNotice} hostRef={props.hostRef}>
       <AppShell {...props} persistence={persistence} />
     </MarketRuntimeProvider>
-  )} />;
+  )} createCredentialStore={persistence.createCredentialStore} />;
 }
 
 export default App;

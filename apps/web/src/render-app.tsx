@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 import { store } from "./store/store";
 import App from "./App.tsx";
+import { createBrowserCredentialStore } from "./host/credential-storage.ts";
 import { localPreferenceStorage, sessionPreferenceStorage } from "./host/browser-storage.ts";
 import { platformSaveFiles } from "./host/save-file-platform.ts";
 import { createSaveFileCommands } from "./save/save-file.ts";
@@ -10,6 +11,7 @@ import { readDesktopStartupSave, readLegacyBrowserSave } from "./host/startup-sa
 import { RenderErrorBoundary } from "./app/RenderErrorBoundary.tsx";
 
 const persistence = {
+  createCredentialStore: createBrowserCredentialStore,
   saveFiles: createSaveFileCommands(platformSaveFiles),
   readLegacy: readLegacyBrowserSave,
   readDesktopStartup: readDesktopStartupSave,

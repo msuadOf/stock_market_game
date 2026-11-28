@@ -1,3 +1,4 @@
+import type { CredentialStore } from "../auth/credential-store.ts";
 import { createNewSessionSeed } from "../config/session-seed.ts";
 import { RemoteLoginScreen } from "./RemoteLoginScreen.tsx";
 import { useCallback, useRef, useState, type Dispatch, type MutableRefObject, type ReactElement, type SetStateAction } from "react";
@@ -44,7 +45,7 @@ export interface AppRootShellProps {
 }
 
 /** 启动选择与重选状态机；游戏 Shell 通过 renderShell 注入，避免外层测试装载整棵 UI 模块图。 */
-export function AppRoot({ renderShell }: { renderShell: (props: AppRootShellProps) => ReactElement }) {
+export function AppRoot({ renderShell, createCredentialStore }: { renderShell: (props: AppRootShellProps) => ReactElement; createCredentialStore(): CredentialStore }) {
   const [spawnFailures, setSpawnFailures] = useState<readonly HostFailure[]>([]);
   const onSpawnFailure = useCallback((failure: HostFailure) => {
     setSpawnFailures((visible) => [...visible, failure]);
@@ -103,7 +104,7 @@ export function AppRoot({ renderShell }: { renderShell: (props: AppRootShellProp
   if (startupTarget.kind === "remote" && startupTarget.market === undefined) {
     if (remoteSeed === null) throw new Error("远程市场创建选项缺少种子");
     return <HostSpawnFailureReport failures={spawnFailures} onDismiss={dismissSpawnFailures}>
-      <RemoteLoginScreen baseUrl={startupTarget.baseUrl} setup={sessionSetup} seed={remoteSeed}
+      <RemoteLoginScreen createCredentialStore={createCredentialStore} baseUrl={startupTarget.baseUrl} setup={sessionSetup} seed={remoteSeed}
         onConnected={(token, context, created) => setStartupTarget({ ...startupTarget, market: { token, context, created } })}
         onBack={() => setStartupTarget(null)} />
     </HostSpawnFailureReport>;
