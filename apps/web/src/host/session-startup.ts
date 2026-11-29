@@ -11,8 +11,18 @@ import type { HostFailure } from "./host-update.ts";
 import type { SessionSetup } from "../types/engine.ts";
 import type { StrictSaveEnvelope } from "../save/schema/root.ts";
 
+export interface SessionRestorePolicy {
+  readonly mode: "replace" | "in-place";
+  readonly synchronizeOnFailure: boolean;
+}
+
+export function sessionRestorePolicy(target: StartupTarget): SessionRestorePolicy {
+  return target.kind === "wasm" ? { mode: "replace", synchronizeOnFailure: false } : { mode: "in-place", synchronizeOnFailure: true };
+}
+
 export function createSessionStartup(tradingE2EMode: boolean) {
   return {
+    restorePolicy: sessionRestorePolicy,
     selectTarget: (mode: string, remoteAddress: string) =>
       resolveStartupTarget(mode, remoteAddress, isDesktopShell(window), browserWasmEnvironment),
     createHostSession(target: StartupTarget) {

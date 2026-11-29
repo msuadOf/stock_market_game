@@ -17,6 +17,8 @@ test("App save controls schedule day-end persistence rather than writing intrada
   const save = commands.slice(commands.indexOf("async function handleSave()"), commands.indexOf("async function handleLoad()"));
   const file = commands.slice(commands.indexOf("async function handleSaveFile()"), commands.indexOf("async function handleLoadFile()"));
   assert.ok(source.includes("useSaveCommands({ hostRef, initialSaveSourceRef, dayEndPersistenceRef"));
+  assert.match(source, /restorePolicy: startup.restorePolicy\(startupTarget\)/);
+  assert.doesNotMatch(commands, /["'](?:wasm|tauri)["']/);
   assert.equal(save.includes(".save("), false);
   assert.equal(file.includes(".save("), false);
   assert.ok(file.includes("selectDayEndFileTarget()"));

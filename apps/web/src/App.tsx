@@ -42,6 +42,7 @@ import {
   clearTriggeredOrders,
   type RootState,
 } from "./store/store";
+import type { SessionRestorePolicy } from "./host/session-startup.ts";
 import { useSessionHostLifecycle, type SessionHostPlatform } from "./app/useSessionHostLifecycle.ts";
 import { MemoryHandoverPanel } from "./app/MemoryHandoverPanel.tsx";
 import { useSaveCommands } from "./app/useSaveCommands.ts";
@@ -120,7 +121,9 @@ interface PersistencePorts {
   pauseStorage(): KeyValueStorage | null;
 }
 
-type AppStartup = StartupSelectionPort & SessionHostPlatform;
+type AppStartup = StartupSelectionPort & SessionHostPlatform & {
+  restorePolicy(target: AppRootShellProps["startupTarget"]): SessionRestorePolicy;
+};
 type AppShellProps = AppRootShellProps & { persistence: PersistencePorts; startup: AppStartup };
 
 export { ReturnToStartupControl };
@@ -445,7 +448,8 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     refreshDailyChart();
   }, [chartCode, refreshDailyChart]);
 
-  const saveCommands = useSaveCommands({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef, startupTarget,
+  const saveCommands = useSaveCommands({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef,
+    isSharedMarket: startupTarget.kind === "remote", restorePolicy: startup.restorePolicy(startupTarget),
     sessionReplacementGateRef, saveSelectionGenerationRef, dayEndFileTargetRef, playerOrderRefreshGateRef,
     speedMetricsLoadInProgressRef, speedMetricsRequestGateRef, fatalHostErrorRef,
     activeSetup, startDateDraft, priceCageEnabledDraft, floatAllocationDraft, loadFromFile, selectDayEndFileTarget, getQuickArchive,

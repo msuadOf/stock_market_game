@@ -84,7 +84,7 @@ test("生产 App 即使有旧编译环境变量，也先显示选择而不读取
       watchlistStorage: unused, pauseStorage: unused,
     },
     startup: {
-      selectTarget: unused, createHostSession: unused, isDocumentHidden: unused, waitAndReload: unused,
+      selectTarget: unused, restorePolicy: unused, createHostSession: unused, isDocumentHidden: unused, waitAndReload: unused,
     },
   }));
   assert.match(html, /股票模拟游戏 · 启动选择/);
