@@ -116,13 +116,13 @@ interface PersistencePorts {
   saveFiles: ReturnType<typeof createSaveFileCommands>;
   createCredentialStore(): CredentialStore;
   readLegacy(): Promise<StrictSaveEnvelope | null>;
-  readDesktopStartup(): Promise<unknown>;
   watchlistStorage(): KeyValueStorage;
   pauseStorage(): KeyValueStorage | null;
 }
 
 type AppStartup = StartupSelectionPort & SessionHostPlatform & {
   restorePolicy(target: AppRootShellProps["startupTarget"]): SessionRestorePolicy;
+  startupArchiveReader(target: AppRootShellProps["startupTarget"]): (() => Promise<unknown>) | undefined;
 };
 type AppShellProps = AppRootShellProps & { persistence: PersistencePorts; startup: AppStartup };
 
@@ -282,12 +282,9 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     load: () => {
       if (startupTarget.kind === "remote") throw new Error("共享市场不能读取浏览器快速槽");
       const host = hostRef.current;
-      const desktopStartup = host === null && startupTarget.kind === "tauri"
-        ? persistence.readDesktopStartup
-        : undefined;
       return readQuickArchive({
         fence: host?.waitCheckpointIdle?.bind(host),
-        readAuthority: host?.readQuickArchive?.bind(host) ?? desktopStartup,
+        readAuthority: host === null ? startup.startupArchiveReader(startupTarget) : host.readQuickArchive?.bind(host),
         readLegacy: persistence.readLegacy,
         validate: (slot) => validateDayEndArchive(parseSaveSlot(slot)),
       });

@@ -9,14 +9,13 @@ import { createBrowserCredentialStore } from "./host/credential-storage.ts";
 import { localPreferenceStorage, sessionPreferenceStorage } from "./host/browser-storage.ts";
 import { platformSaveFiles } from "./host/save-file-platform.ts";
 import { createSaveFileCommands } from "./save/save-file.ts";
-import { readDesktopStartupSave, readLegacyBrowserSave } from "./host/startup-save-storage.ts";
+import { readLegacyBrowserSave } from "./host/startup-save-storage.ts";
 import { RenderErrorBoundary } from "./app/RenderErrorBoundary.tsx";
 
 const persistence = {
   createCredentialStore: createBrowserCredentialStore,
   saveFiles: createSaveFileCommands(platformSaveFiles),
   readLegacy: readLegacyBrowserSave,
-  readDesktopStartup: readDesktopStartupSave,
   watchlistStorage: localPreferenceStorage,
   pauseStorage: sessionPreferenceStorage,
 };

@@ -80,11 +80,11 @@ test("生产 App 即使有旧编译环境变量，也先显示选择而不读取
   const html = renderToStaticMarkup(createElement(app.default, {
     persistence: {
       saveFiles: { saveToFile: unused, selectDayEndFileTarget: unused, loadFromFile: unused },
-      createCredentialStore: unused, readLegacy: unused, readDesktopStartup: unused,
+      createCredentialStore: unused, readLegacy: unused,
       watchlistStorage: unused, pauseStorage: unused,
     },
     startup: {
-      selectTarget: unused, restorePolicy: unused, createHostSession: unused, isDocumentHidden: unused, waitAndReload: unused,
+      selectTarget: unused, restorePolicy: unused, startupArchiveReader: unused, createHostSession: unused, isDocumentHidden: unused, waitAndReload: unused,
     },
   }));
   assert.match(html, /股票模拟游戏 · 启动选择/);

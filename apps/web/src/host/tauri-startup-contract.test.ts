@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { createSessionStartup } from "./session-startup.ts";
+import { readDesktopStartupSave } from "./startup-save-storage.ts";
 
 describe("Tauri host startup contract", () => {
   it("awaits a ready Tauri host before App configures speed and reads snapshot", () => {
@@ -11,6 +13,10 @@ describe("Tauri host startup contract", () => {
     const updateSource = readFileSync(new URL("./host-update.ts", import.meta.url), "utf8");
 
     const adapterSource = readFileSync(new URL("./session-host-adapter.ts", import.meta.url), "utf8");
+    const { startupArchiveReader } = createSessionStartup(false);
+    assert.equal(startupArchiveReader({ kind: "tauri" }), readDesktopStartupSave);
+    assert.equal(startupArchiveReader({ kind: "wasm" }), undefined);
+    assert.equal(startupArchiveReader({ kind: "remote", baseUrl: "http://localhost" }), undefined);
     assert.match(appSource, /hostSession: options\.platform\.createHostSession\(startupTarget\)/);
     assert.match(startupSource, /return createSessionHostAdapter\(\{/);
     assert.match(adapterSource, /return options.createHost\(setup, seed, target, onSpawnFailure, archive, ticket, onProgress\);/);

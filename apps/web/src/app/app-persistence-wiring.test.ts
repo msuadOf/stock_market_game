@@ -31,6 +31,9 @@ test("App restores its initial archive before starting the memory session", () =
   const initialization = lifecycle.slice(lifecycle.indexOf("let ownedHost"), lifecycle.indexOf("export interface SessionHostPlatform"));
   assert.ok(source.includes("useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef"));
   assert.ok(initialization.includes("initialSaveSourceRef.current.read("));
+  const quickArchive = source.slice(source.indexOf("const getQuickArchive"), source.indexOf("function connectProtocol"));
+  assert.match(quickArchive, /readAuthority: host === null \? startup.startupArchiveReader\(startupTarget\) : host.readQuickArchive\?\.bind\(host\)/);
+  assert.doesNotMatch(quickArchive, /["'](?:wasm|tauri)["']/);
   const archiveLoad = initialization.indexOf("await hostSession.loadArchive(host, initialSlot)");
   assert.ok(archiveLoad >= 0);
   assert.ok(archiveLoad < initialization.indexOf("host.start("));
