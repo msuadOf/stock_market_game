@@ -42,7 +42,8 @@ import {
   clearTriggeredOrders,
   type RootState,
 } from "./store/store";
-import { useSessionHostLifecycle } from "./app/useSessionHostLifecycle.ts";
+import type { SessionRestorePolicy } from "./host/session-startup.ts";
+import { useSessionHostLifecycle, type SessionHostPlatform } from "./app/useSessionHostLifecycle.ts";
 import { MemoryHandoverPanel } from "./app/MemoryHandoverPanel.tsx";
 import { useSaveCommands } from "./app/useSaveCommands.ts";
 import { useTradingCommands } from "./app/useTradingCommands.ts";
@@ -50,9 +51,9 @@ import { useSpeedMetricsPolling } from "./app/useSpeedMetricsPolling.ts";
 import { useSecurityBrowser } from "./app/useSecurityBrowser.ts";
 import type { MobilePrimaryTab } from "./mobile/mobile-ui-state";
 import { usePausePreferences } from "./app/usePausePreferences.ts";
-import { AppRoot, type AppRootShellProps } from "./app/AppRoot.tsx";
+import { AppRoot, type AppRootShellProps, type StartupSelectionPort } from "./app/AppRoot.tsx";
 import { ReturnToStartupControl } from "./app/ReturnToStartupControl.tsx";
-import { TRADING_E2E_MODE } from "./app/runtime-mode.ts";
+import { malformedProtocolFixture, TRADING_E2E_MODE } from "./host/runtime-mode.ts";
 import "./App.css";
 import "./app/desktop-terminal.css";
 import "ag-grid-community/styles/ag-grid.css";
@@ -61,6 +62,7 @@ import { AUTO_ORDER_LABELS, type AutoOrderType } from "./components/auto-order-m
 import { useOrientation } from "./hooks/useOrientation";
 import type { createSaveFileCommands, DayEndFileTarget } from "./save/save-file";
 import type { KeyValueStorage } from "./config/watchlist-preferences.ts";
+import type { CredentialStore } from "./auth/credential-store.ts";
 import type { StrictSaveEnvelope } from "./save/schema/root.ts";
 import { validateDayEndArchive, validateDayEndCandidate, type DayEndSaveReference } from "./save/day-end-candidate.ts";
 import { readQuickArchive } from "./save/quick-archive-read.ts";
@@ -112,17 +114,21 @@ declare global {
 
 interface PersistencePorts {
   saveFiles: ReturnType<typeof createSaveFileCommands>;
+  createCredentialStore(): CredentialStore;
   readLegacy(): Promise<StrictSaveEnvelope | null>;
-  readDesktopStartup(): Promise<unknown>;
   watchlistStorage(): KeyValueStorage;
   pauseStorage(): KeyValueStorage | null;
 }
 
-type AppShellProps = AppRootShellProps & { persistence: PersistencePorts };
+type AppStartup = StartupSelectionPort & SessionHostPlatform & {
+  restorePolicy(target: AppRootShellProps["startupTarget"]): SessionRestorePolicy;
+  startupArchiveReader(target: AppRootShellProps["startupTarget"]): (() => Promise<unknown>) | undefined;
+};
+type AppShellProps = AppRootShellProps & { persistence: PersistencePorts; startup: AppStartup };
 
 export { ReturnToStartupControl };
 
-function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, sessionSetup, setSessionSetup, returningToStartup, returningToStartupRef, startupReturnError, onSpawnFailure, onSelectHost, autoOrderMgrRef, hostRef, notice, setNotice, persistence }: AppShellProps) {
+function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, sessionSetup, setSessionSetup, returningToStartup, returningToStartupRef, startupReturnError, onSpawnFailure, onSelectHost, autoOrderMgrRef, hostRef, notice, setNotice, persistence, startup }: AppShellProps) {
   const { loadFromFile, selectDayEndFileTarget } = persistence.saveFiles;
   const canControlMarket = startupTarget.kind !== "remote" || startupTarget.market?.context.can_control === true;
   const hasSnapshot = useSelector((s: RootState) => s.snapshot.snapshot !== null);
@@ -276,12 +282,9 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     load: () => {
       if (startupTarget.kind === "remote") throw new Error("共享市场不能读取浏览器快速槽");
       const host = hostRef.current;
-      const desktopStartup = host === null && startupTarget.kind === "tauri"
-        ? persistence.readDesktopStartup
-        : undefined;
       return readQuickArchive({
         fence: host?.waitCheckpointIdle?.bind(host),
-        readAuthority: host?.readQuickArchive?.bind(host) ?? desktopStartup,
+        readAuthority: host === null ? startup.startupArchiveReader(startupTarget) : host.readQuickArchive?.bind(host),
         readLegacy: persistence.readLegacy,
         validate: (slot) => validateDayEndArchive(parseSaveSlot(slot)),
       });
@@ -390,10 +393,10 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     });
   }
 
-  const memoryHandoverPanel = useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef, sessionReplacementGateRef,
+  const memoryHandoverPanel = useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, platform: startup, autoOrderMgrRef, sessionReplacementGateRef,
     saveSelectionGenerationRef, playerOrderRefreshGateRef, hostUpdateRef, fatalHostErrorRef, stopStartupRef, returningToStartupRef,
     startupTarget, sessionSetup, speed, pauseAfterClose, pauseBeforeOpen, TRADING_E2E_MODE, pausePreferencesReady,
-    malformedProtocolFixture: () => import.meta.env.DEV && new URLSearchParams(window.location.search).get("protocolFixture") === "malformed",
+    malformedProtocolFixture,
     setIndicatorCalculator, configureMarketTiming, setActiveSetup, setStartDateDraft, setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setDeliveryModes, setDeliveryModeState,
     setNotice, setReady, setError, onSpawnFailure, setHostBaselineReady, refreshPlayerOrders, getQuickArchive, connectProtocol,
     onMemoryHandoverCancelled: () => onSelectHost(stopStartupRef.current),
@@ -442,7 +445,8 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     refreshDailyChart();
   }, [chartCode, refreshDailyChart]);
 
-  const saveCommands = useSaveCommands({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef, startupTarget,
+  const saveCommands = useSaveCommands({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef,
+    isSharedMarket: startupTarget.kind === "remote", restorePolicy: startup.restorePolicy(startupTarget),
     sessionReplacementGateRef, saveSelectionGenerationRef, dayEndFileTargetRef, playerOrderRefreshGateRef,
     speedMetricsLoadInProgressRef, speedMetricsRequestGateRef, fatalHostErrorRef,
     activeSetup, startDateDraft, priceCageEnabledDraft, floatAllocationDraft, loadFromFile, selectDayEndFileTarget, getQuickArchive,
@@ -753,12 +757,12 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   );
 }
 
-function App({ persistence }: { persistence: PersistencePorts }) {
+function App({ persistence, startup }: { persistence: PersistencePorts; startup: AppStartup }) {
   return <AppRoot renderShell={(props) => (
     <MarketRuntimeProvider autoOrderManagerRef={props.autoOrderMgrRef} setNotice={props.setNotice} hostRef={props.hostRef}>
-      <AppShell {...props} persistence={persistence} />
+      <AppShell {...props} persistence={persistence} startup={startup} />
     </MarketRuntimeProvider>
-  )} />;
+  )} createCredentialStore={persistence.createCredentialStore} startup={startup} />;
 }
 
 export default App;

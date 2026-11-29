@@ -4,6 +4,7 @@ import { bindFacadeThreadEnvironment, getArenaView, installFacadeSlotLayout } fr
 import { instantiateFacadeModule, type FacadeSyncInitializer } from "./facade-wasm-module.ts";
 import { parseFacadePrimarySubstrate } from "./facade-engine-protocol.ts";
 import { normalizeSerdeMaps } from "./serde-normalize.ts";
+import { gzipSaveCodec } from "./gzip-save-codec.ts";
 import { WorkerCheckpointRepository } from "../save/worker-checkpoint-repository.ts";
 import { validateDayEndArchive } from "../save/day-end-candidate.ts";
 import { parseSaveSlot } from "../save/save-schema.ts";
@@ -59,7 +60,7 @@ async function bootstrap(raw: unknown): Promise<void> {
     installFacadeSlotLayout(substrate.layout);
     getArenaView();
     const signal = sharedControlWord(substrate.memory, bindings.market_archive_signal());
-    repo = new WorkerCheckpointRepository(scope.indexedDB, message.lease);
+    repo = new WorkerCheckpointRepository(scope.indexedDB, message.lease, gzipSaveCodec);
     await repo.activate();
 
     const waitAsync = readWaitAsync();

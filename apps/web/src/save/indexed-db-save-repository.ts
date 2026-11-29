@@ -1,4 +1,4 @@
-import { CompressedSaveRepository, gzipSaveCodec, type AsyncSaveStorage, type SaveCompressionCodec } from "./save-repository.ts";
+import { CompressedSaveRepository, type AsyncSaveStorage, type SaveCompressionCodec } from "./save-repository.ts";
 
 import { SAVE_DATABASE, SAVE_OBJECT_STORE, QUICK_SAVE_KEY } from "./save-storage-keys.ts";
 export { SAVE_DATABASE, SAVE_OBJECT_STORE, QUICK_SAVE_KEY } from "./save-storage-keys.ts";
@@ -107,7 +107,7 @@ export class IndexedDbSaveStorage implements AsyncSaveStorage {
 
 export class CompressedIndexedDbSaveRepository extends CompressedSaveRepository {
   constructor(factory: IDBFactory, priorStorage: Pick<Storage, "getItem">,
-    codec: SaveCompressionCodec = gzipSaveCodec, database = SAVE_DATABASE) {
+    codec: SaveCompressionCodec, database = SAVE_DATABASE) {
     const storage = new IndexedDbSaveStorage(factory, database);
     super({
       async getItem(key) {
@@ -116,6 +116,6 @@ export class CompressedIndexedDbSaveRepository extends CompressedSaveRepository 
         return current === null ? priorStorage.getItem(key) : current;
       },
       setItem: (key, value, isCurrent) => storage.setItem(key, value, isCurrent),
-    }, QUICK_SAVE_KEY, codec);
+    }, codec, QUICK_SAVE_KEY);
   }
 }

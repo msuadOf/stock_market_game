@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { gzipSaveCodec } from "../host/gzip-save-codec.ts";
 import { chooseCheckpointWrite, WorkerCheckpointRepository } from "./worker-checkpoint-repository.ts";
 import { QUICK_SAVE_KEY } from "./save-storage-keys.ts";
 
@@ -23,7 +24,7 @@ test("归档副实例在首次日结前不新建数据库", async () => {
     databases: async () => [{ name: "无关数据库", version: 1 }],
     open: () => { throw new Error("不存在的快速槽不得在启动时打开"); },
   } as unknown as IDBFactory;
-  const repository = new WorkerCheckpointRepository(factory, "initial");
+  const repository = new WorkerCheckpointRepository(factory, "initial", gzipSaveCodec);
   await repository.activate();
   await repository.close();
 });

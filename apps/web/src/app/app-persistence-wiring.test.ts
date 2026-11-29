@@ -17,6 +17,8 @@ test("App save controls schedule day-end persistence rather than writing intrada
   const save = commands.slice(commands.indexOf("async function handleSave()"), commands.indexOf("async function handleLoad()"));
   const file = commands.slice(commands.indexOf("async function handleSaveFile()"), commands.indexOf("async function handleLoadFile()"));
   assert.ok(source.includes("useSaveCommands({ hostRef, initialSaveSourceRef, dayEndPersistenceRef"));
+  assert.match(source, /restorePolicy: startup.restorePolicy\(startupTarget\)/);
+  assert.doesNotMatch(commands, /["'](?:wasm|tauri)["']/);
   assert.equal(save.includes(".save("), false);
   assert.equal(file.includes(".save("), false);
   assert.ok(file.includes("selectDayEndFileTarget()"));
@@ -26,11 +28,15 @@ test("App save controls schedule day-end persistence rather than writing intrada
 test("App restores its initial archive before starting the memory session", () => {
   const source = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
   const lifecycle = readFileSync(new URL("./useSessionHostLifecycle.ts", import.meta.url), "utf8");
-  const initialization = lifecycle.slice(lifecycle.indexOf("let ownedHost"), lifecycle.indexOf("function createSessionHost("));
+  const initialization = lifecycle.slice(lifecycle.indexOf("let ownedHost"), lifecycle.indexOf("export interface SessionHostPlatform"));
   assert.ok(source.includes("useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef"));
   assert.ok(initialization.includes("initialSaveSourceRef.current.read("));
-  assert.ok(initialization.includes("await host.load(initialSlot)"));
-  assert.ok(initialization.indexOf("await host.load(initialSlot)") < initialization.indexOf("host.start("));
+  const quickArchive = source.slice(source.indexOf("const getQuickArchive"), source.indexOf("function connectProtocol"));
+  assert.match(quickArchive, /readAuthority: host === null \? startup.startupArchiveReader\(startupTarget\) : host.readQuickArchive\?\.bind\(host\)/);
+  assert.doesNotMatch(quickArchive, /["'](?:wasm|tauri)["']/);
+  const archiveLoad = initialization.indexOf("await hostSession.loadArchive(host, initialSlot)");
+  assert.ok(archiveLoad >= 0);
+  assert.ok(archiveLoad < initialization.indexOf("host.start("));
   assert.ok(initialization.includes("initialSaveSourceRef.current.complete()"));
 });
 

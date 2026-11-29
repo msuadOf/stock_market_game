@@ -1,7 +1,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { EngineHost, SpeedMetrics } from "../host/engine-host.ts";
 import type { HostFailure } from "../host/host-update.ts";
-import type { StartupTarget } from "../host/startup-policy.ts";
+import type { SessionRestorePolicy } from "../host/session-startup.ts";
 import type { FloatAllocation, SessionSetup, Snapshot } from "../types/engine.ts";
 import type { AutoOrderManager } from "../components/auto-order-manager.ts";
 import type { PlayerOrderRefreshGate } from "../components/player-orders.ts";
@@ -17,7 +17,8 @@ import { parseStartDate, setupWithStartDate } from "../components/start-date.ts"
 import type { InitialAllocation } from "../host/initial-allocation.ts";
 
 export interface SaveCommandPorts {
-  startupTarget: StartupTarget;
+  isSharedMarket: boolean;
+  restorePolicy: SessionRestorePolicy;
   hostRef: MutableRefObject<EngineHost | null>;
   initialSaveSourceRef: MutableRefObject<InitialSaveSource<StrictSaveEnvelope>>;
   dayEndPersistenceRef: MutableRefObject<DayEndPersistence>;
@@ -58,7 +59,7 @@ export interface SaveCommandPorts {
 /** 六个存档用例只借用已有 owner，不持有额外存档或会话状态。 */
 export function createSaveCommands(ports: SaveCommandPorts) {
   const {
-    hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef, sessionReplacementGateRef,
+    hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef, sessionReplacementGateRef, restorePolicy,
     saveSelectionGenerationRef, dayEndFileTargetRef, playerOrderRefreshGateRef, speedMetricsLoadInProgressRef,
     speedMetricsRequestGateRef, fatalHostErrorRef, activeSetup, startDateDraft, priceCageEnabledDraft, floatAllocationDraft,
     loadFromFile, selectDayEndFileTarget, getQuickArchive, resetMarketHistory, configureMarketTiming, refreshPlayerOrders,
@@ -66,7 +67,7 @@ export function createSaveCommands(ports: SaveCommandPorts) {
     setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setStartDateError, setSpeedMetricsPollingGeneration, setSpeedMetrics,
     setSpeedMetricsError,
   } = ports;
-  const requestWasmReplacement = (slot: StrictSaveEnvelope) => {
+  const requestSessionReplacement = (slot: StrictSaveEnvelope) => {
     initialSaveSourceRef.current.select(slot);
     playerOrderRefreshGateRef.current.invalidate();
     speedMetricsRequestGateRef.current.invalidate();
@@ -115,7 +116,7 @@ export function createSaveCommands(ports: SaveCommandPorts) {
     setNotice("已启用日终自动存档；日内不写档，首次完整自然日日结前没有可用日终存档。");
   }
   async function handleLoad() {
-    if (ports.startupTarget.kind === "remote") {
+    if (ports.isSharedMarket) {
       setNotice("共享市场不会读取浏览器快速槽；请通过 Server 日终档案接口管理归档，或明确选择日终档案文件导入。");
       return;
     }
@@ -134,7 +135,7 @@ export function createSaveCommands(ports: SaveCommandPorts) {
       dayEndPersistenceRef.current.invalidate();
       await dayEndPersistenceRef.current.idle();
       if (!isCurrent()) return;
-      if (ports.startupTarget.kind === "wasm") { requestWasmReplacement(slot); return; }
+      if (restorePolicy.mode === "replace") { requestSessionReplacement(slot); return; }
       playerOrderRefreshGateRef.current.invalidate();
       speedMetricsLoadInProgressRef.current = true;
       speedMetricsRequestGateRef.current.invalidate();
@@ -171,7 +172,7 @@ export function createSaveCommands(ports: SaveCommandPorts) {
       store.dispatch(clearAutoOrders());
       setNotice(`已读档（第 ${host.day() + 1} 个交易日）`);
     } catch (e) {
-      if (ports.startupTarget.kind === "wasm") {
+      if (!restorePolicy.synchronizeOnFailure) {
         if (isCurrent()) setNotice(`读取日终存档失败：${e instanceof Error ? e.message : String(e)}`);
         return;
       }
@@ -215,7 +216,7 @@ export function createSaveCommands(ports: SaveCommandPorts) {
       dayEndPersistenceRef.current.invalidate();
       await dayEndPersistenceRef.current.idle();
       if (!isCurrent()) return;
-      if (ports.startupTarget.kind === "wasm") { requestWasmReplacement(slot); return; }
+      if (restorePolicy.mode === "replace") { requestSessionReplacement(slot); return; }
       playerOrderRefreshGateRef.current.invalidate();
       speedMetricsLoadInProgressRef.current = true;
       speedMetricsRequestGateRef.current.invalidate();
@@ -252,7 +253,7 @@ export function createSaveCommands(ports: SaveCommandPorts) {
       store.dispatch(clearAutoOrders());
       setNotice(`已从文件读档（第 ${host.day() + 1} 个交易日）`);
     } catch (e) {
-      if (ports.startupTarget.kind === "wasm") {
+      if (!restorePolicy.synchronizeOnFailure) {
         if (isCurrent()) setNotice(`读取日终存档失败：${e instanceof Error ? e.message : String(e)}`);
         return;
       }

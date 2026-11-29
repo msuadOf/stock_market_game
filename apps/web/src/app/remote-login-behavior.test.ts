@@ -6,9 +6,11 @@ import { DEFAULT_SETUP } from "../config/defaults.ts";
 
 let vite: ViteDevServer;
 let Screen: typeof import("./RemoteLoginScreen.tsx").RemoteLoginScreen;
+let createBrowserCredentialStore: typeof import("../host/credential-storage.ts").createBrowserCredentialStore;
 before(async () => {
   vite = await createServer({ root: new URL("../..", import.meta.url).pathname, configFile: false, appType: "custom", server: { middlewareMode: true, ws: false }, optimizeDeps: { noDiscovery: true } });
   Screen = (await vite.ssrLoadModule("/src/app/RemoteLoginScreen.tsx")).RemoteLoginScreen;
+  ({ createBrowserCredentialStore } = await vite.ssrLoadModule("/src/host/credential-storage.ts") as typeof import("../host/credential-storage.ts"));
 });
 after(async () => { if (vite) await vite.close(); });
 
@@ -49,7 +51,7 @@ function harness(seed = "18446744073709551615") {
     cursor = 0;
     const previous = internals.ReactCurrentDispatcher.current;
     internals.ReactCurrentDispatcher.current = dispatcher;
-    try { tree = Screen({ baseUrl: "https://example.test", setup: DEFAULT_SETUP, seed, onConnected: (...args) => { connected.push(args); }, onBack: () => { backs++; } }); }
+    try { tree = Screen({ createCredentialStore: createBrowserCredentialStore, baseUrl: "https://example.test", setup: DEFAULT_SETUP, seed, onConnected: (...args) => { connected.push(args); }, onBack: () => { backs++; } }); }
     finally { internals.ReactCurrentDispatcher.current = previous; }
     while (effects.length) effects.shift()!();
     return tree;

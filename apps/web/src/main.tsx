@@ -1,3 +1,4 @@
+import { isDesktopShell } from "./host/startup-policy.ts";
 import { ensurePagesIsolation } from "./pages-isolation";
 import "./index.css";
 
@@ -6,7 +7,7 @@ if (!root) throw new Error("游戏启动失败：缺少 root 页面容器。");
 
 async function start(): Promise<void> {
   // 独立e2e前端产物才提供真实窗口合同桥；默认production/dev页面不分发此入口。
-  if (import.meta.env.MODE === "e2e" && import.meta.env.VITE_SESSION_AUTHORITY_CONTRACT === "1" && "__TAURI_INTERNALS__" in globalThis) {
+  if (import.meta.env.MODE === "e2e" && import.meta.env.VITE_SESSION_AUTHORITY_CONTRACT === "1" && isDesktopShell(globalThis)) {
     const { installTauriAuthorityContractBridge } = await import("./host/tauri-authority-contract.ts");
     await installTauriAuthorityContractBridge();
     root!.textContent = "Desktop独立验证入口已就绪；会话由真实tauri-host产品合同驱动。";
