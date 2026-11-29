@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import type { SessionSetup } from "../types/engine.ts";
 import { RemoteAuthClient, type RemoteLogin } from "../host/remote-auth.ts";
 import type { RemoteMarketContext } from "../host/remote-market-context.ts";
-import { IndexedDbCredentialStore } from "../auth/credential-store.ts";
+import type { CredentialStore } from "../auth/credential-store.ts";
 // B3 重集成裁剪注记：18725d07 在此 import parseSessionSeed（seed-draft.ts）
 // 与 parseCompanySystemConfig（company/system-config.ts——公司线 B4 面）。
 // 远程登录本质只需 setup+seed（战役计划 G4 裁剪裁决）；main 的
@@ -12,6 +12,7 @@ import { IndexedDbCredentialStore } from "../auth/credential-store.ts";
 
 interface RemoteLoginScreenProps {
   readonly baseUrl: string;
+  readonly createCredentialStore: () => CredentialStore;
   readonly setup: SessionSetup;
   readonly seed: string;
   /** B4b 恢复点：公司配置 draft（18725d07 传给 parseCompanySystemConfig）。 */
@@ -21,7 +22,7 @@ interface RemoteLoginScreenProps {
   readonly onBack: () => void;
 }
 
-export function RemoteLoginScreen({ baseUrl, setup, seed, creationSettings, onConnected, onBack }: RemoteLoginScreenProps) {
+export function RemoteLoginScreen({ baseUrl, setup, seed, creationSettings, onConnected, onBack, createCredentialStore }: RemoteLoginScreenProps) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(false);
@@ -32,7 +33,7 @@ export function RemoteLoginScreen({ baseUrl, setup, seed, creationSettings, onCo
   const [confirmedRejoin, setConfirmedRejoin] = useState<string | null>(null);
   const [confirmCreate, setConfirmCreate] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const credentialStore = useRef<IndexedDbCredentialStore | null>(null);
+  const credentialStore = useRef<CredentialStore | null>(null);
   const epoch = useRef(0);
   const active = useRef(false);
   const restoreSavedLogin = useRef(restore);
@@ -53,8 +54,8 @@ export function RemoteLoginScreen({ baseUrl, setup, seed, creationSettings, onCo
     return () => { epoch.current += 1; credentialStore.current?.cancelPending(); };
   }, [baseUrl]);
 
-  function storage(): IndexedDbCredentialStore {
-    if (credentialStore.current === null) credentialStore.current = new IndexedDbCredentialStore();
+  function storage(): CredentialStore {
+    if (credentialStore.current === null) credentialStore.current = createCredentialStore();
     return credentialStore.current;
   }
 

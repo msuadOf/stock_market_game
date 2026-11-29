@@ -158,7 +158,12 @@ fn coordinator_recv<T>(
     runtime: &Runtime<'_>,
 ) -> Result<T, WaitFailure> {
     let settings = settings().map_err(WaitFailure::Uninitialized)?;
-    wasm_mechanism::recv_coordinator(rx, limit, settings, coarse, runtime).map_err(failure)
+    wasm_mechanism::recv_coordinator(rx, limit, settings, coarse, runtime).map_err(|error| {
+        match error {
+            PollFailure::Deadline { .. } => WaitFailure::Deadline { waited: limit },
+            other => failure(other),
+        }
+    })
 }
 
 #[inline]

@@ -1,3 +1,4 @@
+import type { CredentialStore } from "../auth/credential-store.ts";
 import { createNewSessionSeed } from "../config/session-seed.ts";
 import { RemoteLoginScreen } from "./RemoteLoginScreen.tsx";
 import { useCallback, useRef, useState, type Dispatch, type MutableRefObject, type ReactElement, type SetStateAction } from "react";
@@ -5,14 +6,14 @@ import { DEFAULT_SETUP } from "../config/defaults";
 import type { AutoOrderManager } from "../components/auto-order-manager.ts";
 import type { EngineHost } from "../host/engine-host.ts";
 import type { HostFailure } from "../host/host-update.ts";
-import { browserWasmEnvironment, initialStartupTarget, resolveStartupTarget, type StartupMode, type StartupTarget } from "../host/startup-policy.ts";
+import { initialStartupTarget, type StartupMode, type StartupTarget } from "../host/startup-policy.ts";
 import { DayEndPersistence } from "../save/day-end-persistence.ts";
 import { InitialSaveSource } from "../save/session-replacement.ts";
 import type { StrictSaveEnvelope } from "../save/schema/root.ts";
 import { clearAutoOrders, setRunning, store } from "../store/store.ts";
 import type { SessionSetup } from "../types/engine.ts";
 import { HostSpawnFailureReport } from "./HostStatusViews.tsx";
-import { TRADING_E2E_MODE } from "./runtime-mode.ts";
+import { TRADING_E2E_MODE } from "../host/runtime-mode.ts";
 import { StartupScreen } from "./StartupScreen.tsx";
 
 const INITIAL_SESSION_SETUP: SessionSetup = TRADING_E2E_MODE
@@ -43,8 +44,12 @@ export interface AppRootShellProps {
   setNotice: Dispatch<SetStateAction<string | null>>;
 }
 
+export interface StartupSelectionPort {
+  selectTarget(mode: StartupMode, remoteAddress: string): StartupTarget;
+}
+
 /** 启动选择与重选状态机；游戏 Shell 通过 renderShell 注入，避免外层测试装载整棵 UI 模块图。 */
-export function AppRoot({ renderShell }: { renderShell: (props: AppRootShellProps) => ReactElement }) {
+export function AppRoot({ renderShell, createCredentialStore, startup }: { renderShell: (props: AppRootShellProps) => ReactElement; createCredentialStore(): CredentialStore; startup: StartupSelectionPort }) {
   const [spawnFailures, setSpawnFailures] = useState<readonly HostFailure[]>([]);
   const onSpawnFailure = useCallback((failure: HostFailure) => {
     setSpawnFailures((visible) => [...visible, failure]);
@@ -91,7 +96,7 @@ export function AppRoot({ renderShell }: { renderShell: (props: AppRootShellProp
       onAddressChange={(address) => { setRemoteAddress(address); setStartupError(null); }}
       onStart={() => {
         try {
-          const target = resolveStartupTarget(startupMode, remoteAddress, "__TAURI_INTERNALS__" in window, browserWasmEnvironment);
+          const target = startup.selectTarget(startupMode, remoteAddress);
           setStartupError(null);
           if (target.kind === "remote") setRemoteSeed(createNewSessionSeed().toString());
           setStartupTarget(target);
@@ -103,7 +108,7 @@ export function AppRoot({ renderShell }: { renderShell: (props: AppRootShellProp
   if (startupTarget.kind === "remote" && startupTarget.market === undefined) {
     if (remoteSeed === null) throw new Error("远程市场创建选项缺少种子");
     return <HostSpawnFailureReport failures={spawnFailures} onDismiss={dismissSpawnFailures}>
-      <RemoteLoginScreen baseUrl={startupTarget.baseUrl} setup={sessionSetup} seed={remoteSeed}
+      <RemoteLoginScreen createCredentialStore={createCredentialStore} baseUrl={startupTarget.baseUrl} setup={sessionSetup} seed={remoteSeed}
         onConnected={(token, context, created) => setStartupTarget({ ...startupTarget, market: { token, context, created } })}
         onBack={() => setStartupTarget(null)} />
     </HostSpawnFailureReport>;

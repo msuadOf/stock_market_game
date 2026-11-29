@@ -44,7 +44,7 @@ pub fn verify_wait_configuration() -> Result<String, String> {
     Ok("显式 settings 未初始化/非法 slice/重复 init 均拒绝；spin 同源，abort 布局为 1B".to_owned())
 }
 
-/// 真时钟超时必须返回实际等待时长；quiet 预算不能让 coordinator 落裸 recv。
+/// 超时回报相位预算，单调时钟验证等待已达预算；quiet 预算不能让 coordinator 落裸 recv。
 pub fn verify_wait_phase_limits() -> Result<String, String> {
     let (_tx, rx) = channel::<u32>();
     let cfg = WatchdogConfig {
@@ -61,8 +61,8 @@ pub fn verify_wait_phase_limits() -> Result<String, String> {
                 ..
             }) => {
                 assert_eq!(observed, phase);
-                assert!(waited >= limit, "实际时钟不能被分片次数冒充");
-                assert!(started.elapsed() >= waited);
+                assert_eq!(waited, limit, "超时诊断必须回报本相位预算");
+                assert!(started.elapsed() >= limit, "实际等待必须达到本相位预算");
             }
             other => return Err(format!("真实 wasm 相位限错误：{other:?}")),
         }

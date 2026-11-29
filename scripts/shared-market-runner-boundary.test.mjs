@@ -105,7 +105,7 @@ it("日终编排只在 ArchiveAuthority，端点只提供非阻塞传输", { tim
   if (/\breadLegacy:\s*persistence\.readLegacy\s*,/.test(startupLoad)) {
     const entry = code(await read("apps/web/src/render-app.tsx"));
     assert.match(entry, /\breadLegacy:\s*readLegacyBrowserSave\s*,/);
-    assert.match(entry, /<App\s+persistence=\{persistence\}\s*\/>/);
+    assert.match(entry, /<App\s+persistence=\{persistence\}\s+startup=\{startup\}\s*\/>/);
     const adapter = code(await read("apps/web/src/host/startup-save-storage.ts"));
     assert.match(adapter, /\breturn\s+repository\.load\(\)/);
     assert.doesNotMatch(adapter, storageWrite, "启动存档适配器不得写回");

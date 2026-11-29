@@ -71,7 +71,7 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
     const sample = clockReads++;
     if (test === 55) return [1000, 1010, 1009][sample] ?? 1011 + sample;
     if (test === 56) throw new Error("缓冲收件不应访问宿主时钟");
-    if (test === 57) return 1000 + (sample < 3 ? 0 : sample - 2);
+    if (test === 57) return sample < 3 ? 1000 : 1008; // 醒后经过 8 ms，公开诊断仍为 1 ms 预算。
     return performance.timeOrigin + performance.now();
   }
   const wasm = createInstance({ libos_pal: imports, env: { probe_check_waiters: checkWaiters,

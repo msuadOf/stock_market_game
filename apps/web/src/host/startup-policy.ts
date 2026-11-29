@@ -17,6 +17,10 @@ export function initialStartupTarget(buildMode: string): StartupTarget | null {
   return buildMode === "e2e" ? { kind: "wasm" } : null;
 }
 
+export function isDesktopShell(scope: object): boolean {
+  return "__TAURI_INTERNALS__" in scope;
+}
+
 export function browserWasmEnvironment(): WasmEnvironment {
   return {
     isSecureContext: globalThis.isSecureContext === true,

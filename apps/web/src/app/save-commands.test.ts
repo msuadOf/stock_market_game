@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { sessionRestorePolicy } from "../host/session-startup.ts";
 import { createSaveCommands, type SaveCommandPorts } from "./useSaveCommands.ts";
 import { InitialSaveSource, SessionReplacementGate } from "../save/session-replacement.ts";
 import { DayEndPersistence } from "../save/day-end-persistence.ts";
@@ -17,7 +18,7 @@ function fixture(archive = commandDayEndArchiveFixture()) {
     day: () => 3 });
   let setup: SessionSetup | null = null;
   const ports: SaveCommandPorts = {
-    startupTarget: { kind: "tauri" },
+    isSharedMarket: false, restorePolicy: sessionRestorePolicy({ kind: "tauri" }),
     hostRef: { current: host }, initialSaveSourceRef: { current: new InitialSaveSource<StrictSaveEnvelope>() }, dayEndPersistenceRef: { current: new DayEndPersistence() },
     autoOrderMgrRef: { current: null }, sessionReplacementGateRef: { current: new SessionReplacementGate() }, saveSelectionGenerationRef: { current: 0 },
     dayEndFileTargetRef: { current: null }, playerOrderRefreshGateRef: { current: new PlayerOrderRefreshGate() },
@@ -39,7 +40,8 @@ function fixture(archive = commandDayEndArchiveFixture()) {
 
 test("共享市场拒绝读取浏览器快速槽，但保留明确选择文件的入口", async () => {
   const f = fixture();
-  f.ports.startupTarget = { kind: "remote", baseUrl: "http://localhost" };
+  f.ports.isSharedMarket = true;
+  f.ports.restorePolicy = sessionRestorePolicy({ kind: "remote", baseUrl: "http://localhost" });
   f.ports.getQuickArchive = () => { throw new Error("共享市场不得读取本地快速槽"); };
   const commands = createSaveCommands(f.ports);
   await commands.load();
@@ -300,7 +302,7 @@ test("读档提交后恢复运行失败仍安装新时间配置，提交前失�
 
 test("WASM快速槽与文件读档冻结实际X后请求整实例替换，不调用旧host.load或报恢复成功", { timeout: 10000 }, async () => {
   for (const operation of ["load", "loadFile"] as const) {
-    const f = fixture(); f.ports.startupTarget = { kind: "wasm" };
+    const f = fixture(); f.ports.restorePolicy = sessionRestorePolicy({ kind: "wasm" });
     f.host.load = async () => { throw new Error("WASM禁止在旧Memory中load"); };
     f.host.refreshBaseline = async () => { throw new Error("未改变旧实例无需同步基线"); };
     await createSaveCommands(f.ports)[operation]();
@@ -315,7 +317,7 @@ test("WASM快速槽与文件读档冻结实际X后请求整实例替换，不调
 
 test("WASM读取失败或取消不消费选择、不换局、不调用旧Memory load", { timeout: 10000 }, async () => {
   for (const operation of ["load", "loadFile"] as const) {
-    const f = fixture(); f.ports.startupTarget = { kind: "wasm" };
+    const f = fixture(); f.ports.restorePolicy = sessionRestorePolicy({ kind: "wasm" });
     f.ports.getQuickArchive = () => ({ load: async () => { throw new Error("读取实际X失败"); } });
     f.ports.loadFromFile = async () => null;
     await createSaveCommands(f.ports)[operation]();

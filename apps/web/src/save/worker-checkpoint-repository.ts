@@ -1,6 +1,6 @@
 // 浏览器快速槽的 writer lease；gzip 正文和原读取接口保持兼容。
 import { OrderedIndexedDbWrite } from "../../../../packages/libos/browser/ordered-indexeddb-write.ts";
-import { CompressedSaveRepository, gzipSaveCodec } from "./save-repository.ts";
+import { CompressedSaveRepository, type SaveCompressionCodec } from "./save-repository.ts";
 import { QUICK_SAVE_KEY, SAVE_DATABASE, SAVE_OBJECT_STORE } from "./save-storage-keys.ts";
 
 const LEASE_KEY = QUICK_SAVE_KEY + ":writer";
@@ -24,10 +24,12 @@ export class WorkerCheckpointRepository {
   private readonly storage: OrderedIndexedDbWrite;
   private readonly factory: IDBFactory;
   private readonly lease: string;
+  private readonly compression: SaveCompressionCodec;
   private allowInitialClaim = false;
-  constructor(factory: IDBFactory, lease: string) {
+  constructor(factory: IDBFactory, lease: string, compression: SaveCompressionCodec) {
     this.factory = factory;
     this.lease = lease;
+    this.compression = compression;
     this.storage = new OrderedIndexedDbWrite(factory, SAVE_DATABASE, SAVE_OBJECT_STORE);
   }
 
@@ -45,7 +47,7 @@ export class WorkerCheckpointRepository {
     const codec = new CompressedSaveRepository({
       getItem: () => { throw new Error("归档副实例只写压缩快速槽"); },
       setItem: (_key, gzip) => this.storage.change(LEASE_KEY, previous => chooseCheckpointWrite(previous, this.lease, sequence, gzip, this.allowInitialClaim)),
-    }, QUICK_SAVE_KEY, gzipSaveCodec);
+    }, this.compression, QUICK_SAVE_KEY);
     const applied = await codec.save(envelope);
     if (applied) this.allowInitialClaim = false;
     return applied;

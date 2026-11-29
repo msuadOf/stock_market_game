@@ -2083,7 +2083,7 @@ pub enum RuntimeError {
     Watchdog {
         /// 超时相位。
         phase: super::watchdog::Phase,
-        /// 等待时长。
+        /// 本次接收使用的相位超时预算。
         waited: Duration,
         /// 上下文详情。
         detail: String,
