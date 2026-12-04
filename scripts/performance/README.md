@@ -73,12 +73,49 @@ node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" node script
 任何通过结论（退出码 2，不输出 `"pass": true`）。判定门只有 4 个：`throughputLossPct`、
 `p50RisePct`、`p95RisePct`、`cpuPerTickRisePct`。内存单位（RSS 字节 vs 共享 WASM 页）与
 启动/收尾的结构性差异不可比，预算里出现这些门一律拒绝。两端必须同源码树、同锁文件、同
-机器、同 CPU 亲和集、同线程数、同工作负载与同一执行版本；`hostVersion` 记录但可不同
+机器、同 CPU 亲和集、同线程数、同工作负载与同一执行版本；两端显式 features 分别锁定为
+Native `["host-parity"]` 与 Browser `[]`，不能伪造为同一集合；`hostVersion` 记录但可不同
 （Node 版本 vs Chromium 版本）；两侧制品摘要必须不同且分别记录。逐对配对并要求
 `authority` 深等，按最近秩取每门中位数判定；退出码 0 通过、1 越线、2 不可比较。仓库内的
 `libos-end-to-end-budget-v1.json` 是按需求方口径预写的 30% 默认值，不从样本倒推；正式
 采样仍须把阈值文件保存在源码目录之外。采集前提、绑核与交错规则见
 [`agents/libos-generic-refactor-20261118/ws5-end-to-end-criteria.md`](../../agents/libos-generic-refactor-20261118/ws5-end-to-end-criteria.md)。
+
+### 产品端到端采集与手动 Actions
+
+`libos-build-end-to-end.mjs` 用同一锁定 `nightly-2026-09-05` 构建 Native `host-parity`
+Server 与默认 features 的产品 shared-memory WASM，并写入绑定源码、工具链和制品摘要的构建收据。
+Browser 不使用 verification-harness；Native 的单步控制端点只存在于独立性能制品，不进入分发 Server。
+`libos-collect-end-to-end.mjs` 在 16 个逻辑 CPU 上串行交错运行三对，预热 8 tick、测量 52 tick，
+输出 `native.json`、`browser.json`、`parameters.json` 和每次运行的原始 evidence。采集器只采集，不读取预算。
+`workerCount: 3` 表示业务 runtime topology（1 Group + 2 Desk），不是进程数或 Worker 总数。
+
+```bash
+ROOT="$PWD"
+CPU_SET="0-15"
+node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" \
+  node scripts/performance/libos-build-end-to-end.mjs native 8
+node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" \
+  node scripts/performance/libos-build-end-to-end.mjs browser 8
+node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" \
+  node scripts/performance/libos-collect-end-to-end.mjs \
+  --source-root "$ROOT" \
+  --native-server "$ROOT/.tmp/libos-perf-target/native/release/server" \
+  --browser-executable "$CHROMIUM" --output "$NEW_REPORT_DIR"
+node scripts/performance/libos-summarize-end-to-end.mjs \
+  "$NEW_REPORT_DIR/native.json" "$NEW_REPORT_DIR/browser.json"
+node scripts/run-with-deadline.mjs 10000 -- \
+  node scripts/performance/libos-end-to-end-performance.mjs \
+  "$NEW_REPORT_DIR/native.json" "$NEW_REPORT_DIR/browser.json" \
+  scripts/performance/libos-end-to-end-budget-v1.json > "$NEW_REPORT_DIR/comparison.json"
+```
+
+手动 workflow 为 `.github/workflows/libos-performance.yml`，只接受 `workflow_dispatch`，运行在专用
+`[self-hosted, linux, x64, libos-performance]` runner 上。它固定 Node、pnpm、wasm-pack、Rust nightly、
+`CPU_SET=0-15` 与 `CARGO_BUILD_JOBS=8`，整批共享一个 300000ms wall-clock deadline，后续长命令只使用剩余预算。
+经批准的 30% 预算在采样前复制到 `$RUNNER_TEMP/libos-performance/budget.json`，校验 SHA-256 后只使用该外部副本，
+并上传预算副本、摘要和比较结果。workflow 串行完成构建、产品采集、边界采集和判定，并在失败时仍上传
+收据、摘要、构建日志、环境与负载记录。该 workflow 未推送前不得声称已运行；本地 fake-runner 冒烟不是性能结论。
 
 ## LibOS 边界局部成本（不同于产品前后性能比较）
 
@@ -86,8 +123,10 @@ node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" node script
 
 - `clock-now`：Native 用 `std::time::Instant::now` 对 LibOS 同名 re-export；两侧在热循环执行相同的单调性断言。在 WASM 没有可用的 std 时钟，因此直连臂调用相同 `host_clock_now` import 并执行等价的原点原子读取、纳秒转换与倒退/溢出检查。两臂分别初始化原点，不测试多 Worker 锚定、初始化或异常成本。
 - `buffered-recv`：仅测预填、无并发发送/终止、必成功的 coordinator 收件，每次检查总和及空队列。Native 基线用相同的 `recv_timeout(50ms)`，Browser 基线用相同队列的 `try_recv` 与两次确认同一个 LibOS host abort 字，并保留热路径两次 LibOS 取时。队列预填和回收不计入耗时；WASM 直连不重复查找等待配置或带入冷分支，量化的正是对已确认可立即取件的成功路径施加该通用政策后的局部成本。正式计时前在另一实例验证两臂实际时钟调用次数相同。该对照不覆盖冷队列、睡眠、阻塞、断开、DEAD、超时、切换 Worker 或跨线程竞争。
-- Native `queued-drop-return` / `queued-drop-complete`：同一个实际 bounded 后台队列、相同 Box/析构值、相同 `try_send`，分别比对 API 返回和带 FIFO marker 的完成时间。每段最多 63 次（容量 64 的实队列给完成 marker 保留一槽）、只接受两臂均排队；每段都以 marker 验证已实际析构，返回计时不含 marker，完成计时包含。报告为这种分段的平均每操作成本，不是单个析构的独立延迟分布。饱和、失败退化、启动、复杂析构和跨进程不计。Native 启用 verification-harness 以读取真实 sender，接收测量走正常 Native 接口。
-- Browser 后台析构不在这个裸探针中计时：裸 WASM 实例没有真实 Worker supervisor 与 reclaimer owner，不能借同步析构冒充。用 [真实 Browser Worker 对照](../../agents/libos-contract/performance-tdd.md#browser-真实-worker-对照) 测正常入队返回、实际完成与物理退出。
+- Native `spawn-join`：两臂都创建 fresh OS thread、执行相同计算并等待真实 `join`；不把结果就绪当作线程已退出。量化命名 `WorkerHandle` 的创建与 join 门面成本，不覆盖线程池复用。
+- Native `shutdown-wake`：两个接收端保持连接，单纯 drop 发送端不能唤醒；两臂从同一生产 API 观察硬停止，并等待两个真实退场回执。注册与 spawn 在计时外，join 另由 `spawn-join` 测量。
+- 当前采集器只保留 `clock-now`、`buffered-recv`，以及 Native 的 `spawn-join`、`shutdown-wake`。`idle-deadline`、`message-handoff` 与 queued-drop 探针仍由 Rust example 输出，但不会进入性能报告或预算判定。
+- 仓库尚无经批准的 `libos-boundary-budget-v1` 文件，因此 workflow 只上传原始配对区间并标记 `not-asserted`；在预算文件确认前不得宣称 5% 边界达标。
 - 计时前校准同一 batch 操作数，目标至少 2ms / 200 个观察间隔，正式样本拒绝低于 100 个观察间隔。每项 AB/BA 交替 31 对，输出两臂中位数、配对差中位数、名义覆盖率至少 95% 的符号区间和另加两倍观察计时间隔的区间。该区间不是实测平台的一般上界；计时噪声和相邻批次相关性不保证符合独立模型。区间包含 0 时表示本采样未能分辨，不宣称数学上零开销。这里不设隐含合格阈值。
 - Browser 需要实际 Chromium DedicatedWorker + COOP/COEP，使用同一实例真实 shared WASM 线性内存。裸 Browser 探针在计时之外验证时钟和 worker/coordinator 收件；使用独立实例，正式计时不装 probe。将 artifact 单独在 Node WebAssembly import/instantiate 做 smoke 不算获得浏览器运行结果。此探针不是产品 WASM 也不注入测试导出到产品。
 

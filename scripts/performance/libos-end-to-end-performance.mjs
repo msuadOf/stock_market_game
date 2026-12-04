@@ -9,7 +9,10 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { libosReceiptMetrics, validateLibosReceipt } from "./libos-paired-performance.mjs";
+import { TARGET_FEATURES } from "./libos-end-to-end-contract.mjs";
+import {
+  libosReceiptMetrics, validateLibosMeasurementBatch, validateLibosReceipt,
+} from "./libos-paired-performance.mjs";
 
 const BUDGET_SCHEMA = "libos-end-to-end-budget-v1";
 const COMPARISON_SCHEMA = "libos-end-to-end-comparison-v1";
@@ -24,7 +27,7 @@ const GATES = {
   p95RisePct: ["p95Ns", 1],
   cpuPerTickRisePct: ["cpuPerTickNs", 1],
 };
-const SHARED_CONTEXT_KEYS = ["platform", "machineId", "toolchain", "profile", "features",
+const SHARED_CONTEXT_KEYS = ["platform", "machineId", "toolchain", "profile",
   "cpuSet", "workerCount", "workloadSha256", "warmupTicks", "measuredTicks", "executionVersion"];
 const SHARED_PROVENANCE_KEYS = new Map([
   ["sourceSha", "源码提交"],
@@ -61,14 +64,19 @@ export function validateEndToEndBudget(budget) {
   return budget;
 }
 
-function validateReceipt(value, target) {
+function validateReceipt(value, target, measurementIds) {
   const label = target === "native" ? "native" : "browser";
   if (value === null || typeof value !== "object" || Array.isArray(value)) fail(label, "测量文件不是 JSON 对象");
   if (value.context?.target !== target) fail(`${label}.context.target`, `端到端口径要求该侧 target 为 ${target}`);
-  return { pairs: validateLibosReceipt(value, label), receipt: value, label };
+  return { pairs: validateLibosReceipt(value, label, measurementIds), receipt: value, label };
 }
 
 function validatePairingConditions(native, browser) {
+  for (const [side, receipt] of [["native", native], ["browser", browser]]) {
+    if (!isDeepStrictEqual(receipt.receipt.context.features, TARGET_FEATURES[side])) {
+      fail(`${side}.context.features`, `features 必须匹配该目标锁定构建 ${JSON.stringify(TARGET_FEATURES[side])}`);
+    }
+  }
   for (const key of SHARED_CONTEXT_KEYS) {
     if (!isDeepStrictEqual(native.receipt.context[key], browser.receipt.context[key])) {
       fail(`context.${key}`, `两端${key}不一致；端到端口径只比较同一机器、同一亲和集、同一工作负载与同一执行版本`);
@@ -86,8 +94,12 @@ function validatePairingConditions(native, browser) {
 
 export function compareLibosEndToEndPerformance(nativeReceipt, browserReceipt, budget) {
   const limits = validateEndToEndBudget(budget);
-  const native = validateReceipt(nativeReceipt, "native");
-  const browser = validateReceipt(browserReceipt, "browser");
+  const measurementIds = new Set();
+  const native = validateReceipt(nativeReceipt, "native", measurementIds);
+  const browser = validateReceipt(browserReceipt, "browser", measurementIds);
+  const nativeBatchId = validateLibosMeasurementBatch(native.pairs, "native");
+  const browserBatchId = validateLibosMeasurementBatch(browser.pairs, "browser");
+  if (nativeBatchId !== browserBatchId) fail("batchId", "Native 与 Browser 的批次标识不一致");
   validatePairingConditions(native, browser);
   const pairs = [...native.pairs].map(([pairId, a]) => {
     const b = browser.pairs.get(pairId);

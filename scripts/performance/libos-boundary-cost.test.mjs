@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { evaluateBoundaryCosts, summarizeBoundarySamples } from "./libos-boundary-cost.mjs";
+import { BOUNDARY_CASES, evaluateBoundaryCosts, summarizeBoundarySamples } from "./libos-boundary-cost.mjs";
+
+test("只保留有判定价值的边界操作", () => {
+  assert.deepEqual(BOUNDARY_CASES, {
+    native: ["clock-now", "buffered-recv", "spawn-join", "shutdown-wake"],
+    browser: ["clock-now", "buffered-recv"],
+  });
+});
 
 const samples = (direct = 2000, facade = 2002) => Array.from({ length: 31 }, (_, i) => ({
   order: i % 2 ? "facade-direct" : "direct-facade",
