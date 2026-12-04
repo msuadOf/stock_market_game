@@ -1,0 +1,4 @@
+1f5057f09baa9096f509269aac4e95fcd7d772498e4b04a80d233c3cfc346bf8  .tmp/ws1i-pal-final3/pkg/pal_browser_contract_bg.wasm
+2cb37328f857224b5a4d8051c910e764bae213c4bc00c986cbe3add3e3f42f84  .tmp/ws1i-pal-final3/pkg/pal_browser_contract.js
+03323ec3d74e38e6feeffb1c146b429c539a56f583603d6c12c3aaca19872ce6  .tmp/ws1i-verify-pkg3/web_wasm_bg.wasm
+25c5ed25697f2d88191c98a6aff5c46ecb733109899bef8233d22f6eca6a9105  .tmp/ws1i-verify-pkg3/web_wasm.js

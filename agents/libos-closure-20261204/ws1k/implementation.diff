@@ -1,0 +1,160 @@
+diff --git a/packages/libos/tools/prepare-pal-sysroot.mjs b/packages/libos/tools/prepare-pal-sysroot.mjs
+index 4e8620e9..f1439521 100644
+--- a/packages/libos/tools/prepare-pal-sysroot.mjs
++++ b/packages/libos/tools/prepare-pal-sysroot.mjs
+@@ -25,7 +25,7 @@ export async function preparePalSysroot(rustc, destination) {
+     await appendFile(tls, tlsPatch);
+     for (const [file, digest] of [
+       [tls, "801062144d66e816be832cd317d02d5644c80a803d088c9d2022672db348a679"],
+-      [join(std, "panicking.rs"), "ed40ab33ab8f8bb1e30af15d03b7d82679a5a8ffb8804baf8c9301f9c7d2082c"],
++      [join(std, "panicking.rs"), "bd857ff642ba2da659519dd3692b813a81b2e3e4afba0d1d1407d0a2948f94b7"],
+     ]) {
+       if (createHash("sha256").update(await readFile(file)).digest("hex") !== digest) {
+         throw new Error("私有 std 补丁产物摘要不匹配: " + file);
+diff --git a/scripts/wasm-panic/patch-std.mjs b/scripts/wasm-panic/patch-std.mjs
+index c409c5c4..90989c34 100644
+--- a/scripts/wasm-panic/patch-std.mjs
++++ b/scripts/wasm-panic/patch-std.mjs
+@@ -7,21 +7,55 @@ const signature = `fn panic_with_hook(
+ const anchor = `${signature}\n    let must_abort = panic_count::increase(true);`;
+ const marker = "wasm_tombstone_early";
+ const replacement = `${signature}
+-    #[cfg(all(target_arch = "wasm32", panic = "abort"))]
++    #[cfg(target_arch = "wasm32")]
+     {
+         unsafe extern "C" { fn wasm_tombstone_early(ptr: *const u8, len: usize, has_message: bool); }
+         // panic_any 与动态格式可能没有免分配的字符串；不得推测其内容。
+         let message = payload.as_str();
+         let bytes = message.unwrap_or("").as_bytes();
+         unsafe { wasm_tombstone_early(bytes.as_ptr(), bytes.len(), message.is_some()); }
++        #[cfg(panic = "abort")]
+         intrinsics::abort();
+     }
+     let must_abort = panic_count::increase(true);`;
+ 
++const payloadAnchor = `        fn get(&mut self) -> &(dyn Any + Send) {
++            match self.inner {
++                Some(ref a) => a,
++                None => process::abort(),
++            }
++        }
++    }`;
++const payloadReplacement = `        fn get(&mut self) -> &(dyn Any + Send) {
++            match self.inner {
++                Some(ref a) => a,
++                None => process::abort(),
++            }
++        }
++
++        fn as_str(&mut self) -> Option<&str> {
++            // abort 前无法移交 payload 所有权；借用内容以零分配读取字符串。
++            match self.inner.as_ref() {
++                Some(value) => {
++                    let value = value as &(dyn Any + Send);
++                    if let Some(message) = value.downcast_ref::<&'static str>() {
++                        Some(*message)
++                    } else {
++                        value.downcast_ref::<String>().map(String::as_str)
++                    }
++                }
++                None => None,
++            }
++        }
++    }`;
++
+ /** 锁定 std 源码共同入口；版本漂移或重复打补丁时显式失败。 */
+ export function patchPanicSource(source) {
+   if (source.includes(marker) || source.split(anchor).length !== 2) throw new Error("std panic 入口缺失、重复或已打补丁");
+-  return source.replace(anchor, replacement) + `
++  if (source.split(payloadAnchor).length !== 2) {
++    throw new Error("std Payload 入口缺失、重复或已打补丁");
++  }
++  return source.replace(anchor, replacement).replace(payloadAnchor, payloadReplacement) + `
+ #[cfg(target_arch = "wasm32")]
+ #[unsafe(no_mangle)]
+ pub extern "C" fn wasm_tombstone_std_marker() -> u32 { 0x57325431 }
+diff --git a/scripts/wasm-panic/patch-std.test.mjs b/scripts/wasm-panic/patch-std.test.mjs
+index c631892d..b239632b 100644
+--- a/scripts/wasm-panic/patch-std.test.mjs
++++ b/scripts/wasm-panic/patch-std.test.mjs
+@@ -11,15 +11,49 @@ const fixture = `fn panic_with_hook(
+     let must_abort = panic_count::increase(true);
+ }
+ `;
++const payloadFixture = `    impl<A: Send + 'static> PanicPayload for Payload<A> {
++        fn take_box(&mut self) -> Box<dyn Any + Send> {
++            match self.inner.take() {
++                Some(a) => Box::new(a) as Box<dyn Any + Send>,
++                None => process::abort(),
++            }
++        }
++
++        fn get(&mut self) -> &(dyn Any + Send) {
++            match self.inner {
++                Some(ref a) => a,
++                None => process::abort(),
++            }
++        }
++    }
++`;
++
++test("Payload 的 as_str 零分配返回静态字符串与 String", { timeout: 10000 }, () => {
++  const patched = patchPanicSource(fixture + payloadFixture);
++  const payloadImpl = patched.match(/impl<A: Send \+ 'static> PanicPayload for Payload<A> \{[\s\S]*?\n    \}/)?.[0];
++  assert.ok(payloadImpl, "Payload impl 必须保留");
++  const asStr = payloadImpl.match(/fn as_str\(&mut self\) -> Option<&str> \{[\s\S]*?\n        \}/)?.[0];
++  assert.ok(asStr, "Payload 必须覆盖 as_str");
++  assert.match(asStr, /downcast_ref::<String>\(\)\.map\(String::as_str\)/);
++  assert.match(asStr, /downcast_ref::<&'static str>\(\)/);
++  assert.match(asStr, /Some\(\*message\)/);
++  assert.match(asStr, /None/);
++  assert.doesNotMatch(asStr, /take_box|Box::new|format!|to_string|to_owned/);
++});
++
+ test("共同 panic 入口在标准库处理前调用诊断入口", { timeout: 10000 }, () => {
+-  const patched = patchPanicSource(fixture);
++  const patched = patchPanicSource(fixture + payloadFixture);
+   assert.match(patched, /panic_with_hook\([^]*?wasm_tombstone_early[^]*?panic_count::increase/);
+   assert.match(patched, /payload\.as_str\(\)/);
+   assert.match(patched, /fn wasm_tombstone_std_marker\(\)/);
+   assert.equal((patched.match(/intrinsics::abort\(\)/g) ?? []).length, 1);
++  assert.match(patched, /#\[cfg\(target_arch = "wasm32"\)\]\s*\{\s*unsafe extern "C" \{ fn wasm_tombstone_early/);
++  assert.match(patched, /#\[cfg\(panic = "abort"\)\]\s*intrinsics::abort\(\);/);
++  assert.doesNotMatch(patched, /cfg\(all\(target_arch = "wasm32", panic = "abort"\)\)/);
+ });
+ test("缺失、重复或已打补丁的入口必须显式失败", { timeout: 10000 }, () => {
+   assert.throws(() => patchPanicSource(""), /入口/);
+   assert.throws(() => patchPanicSource(fixture + fixture), /入口/);
+   assert.throws(() => patchPanicSource(patchPanicSource(fixture)), /入口/);
++  assert.throws(() => patchPanicSource(fixture + payloadFixture + payloadFixture), /入口|Payload/);
+ });
+diff --git a/scripts/wasm-panic/prepare-sysroot.test.mjs b/scripts/wasm-panic/prepare-sysroot.test.mjs
+index 165f9d6b..7f680864 100644
+--- a/scripts/wasm-panic/prepare-sysroot.test.mjs
++++ b/scripts/wasm-panic/prepare-sysroot.test.mjs
+@@ -14,6 +14,14 @@ const source = `fn panic_with_hook(
+ ) -> ! {
+     let must_abort = panic_count::increase(true);
+ }
++    impl<A: Send + 'static> PanicPayload for Payload<A> {
++        fn get(&mut self) -> &(dyn Any + Send) {
++            match self.inner {
++                Some(ref a) => a,
++                None => process::abort(),
++            }
++        }
++    }
+ `;
+ test("只修改新 sysroot 中固定哈希的 std 副本", { timeout: 10000 }, async () => {
+   const root = await mkdtemp(path.join(os.tmpdir(), "wasm-sysroot-test-"));
+@@ -30,7 +38,9 @@ test("只修改新 sysroot 中固定哈希的 std 副本", { timeout: 10000 }, a
+     const target = path.join(root, "output");
+     await prepareSysroot(path.join(root, "input"), target, hash, "x86_64-unknown-linux-gnu", treeHash);
+     assert.equal(await readFile(originalFile, "utf8"), source);
+-    assert.match(await readFile(path.join(target, "lib/rustlib/src/rust/library/std/src/panicking.rs"), "utf8"), /wasm_tombstone_early/);
++    const patched = await readFile(path.join(target, "lib/rustlib/src/rust/library/std/src/panicking.rs"), "utf8");
++    assert.match(patched, /wasm_tombstone_early/);
++    assert.match(patched, /downcast_ref::<String>\(\)\.map\(String::as_str\)/);
+     await assert.rejects(prepareSysroot(path.join(root, "input"), target, hash, "x86_64-unknown-linux-gnu", treeHash));
+     await assert.rejects(prepareSysroot(path.join(root, "input"), path.join(root, "bad"), "0".repeat(64), "x86_64-unknown-linux-gnu", treeHash), /哈希/);
+   } finally { await rm(root, { recursive: true, force: true }); }

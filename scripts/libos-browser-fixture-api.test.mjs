@@ -30,6 +30,9 @@ it("浏览器夹具必须按当前 LibOS primary API 构造 supervisor", { timeo
           const keys = argument.properties.filter(ts.isPropertyAssignment).map((property) => property.name.getText(source));
           if (!keys.includes("primary")) violations.push(`${absolute}: 必须用 primary 交付被监督主 Worker`);
           if (keys.includes("engine")) violations.push(`${absolute}: 旧选项名 engine 已在 LibOS 去项目化中改名 primary`);
+          if (node.expression.text === "createPrimarySupervisor" && !keys.includes("poolAdapter")) {
+            violations.push(`${absolute}: R+C 夹具必须显式提供 poolAdapter，禁止回退槽位 Worker`);
+          }
         }
       }
       if (ts.isPropertyAccessExpression(node) && node.name.text === "bootstrapEngine") {
@@ -49,6 +52,38 @@ it("浏览器夹具必须按当前 LibOS primary API 构造 supervisor", { timeo
   }
   assert.deepEqual(violations, []);
   assert.ok(constructions >= 2, "必须覆盖夹具中的 supervisor 构造点");
+});
+
+it("deferred 夹具必须经 primary handshake 等池 ready 后才能运行合同", { timeout: 10000 }, async () => {
+  const engine = await readFile(path.join(fixture, "engine.ts"), "utf8");
+  const main = await readFile(path.join(fixture, "main.ts"), "utf8");
+  const vite = await readFile(path.join(fixture, "vite.config.mjs"), "utf8");
+  assert.match(engine, /createFacadePrimaryHandshake/u);
+  assert.match(engine, /await handshake\.configure\(/u);
+  assert.match(engine, /handshake\.assertPoolConfigured\(\)/u);
+  assert.match(engine, /type:'ready',poolReady:true/u);
+  assert.doesNotMatch(engine, /installSubstrate|start_wasm_reclaimer\(/u, "旧 substrate 接线与提前启动消费者都会破坏 R+C 合同");
+  assert.match(main, /poolReady !== true/u);
+  assert.match(vite, /\/assets\/libos-pool\.mjs/u);
+  assert.match(vite, /productAdapter\(/u);
+  assert.match(vite, /gate-address-request/u);
+  assert.match(vite, /await gateReady/u);
+  assert.match(vite, /VERIFICATION_ADAPTER_SIGNATURE_MISMATCH/u);
+  assert.match(vite, /VERIFICATION_ADAPTER_FOOTER_MISMATCH/u);
+});
+
+it("join lifecycle 必须使用 R+C 执行器且禁止旧槽位 child 完成证明", { timeout: 10000 }, async () => {
+  const main = await readFile(path.join(fixture, "join-lifecycle-main.ts"), "utf8");
+  const engine = await readFile(path.join(fixture, "join-lifecycle-engine.ts"), "utf8");
+  const contract = await readFile(path.join(fixture, "join-lifecycle-contract.mjs"), "utf8");
+  assert.match(main, /createPrimarySupervisor/u);
+  assert.match(main, /poolAdapter/u);
+  assert.match(main, /禁止创建旧槽位 child Worker/u);
+  assert.doesNotMatch(main, /createEngineSupervisor|join-lifecycle-child|joinWordOffset|decodeJoinState/u);
+  assert.match(engine, /handshake\.assertPoolConfigured\(\)/u);
+  assert.match(contract, /libos-executor/u);
+  assert.match(contract, /WASM_POOL_FATAL/u);
+  assert.match(contract, /incomplete/u);
 });
 
 // WS1 把 reclaimer 线程名 engine-deferred-drop 改为 libos-deferred-drop（Rust 侧由

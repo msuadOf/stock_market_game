@@ -4,8 +4,8 @@ import { assertDeferredReclamationContract, assertKnownDeferredObservation } fro
 
 function candidate() {
   return { events: [
-    { type: 'ready' },
-    { type: 'childSpawn', runtimeName: 'libos-deferred-drop', workerId: 1, slot: 0, gen: 1 },
+    { type: 'ready', poolReady: true },
+    { type: 'childSpawn', name: 'libos-executor', runtimeName: 'libos-deferred-drop', workerId: 1, slot: 0, gen: 1 },
     { type: 'childExit', workerId: 1, slot: 0, gen: 1, activeChildren: 0, manifestEntries: 1, pendingRecovery: 1 },
     { type: 'childrenDrained', activeChildren: 0, manifestEntries: 0, pendingRecovery: 0 },
     { type: 'verification-result', children: 0, protocolEntries: 0, pendingRecovery: 0,
@@ -13,8 +13,14 @@ function candidate() {
   ] };
 }
 
-test('完整的后台提交、释放证据与 Worker 退出通过验收', { timeout: 10_000 }, () => {
+test('完整的后台提交、释放证据与 R+C 执行器退出通过验收', { timeout: 10_000 }, () => {
   assert.doesNotThrow(() => assertDeferredReclamationContract(candidate()));
+  const early = candidate();
+  early.events[0].poolReady = false;
+  assert.throws(() => assertDeferredReclamationContract(early), /池 ready 前/);
+  const legacy = candidate();
+  delete legacy.events[1].name;
+  assert.throws(() => assertDeferredReclamationContract(legacy), /不能把旧槽位 child/);
 });
 
 test('接受 supervisor 在同一退出回调先发布 drain 的合法调度', { timeout: 10_000 }, () => {

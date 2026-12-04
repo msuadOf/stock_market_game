@@ -29,6 +29,17 @@ test("engine 未 configured 时不可 create/ingress；确认前有界等待且�
   f.handshake.dispose(); assert.equal(f.port.closes, 1);
 });
 
+test("configured 无 pool 时 configured 成功但 pool 证明必须失败", { timeout: 10000 }, async () => {
+  const f = fixture();
+  assert.throws(() => f.handshake.assertPoolConfigured(), /pool/);
+  const waiting = f.handshake.configure(f.substrate);
+  f.port.emit({ type: "facadePrimaryConfigured" }); await waiting;
+  assert.doesNotThrow(() => f.handshake.assertConfigured());
+  assert.throws(() => f.handshake.assertPoolConfigured(), /pool/);
+  f.handshake.dispose();
+  assert.throws(() => f.handshake.assertPoolConfigured(), /pool/);
+});
+
 test("engine 重复 configured 立即可见失败并关闭本人控制端", { timeout: 10000 }, async () => {
   const f = fixture(), waiting = f.handshake.configure(f.substrate);
   f.port.emit({ type: "facadePrimaryConfigured" }); await waiting;
@@ -81,6 +92,24 @@ test("等待中 dispose 显式 reject，重复 configure/messageerror 不留下�
   const g = fixture(), pending = g.handshake.configure(g.substrate);
   g.port.dispatchEvent(new Event("messageerror")); await assert.rejects(pending, /messageerror/);
   assert.equal(g.port.closes, 1); assert.equal(g.timers.size, 0);
+});
+
+test("configured 含真实 pool 时才发布 poolReady 证明", { timeout: 10000 }, async () => {
+  const f = fixture(), channel = new MessageChannel();
+  try {
+    const waiting = f.handshake.configure(f.substrate);
+    f.port.emit({ type: "facadePrimaryConfigured", pool: {
+      port: channel.port2, width: 1, lifecycle: new Int32Array(new SharedArrayBuffer(4)),
+    } });
+    await waiting;
+    assert.doesNotThrow(() => f.handshake.assertPoolConfigured());
+    assert.throws(() => f.handshake.configure(f.substrate), /只允许发送一次/);
+  } finally {
+    f.handshake.dispose();
+    assert.throws(() => f.handshake.assertPoolConfigured(), /pool/);
+    channel.port1.close();
+    channel.port2.close();
+  }
 });
 
 test("death 登记链路文案与 facadePrimaryDeath 术语一致，不混用 DEAD", { timeout: 10000 }, async () => {

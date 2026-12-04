@@ -1,7 +1,7 @@
 use super::*;
 use std::cell::Cell;
 use std::ptr::{self, null_mut};
-use std::sync::atomic::{AtomicBool, AtomicPtr};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU16, AtomicU8};
 use std::sync::{Arc, Mutex};
 
 const FREE: u32 = 0;
@@ -9,16 +9,22 @@ const PENDING: u32 = 1;
 const STAMPING: u32 = 2;
 const COMPLETE: u32 = 3;
 const ABORTED: u32 = 4;
-const BEFORE_FAULT: u32 = 7;
 const PANICKED: u32 = 5;
 const TRAPPED: u32 = 6;
+const BEFORE_FAULT: u32 = 7;
 const AWAITING_READY: u32 = 8;
+// 物理退出已确认的本地失败终态；不能复用 COMPLETE，否则 join 会报告成功。
+const PANICKED_FINISHED: u32 = 9;
 const CANCELLED_BEFORE_ENTRY: u32 = 10;
+const TRAPPED_FINISHED: u32 = 11;
 // READY 一旦获胜，后续退出或故障也必须保留已启动的证据。
 const STARTED: u32 = 1 << 30;
 const SIGNAL: u32 = 1 << 31;
 const FLAGS: u32 = SIGNAL | STARTED;
 const READY: u32 = PENDING | STARTED;
+const PANIC_MESSAGE_BYTES: usize = 1024;
+const PANIC_MESSAGE_WRITING: u8 = 1;
+const PANIC_MESSAGE_LIVE: u8 = 2;
 
 // 门铃按同时在途的 TCB 数量扩展，永久地址允许 trap 路径无锁遍历；句柄和执行方
 // 都释放后回到 FREE，页不随历史创建的线程数增长。
@@ -106,6 +112,11 @@ struct Task {
     returned: AtomicBool,
     requires_ready: bool,
     word: &'static AtomicU32,
+    panic_message_state: AtomicU8,
+    panic_message_len: AtomicU16,
+    panic_message_truncated: AtomicBool,
+    panic_message_unavailable: AtomicBool,
+    panic_message: [AtomicU8; PANIC_MESSAGE_BYTES],
 }
 impl Task {
     fn set_failure(&self, state: u32) {
@@ -222,6 +233,8 @@ impl WasmJoin {
             let observed = word.load(Acquire);
             match observed & !FLAGS {
                 COMPLETE => return Ok(()),
+                PANICKED_FINISHED => return Err(local_failure(&self.0, true)),
+                TRAPPED_FINISHED => return Err(local_failure(&self.0, false)),
                 PANICKED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, true)),
                 TRAPPED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, false)),
                 PANICKED | TRAPPED => {}
@@ -289,6 +302,11 @@ impl WasmPoolPal {
             returned: AtomicBool::new(false),
             requires_ready,
             word: claim(if requires_ready { AWAITING_READY } else { PENDING }),
+            panic_message_state: AtomicU8::new(0),
+            panic_message_len: AtomicU16::new(0),
+            panic_message_truncated: AtomicBool::new(false),
+            panic_message_unavailable: AtomicBool::new(false),
+            panic_message: [const { AtomicU8::new(0) }; PANIC_MESSAGE_BYTES],
         });
         let token = Arc::into_raw(task.clone());
         let name = config.name.as_deref().unwrap_or_default();
@@ -322,10 +340,92 @@ unsafe extern "C" fn libos_pal_enter(token: *const Task) {
         }
         WasmPoolPal::wake_one(task.word);
     }
-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(entry)).is_err() {
+    if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(entry)) {
+        record_panic_payload(payload.as_ref());
         early_panic();
     }
     task.returned.store(true, Release);
+}
+
+pub(crate) fn is_pal_executor() -> bool {
+    !CURRENT.get().is_null()
+}
+
+/// Control 在 executor transport failure 后读取本地状态；不消费 token 的所有权。
+#[cfg_attr(feature = "wasm-pal-host", no_mangle)]
+pub extern "C" fn libos_pal_task_panicked(token: *const Task) -> u32 {
+    u32::from(!token.is_null() && task_panicked(unsafe { (*token).word.load(Acquire) }))
+}
+
+fn task_panicked(word: u32) -> bool {
+    word & !FLAGS == PANICKED
+}
+
+/// 只复制 panic payload 的诊断字节，不分配、不加锁，也不改变任务 owner 状态。
+pub(crate) fn record_panic_message(ptr: *const u8, len: usize, has_message: bool) {
+    let token = CURRENT.get();
+    if token.is_null() {
+        return;
+    }
+    let task = unsafe { &*token };
+    let bytes = if has_message {
+        if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ptr, len) } }
+    } else {
+        "panic 消息不可用".as_bytes()
+    };
+    store_panic_message(task, bytes, !has_message, false);
+}
+
+fn store_panic_message(task: &Task, bytes: &[u8], unavailable: bool, replace_unavailable: bool) {
+    let mut observed = task.panic_message_state.load(Acquire);
+    loop {
+        let writable = observed == 0 || replace_unavailable && observed == PANIC_MESSAGE_LIVE
+            && task.panic_message_unavailable.load(Acquire);
+        if !writable { return; }
+        match task.panic_message_state.compare_exchange(observed, PANIC_MESSAGE_WRITING, AcqRel, Acquire) {
+            Ok(_) => break,
+            Err(actual) => observed = actual,
+        }
+    }
+    let stored = bytes.len().min(PANIC_MESSAGE_BYTES);
+    task.panic_message_len.store(stored as u16, Release);
+    task.panic_message_truncated.store(bytes.len() > PANIC_MESSAGE_BYTES, Release);
+    task.panic_message_unavailable.store(unavailable, Release);
+    for (cell, byte) in task.panic_message.iter().zip(bytes).take(PANIC_MESSAGE_BYTES) {
+        cell.store(*byte, Release);
+    }
+    task.panic_message_state.store(PANIC_MESSAGE_LIVE, Release);
+}
+
+/// unwind 的 catch_unwind 能取得 String payload；只替换早期 hook 的“消息不可用”占位。
+pub(crate) fn record_panic_payload(payload: &(dyn std::any::Any + Send)) {
+    let token = CURRENT.get();
+    if token.is_null() { return; }
+    let message = payload.downcast_ref::<String>().map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied());
+    if let Some(message) = message {
+        store_panic_message(unsafe { &*token }, message.as_bytes(), false, true);
+    }
+}
+
+#[cfg_attr(feature = "wasm-pal-host", no_mangle)]
+pub extern "C" fn libos_pal_panic_message(token: *const Task) -> *const u8 {
+    if token.is_null() || unsafe { (*token).panic_message_state.load(Acquire) } != PANIC_MESSAGE_LIVE {
+        return ptr::null();
+    }
+    unsafe { (*token).panic_message.as_ptr().cast::<u8>() }
+}
+
+#[cfg_attr(feature = "wasm-pal-host", no_mangle)]
+pub extern "C" fn libos_pal_panic_message_len(token: *const Task) -> u32 {
+    if token.is_null() { return 0; }
+    u32::from(unsafe { (*token).panic_message_len.load(Acquire) })
+}
+
+#[cfg_attr(feature = "wasm-pal-host", no_mangle)]
+pub extern "C" fn libos_pal_panic_message_truncated(token: *const Task) -> u32 {
+    if token.is_null() { return 0; }
+    u32::from(unsafe { (*token).panic_message_truncated.load(Acquire) })
 }
 
 pub(crate) fn early_panic() {
@@ -334,17 +434,17 @@ pub(crate) fn early_panic() {
         let task = unsafe { &*token };
         task.set_failure(PANICKED);
         task.returned.store(true, Release);
-        WasmPoolPal::report(FaultRecord {
-            code: FaultCode::PANIC,
-            thread_id: task.id,
-            cascade: 0,
-        });
+        // 执行器只发布本地失败；Control 在最终回执确认 owner 是否仍接收。
+        WasmPoolPal::wake_one(task.word);
     }
 }
 
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
-unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) {
+unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) -> u32 {
     let task = unsafe { Arc::from_raw(token) };
+    // token 是执行方引用；另有强引用即表示 join owner 尚未 drop。
+    let has_owner = Arc::strong_count(&task) > 1;
+    let mut pool_fatal = 0;
     task.returned.store(true, Release);
     if failed == 2 {
         task.set_failure(ABORTED);
@@ -364,11 +464,47 @@ unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) {
         }
     } else {
         let observed = task.word.load(Acquire);
-        if observed & !FLAGS == BEFORE_FAULT {
-            task.word.store(COMPLETE | (observed & STARTED), Release);
+        match observed & !FLAGS {
+            BEFORE_FAULT => {
+                task.word.store(COMPLETE | (observed & STARTED), Release);
+            }
+            PANICKED => {
+                if has_owner {
+                    task.set_failure(PANICKED_FINISHED);
+                    // 已处于故障域时保留后到 panic 的 cascade 语义。
+                    if !WasmPoolPal::is_healthy() {
+                        WasmPoolPal::report(FaultRecord {
+                            code: FaultCode::PANIC,
+                            thread_id: task.id,
+                            cascade: 0,
+                        });
+                    }
+                } else {
+                    WasmPoolPal::report(FaultRecord {
+                        code: FaultCode::PANIC,
+                        thread_id: task.id,
+                        cascade: 0,
+                    });
+                    pool_fatal = 1;
+                }
+            }
+            TRAPPED => {
+                if has_owner {
+                    task.set_failure(TRAPPED_FINISHED);
+                } else {
+                    WasmPoolPal::report(FaultRecord {
+                        code: FaultCode(4),
+                        thread_id: task.id,
+                        cascade: 0,
+                    });
+                    pool_fatal = 1;
+                }
+            }
+            _ => {}
         }
     }
     WasmPoolPal::wake_one(task.word);
+    pool_fatal
 }
 
 // 本实例的 std TLS 析构完成；在任务字上发布退出标记，之后再回收栈。

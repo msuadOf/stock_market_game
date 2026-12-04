@@ -1,4 +1,5 @@
-import { createEngineSupervisor } from '../../../apps/web/src/host/engine-supervisor.ts';
+import { createPrimarySupervisor } from '../../../packages/libos/browser/primary-supervisor.ts';
+import { parseHostFailure } from '../../../apps/web/src/host/protocol-failure.ts';
 const params = new URLSearchParams(location.search);
 const mode = Number(params.get('mode'));
 const pending = params.get('pending') === '1';
@@ -6,7 +7,11 @@ const fixture = params.get('fixture') ?? 'child-death';
 const results = { events: [] as unknown[], failure: undefined as unknown };
 Object.assign(window, { results });
 const engine = new Worker(new URL('./engine.ts', import.meta.url), {type:'module'});
-const supervisor = createEngineSupervisor({
+engine.addEventListener('error', event => console.error('primary Worker 加载失败', event.message, event.filename, event.lineno, event.error));
+const supervisor = createPrimarySupervisor({
+  parseHostFailure,
+  workerNamePrefix: 'stock-game',
+  poolAdapter: () => new URL(`/assets/libos-pool.mjs?mode=${mode}&fixture=${encodeURIComponent(fixture)}`, self.location.origin).href,
   primary: engine,
   createChildWorker: () => {
     if (fixture === 'deferred-lifecycle' && mode === 4) throw new Error('LIBOS_RECLAIMER_SPAWN_DENIED_PROBE');
@@ -22,10 +27,11 @@ const supervisor = createEngineSupervisor({
 });
 engine.addEventListener('message', event => {
   if (event.data.type === 'ready') {
-    const {module,memory,layout,waitDeath} = event.data;
-    supervisor.installSubstrate({module,memory,layout,diagnostics:false,...(pending ? {waitDeath} : {})});
+    if (event.data.poolReady !== true) throw new Error('primary 在 R+C 池 ready 前发送了 ready');
+    const {memory,waitDeath} = supervisor.getSubstrate();
+    if (waitDeath === undefined) throw new Error('primary ready 缺少 DEAD 布局');
     if (fixture !== 'child-death') {
-      results.events.push({type:'ready'});
+      results.events.push({type:'ready',poolReady:true});
       engine.postMessage({type:'go'});
       return;
     }
@@ -41,7 +47,8 @@ engine.addEventListener('message', event => {
   } else if (event.data.type === 'verification-result') {
     void (async () => {
       try {
-        // Worker 返回成功以后仍要从 supervisor 取得真实 child 退出证明。
+        // 合同已关闭提交端；先关闭 R+C 池，再等待执行器真实退出回执。
+        supervisor.markQuiescent(engine);
         await supervisor.waitForChildrenExit(performance.now() + 2000);
         const {children, protocolEntries, pendingRecovery} = supervisor.snapshot();
         if (fixture === 'deferred-drop' || fixture === 'deferred-lifecycle') {

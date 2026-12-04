@@ -3,8 +3,8 @@ import { test } from 'node:test';
 import { assertDeferredLifecycleContract, deferredLifecycleModes as mode } from './deferred-lifecycle-contract.mjs';
 
 const id = { workerId: 1, slot: 0, gen: 9 };
-const ready = { type: 'ready' };
-const spawned = { type: 'childSpawn', runtimeName: 'libos-deferred-drop', ...id };
+const ready = { type: 'ready', poolReady: true };
+const spawned = { type: 'childSpawn', name: 'libos-executor', runtimeName: 'libos-deferred-drop', ...id };
 const exited = { type: 'childExit', ...id };
 const drained = { type: 'childrenDrained', activeChildren: 0, manifestEntries: 0, pendingRecovery: 0 };
 const counters = { children: 0, protocolEntries: 0, pendingRecovery: 0 };
@@ -45,22 +45,31 @@ function consumerPanic() {
   return {
     events: structuredClone([ready, spawned, {
       type: 'deferred-fault-armed', witness: { submission: 'queued', workerEntered: true, releasedByCaller: false },
-    }, { type: 'deferred-fault-trigger' }, { type: 'failure-pending' }]),
-    failure: { context: { incomplete: true, records: [{ identity: { ...id }, tombstone: {
-      state: 'live', kind: 'panic', message: 'LIBOS_RECLAIMER_PANIC_PROBE',
-    } }] } },
+    }, { type: 'deferred-fault-trigger' }, exited, {
+      type: 'verification-result', mode: mode.consumerPanic, ...counters,
+      witness: {
+        close: 'panicked', failureClass: 'panic-payload', panicMessage: 'LIBOS_RECLAIMER_PANIC_PROBE',
+        survivor: 42, incomplete: true, retired: false,
+      },
+    }]),
   };
 }
 
 function spawnFailure() {
-  return { events: structuredClone([ready, { spawnFailure: { code: 'WORKER_CONSTRUCT' } }, {
+  return { events: structuredClone([ready, {
     type: 'verification-result', mode: mode.spawnFailure, ...counters,
-    witness: { start: 'spawn-failed', close: 'not-started', submitAfterFailedStart: rejected('start-failed') },
+    witness: { start: 'spawn-failed', detail: 'PoolNotInitialized', close: 'not-started', submitAfterFailedStart: rejected('start-failed') },
   }]) };
 }
 
 test('真实饱和样例接受；区分 FullInline、后端故障与无界排队', timeout, () => {
   assert.doesNotThrow(() => assertDeferredLifecycleContract(saturated(), mode.saturation));
+  const early = saturated();
+  early.events[0].poolReady = false;
+  assert.throws(() => assertDeferredLifecycleContract(early, mode.saturation), /池 ready 前/);
+  const legacy = saturated();
+  delete legacy.events[1].name;
+  assert.throws(() => assertDeferredLifecycleContract(legacy, mode.saturation), /不能回退旧槽位 child/);
   for (const invalid of ['disconnected-inline', 'queued', 'inline']) {
     const result = saturated();
     result.events.at(-1).witness.submissions[2] = invalid;
@@ -107,26 +116,33 @@ test('关闭提前返回或仅有 join 结果但无同代退出/零资源证据�
   assert.throws(() => assertDeferredLifecycleContract(leak, mode.close), /零资源证据/);
 });
 
-test('消费者已成立后死亡：只接受真实同槽世代 panic 和未证明释放', timeout, () => {
+test('有 owner 的 consumer panic：接受真实 payload、同代 childExit、survivor 和未正常退休', timeout, () => {
   assert.doesNotThrow(() => assertDeferredLifecycleContract(consumerPanic(), mode.consumerPanic));
-  const unrelated = consumerPanic();
-  unrelated.failure.context.records[0].identity.gen++;
-  assert.throws(() => assertDeferredLifecycleContract(unrelated, mode.consumerPanic), /保留一致槽世代/);
+  const fatal = consumerPanic();
+  fatal.failure = { code: 'WASM_POOL_FATAL', message: 'LIBOS_RECLAIMER_PANIC_PROBE' };
+  assert.throws(() => assertDeferredLifecycleContract(fatal, mode.consumerPanic), /不得升级为整池 fatal/);
   const silent = consumerPanic();
-  silent.failure.context.records[0].tombstone.message = '别的错误';
-  assert.throws(() => assertDeferredLifecycleContract(silent, mode.consumerPanic));
-  for (const falseSuccess of [exited, { type: 'verification-result' }, { type: 'finalRelease', kind: 'released' }]) {
-    const afterDeath = consumerPanic();
-    afterDeath.events.push(falseSuccess);
-    assert.throws(() => assertDeferredLifecycleContract(afterDeath, mode.consumerPanic), /不得误报/);
-  }
+  silent.events.find(event => event.type === 'verification-result').witness.panicMessage = '别的错误';
+  assert.throws(() => assertDeferredLifecycleContract(silent, mode.consumerPanic), /原始 panic payload/);
+  const noSurvivor = consumerPanic();
+  delete noSurvivor.events.find(event => event.type === 'verification-result').witness.survivor;
+  assert.throws(() => assertDeferredLifecycleContract(noSurvivor, mode.consumerPanic), /survivor/);
+  const retired = consumerPanic();
+  retired.events.find(event => event.type === 'verification-result').witness.retired = true;
+  assert.throws(() => assertDeferredLifecycleContract(retired, mode.consumerPanic), /正常退休/);
+  const noJoin = consumerPanic();
+  noJoin.events = noJoin.events.filter(event => event.type !== 'verification-result');
+  assert.throws(() => assertDeferredLifecycleContract(noJoin, mode.consumerPanic), /显式 join Reclaimer/);
+  const released = consumerPanic();
+  released.events.push({ type: 'finalRelease', kind: 'released' });
+  assert.throws(() => assertDeferredLifecycleContract(released, mode.consumerPanic), /不得误报内存回收/);
 });
 
-test('启动失败必须来自 supervisor 构造入口，不能假报 drain 或启动替代消费者', timeout, () => {
+test('启动失败必须来自真实 R+C 提交端，不能假报 drain 或启动替代消费者', timeout, () => {
   assert.doesNotThrow(() => assertDeferredLifecycleContract(spawnFailure(), mode.spawnFailure));
   const fake = spawnFailure();
-  fake.events.splice(1, 1);
-  assert.throws(() => assertDeferredLifecycleContract(fake, mode.spawnFailure), /实际 Worker 创建入口/);
+  fake.events.at(-1).witness.detail = 'OTHER_ERROR';
+  assert.throws(() => assertDeferredLifecycleContract(fake, mode.spawnFailure), /PoolNotInitialized/);
   const leaked = spawnFailure();
   leaked.events.splice(2, 0, spawned);
   assert.throws(() => assertDeferredLifecycleContract(leaked, mode.spawnFailure), /不能留下已登记消费者/);
@@ -143,7 +159,7 @@ test('测试专用导出缺失是未验证，既不冒充消费者死亡也不�
 function baselineObservation(which) {
   const stage = ['saturation', 'close', 'arm-consumer-panic', 'spawn-failure'][which - 1];
   const count = which === mode.saturation ? 65 : 1;
-  const events = [ready];
+  const events = [{ ...ready }];
   if (which === mode.spawnFailure) events.push({ spawnFailure: {
     code: 'WORKER_CONSTRUCT', message: 'LIBOS_RECLAIMER_SPAWN_DENIED_PROBE',
   } });
@@ -156,7 +172,7 @@ function baselineObservation(which) {
       degradationBefore: null, degradationAfter: null,
     },
     spawnControl: which === mode.spawnFailure
-      ? { result: 'rejected', kind: 'Other', detail: 'SPAWN_WORKER_FAILED' } : null,
+      ? { result: 'rejected', kind: 'Other', detail: 'PoolNotInitialized' } : null,
   } });
   return { events };
 }
@@ -168,10 +184,10 @@ test('真实 Inline 观测必须给出行为红灯，而不是缺 ABI 或假通�
   }
 });
 
-test('构造失败的独立底座负控不能冒充 Reclaimer 启动证据', timeout, () => {
+test('提交端拒绝的独立底座负控不能冒充 Reclaimer 启动证据', timeout, () => {
   const fake = baselineObservation(mode.spawnFailure);
-  fake.events.splice(1, 1);
-  assert.throws(() => assertDeferredLifecycleContract(fake, mode.spawnFailure), /真实 supervisor Worker 工厂/);
+  delete fake.events.at(-1).witness.spawnControl;
+  assert.throws(() => assertDeferredLifecycleContract(fake, mode.spawnFailure), /rejected/);
   const bad = baselineObservation(mode.spawnFailure);
   bad.events.at(-1).witness.spawnControl.result = 'unexpected-spawn-joined';
   assert.throws(() => assertDeferredLifecycleContract(bad, mode.spawnFailure), /rejected/);

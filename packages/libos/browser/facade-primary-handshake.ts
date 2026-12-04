@@ -17,14 +17,14 @@ export function createFacadePrimaryHandshake(options: { readonly port: MessagePo
     clearTimeout: (id: number) => globalThis.clearTimeout(id),
   } : options.timers;
   let poolMemory: WebAssembly.Memory | undefined;
-  let started = false, configured = false, closed = false;
+  let started = false, configured = false, poolConfigured = false, closed = false;
   let memoryStarted = false, memoryRegistered = false;
   let deathStarted = false, deathRegistered = false;
   let timer: number | undefined;
   let resolve: (() => void) | undefined, reject: ((error: unknown) => void) | undefined;
   function close(): void {
     if (closed) return;
-    closed = true; configured = false;
+    closed = true; configured = false; poolConfigured = false;
     if (timer !== undefined) { timers.clearTimeout(timer); timer = undefined; }
     port.removeEventListener("message", receive); port.removeEventListener("messageerror", messageError); port.close();
   }
@@ -59,6 +59,7 @@ export function createFacadePrimaryHandshake(options: { readonly port: MessagePo
       if (reply.pool) {
         if (!poolMemory) throw new Error("R+C 配置缺少已登记 Memory");
         bindProductPool({ ...reply.pool, memory: poolMemory, origin: performance.timeOrigin }, reply.pool.port);
+        poolConfigured = true;
       }
       configured = true;
       if (timer !== undefined) { timers.clearTimeout(timer); timer = undefined; }
@@ -110,6 +111,10 @@ export function createFacadePrimaryHandshake(options: { readonly port: MessagePo
       });
     },
     assertConfigured,
+    assertPoolConfigured(): void {
+      if (!configured || closed) throw new Error("primary 尚未 configured，poolReady 证明不可用");
+      if (!poolConfigured) throw new Error("primary 尚未配置 R+C pool，不能发布 poolReady");
+    },
     postControl(message: FacadeControlMessage): void { assertConfigured(); port.postMessage(message); },
     dispose(): void {
       if (closed) return;

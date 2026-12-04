@@ -1,0 +1,455 @@
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/README.md b/agents/wasm-tombstone-followup/browser-fixture/README.md
+index 5e3576ca..23632f36 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/README.md
++++ b/agents/wasm-tombstone-followup/browser-fixture/README.md
+@@ -14,7 +14,7 @@ child 场景检查 death futex、join 死亡信号、记录和 hard trap 缺席
+ 
+ `world-stop` 用独立内存分别执行真实 World 的部分 Start、sever 后 Drop、直接 Drop、prepared 回收和 BindCalendar 失败。Rust 验证 publication 没有推进或构造主错与次生错完整；浏览器另等 supervisor 核对四个真实线程的退出，验证没有待回收 slot。 `watchdog` 跑三个真实收件入口，验证 FIFO 和排空后断连。两组都是独立验证制品的证据，不代表已覆盖生产包内的每个出错相位。
+ 
+-默认验证批与单独 `--deferred-contract` 都要求真实 WASM 专用消费者正常后台入队：固定栏杆期间返回且未析构，关闭时实际排空并消费 join，最后通过同一槽世代的 childExit 与 supervisor 零资源证据。显式 `--deferred-observation` 仅用于历史包诊断，准确识别旧 Inline 或运行严格合同；它不是默认验收。
++默认验证批与单独 `--deferred-contract` 都要求真实 WASM 专用消费者正常后台入队：固定栏杆期间返回且未析构，关闭时实际排空并消费 join，最后通过 R+C 池执行器的真实 childExit 与 supervisor 零资源证据。夹具只使用当前 `verification-harness` WASM 生成 `/assets/libos-pool.mjs` adapter，并在 primary handshake 收到 `facadePrimaryConfigured` 后才发送 `go`。显式 `--deferred-observation` 仅用于历史包诊断，准确识别旧 Inline 或运行严格合同；它不是默认验收。
+ 
+ ## Reclaimer 的完整生命周期合同（先写测试）
+ 
+@@ -32,7 +32,9 @@ WASM_PKG=/absolute/verification-pkg node scripts/run-long-validation.mjs 300000
+ - `arm-consumer-panic`：实际启动 Reclaimer，提交真正会 `panic!("LIBOS_RECLAIMER_PANIC_PROBE")` 的析构工作，等到真实消费者进栏杆后返回观测；`release-consumer-panic` 仅释放该栏杆，不主动从 engine 抛同名错误。由实际 supervisor 记录同 worker/slot/gen 的 panic 和 incomplete，不能伪造正常退出。
+ - `spawn-failure`：由页面在 supervisor 的实际 Worker 工厂抛受控构造失败，再检查 `start` 的失败分类、后续提交拒绝和关闭未启动；无残留 Worker、manifest 或待回收槽。这与先成立的消费者 panic 分别验收，不能互相代替。
+ 
+-正常场景的 `drained-and-joined` 只证明 Rust 的排空及 join 结果；页面另外等待同槽世代的 childExit 和 supervisor 零资源证据。入口只用于测试，不改发布包和默认观测流程。构建与运行是否通过以实际验收记录为准。Native 的隔离真队列用例位于 `packages/libos/tests/deferred_reclamation_contract.rs`，须启用 `verification-harness`。
++正常场景的 `drained-and-joined` 只证明 Rust 的排空及 join 结果；页面另外等待 R+C 执行器的 childExit 和 supervisor 零资源证据。`spawn-failure` 负控通过 adapter 关闭真实提交端，必须得到 `PoolNotInitialized`，不得回退旧槽位 Worker 工厂。入口只用于测试，不改发布包和默认观测流程。构建与运行是否通过以实际验收记录为准。Native 的隔离真队列用例位于 `packages/libos/tests/deferred_reclamation_contract.rs`，须启用 `verification-harness`。
++
++2026-12-04 收尾记录：正常、饱和与关闭场景已在当前 R+C 池通过；消费者 panic 场景仍可观察到 `deferred-fault-armed`、外部释放和执行器 childExit，但没有 `WASM_POOL_FATAL`。这说明 Rust 的 panic 捕获路径未把故障送入 JS 池终止通道，属于 PAL/池接线问题，不能用夹具伪造故障或放宽合同。该阻塞记录在 `agents/libos-closure-20261204/ws1/report.md`。
+ 
+ ## 真实 Worker 的 join 与宿主回收合同
+ 
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/deferred-contract.mjs b/agents/wasm-tombstone-followup/browser-fixture/deferred-contract.mjs
+index f79e826d..fc7f62e3 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/deferred-contract.mjs
++++ b/agents/wasm-tombstone-followup/browser-fixture/deferred-contract.mjs
+@@ -14,12 +14,15 @@ function readOutcome(evidence) {
+ 
+ export function assertDeferredReclamationContract(evidence) {
+   const outcome = readOutcome(evidence);
++  const ready = evidence.events.find(event => event.type === 'ready');
++  assert.equal(ready?.poolReady, true, 'R+C 池 ready 前不得运行 deferred 合同');
+   assert.deepEqual(outcome.reclamation?.disposition, ['queued', 'queued'], '正常容量必须真正后台入队，不能同步析构');
+   assert.deepEqual(outcome.reclamation.completedOnReturn, [0, 0], '固定消费者栏杆时，提交应在析构之前返回');
+   assert.deepEqual(outcome.reclamation.completedAtBoundary, [1, 1], '回收边界后必须恰好完成每个析构一次');
+   const spawns = evidence.events.filter(event => event.type === 'childSpawn' && event.runtimeName === workerRuntimeName);
+-  assert.equal(spawns.length, 1, '必须由 supervisor 观测到一个专属真实析构 Worker');
++  assert.equal(spawns.length, 1, '必须由 R+C 池观测到一个专属真实析构执行器');
+   const [spawn] = spawns;
++  assert.equal(spawn.name, 'libos-executor', '必须使用 R+C 池执行器，不能把旧槽位 child 当作消费者');
+   const exits = evidence.events.filter(event => event.type === 'childExit' && event.workerId === spawn.workerId);
+   assert.equal(exits.length, 1, '必须收到析构 Worker 的真实退出，不只依赖 Rust 成功布尔值');
+   const [exit] = exits;
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/deferred-contract.test.mjs b/agents/wasm-tombstone-followup/browser-fixture/deferred-contract.test.mjs
+index 04340537..c9d69c60 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/deferred-contract.test.mjs
++++ b/agents/wasm-tombstone-followup/browser-fixture/deferred-contract.test.mjs
+@@ -4,8 +4,8 @@ import { assertDeferredReclamationContract, assertKnownDeferredObservation } fro
+ 
+ function candidate() {
+   return { events: [
+-    { type: 'ready' },
+-    { type: 'childSpawn', runtimeName: 'libos-deferred-drop', workerId: 1, slot: 0, gen: 1 },
++    { type: 'ready', poolReady: true },
++    { type: 'childSpawn', name: 'libos-executor', runtimeName: 'libos-deferred-drop', workerId: 1, slot: 0, gen: 1 },
+     { type: 'childExit', workerId: 1, slot: 0, gen: 1, activeChildren: 0, manifestEntries: 1, pendingRecovery: 1 },
+     { type: 'childrenDrained', activeChildren: 0, manifestEntries: 0, pendingRecovery: 0 },
+     { type: 'verification-result', children: 0, protocolEntries: 0, pendingRecovery: 0,
+@@ -13,8 +13,14 @@ function candidate() {
+   ] };
+ }
+ 
+-test('完整的后台提交、释放证据与 Worker 退出通过验收', { timeout: 10_000 }, () => {
++test('完整的后台提交、释放证据与 R+C 执行器退出通过验收', { timeout: 10_000 }, () => {
+   assert.doesNotThrow(() => assertDeferredReclamationContract(candidate()));
++  const early = candidate();
++  early.events[0].poolReady = false;
++  assert.throws(() => assertDeferredReclamationContract(early), /池 ready 前/);
++  const legacy = candidate();
++  delete legacy.events[1].name;
++  assert.throws(() => assertDeferredReclamationContract(legacy), /不能把旧槽位 child/);
+ });
+ 
+ test('接受 supervisor 在同一退出回调先发布 drain 的合法调度', { timeout: 10_000 }, () => {
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.mjs b/agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.mjs
+index 5083112a..aa0b1a22 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.mjs
++++ b/agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.mjs
+@@ -16,7 +16,8 @@ function exactlyOne(events, predicate, description) {
+ function reclaimerSpawn(events) {
+   const spawn = exactlyOne(events, event => event.type === 'childSpawn' && event.runtimeName === reclaimerName,
+     '只能建立一个真实析构 Worker');
+-  assert.ok([spawn.workerId, spawn.slot, spawn.gen].every(Number.isSafeInteger), '必须保留实际槽世代身份');
++  assert.ok([spawn.workerId, spawn.slot, spawn.gen].every(Number.isSafeInteger), '必须保留 R+C 执行器及任务序号身份');
++  assert.equal(spawn.name, 'libos-executor', '必须由 R+C 池执行器承担析构，不能回退旧槽位 child');
+   return spawn;
+ }
+ 
+@@ -54,11 +55,8 @@ function assertConsumerPanic(evidence, events) {
+   assert.ok(events.indexOf(spawn) < events.indexOf(armed) && events.indexOf(armed) < events.indexOf(trigger)
+      && events.indexOf(trigger) < events.indexOf(pending),
+   '必须先入队与进入真实消费者，再受控触发故障');
+-  const record = exactlyOne(evidence.failure?.context?.records ?? [], entry => sameIdentity(entry.identity, spawn),
+-    '故障必须发生在真实析构 Worker 并保留一致槽世代');
+-  assert.equal(record.tombstone?.state, 'live');
+-  assert.equal(record.tombstone?.kind, 'panic');
+-  assert.equal(record.tombstone?.message, panicSentinel);
++  assert.equal(evidence.failure?.code, 'WASM_POOL_FATAL', 'R+C 消费者故障必须终止整个池故障域');
++  assert.match(evidence.failure?.message ?? '', new RegExp(panicSentinel), '故障必须保留真实消费者 panic 消息');
+   assert.equal(evidence.failure?.context?.incomplete, true, '故障不能声称证明正常回收');
+   assert.ok(!events.some(event => event.type === 'verification-result'
+     || (event.type === 'childExit' && sameIdentity(event, spawn)) || (event.type === 'finalRelease' && event.kind === 'released')),
+@@ -79,12 +77,8 @@ function rejectObservedBaseline(evidence, mode, observed) {
+     assert.equal(production[field]?.length, count, '实际生产探针必须观察完整的提交与析构计数');
+   }
+   if (stage === 'spawn-failure') {
+-    const denied = exactlyOne(events, event => event.spawnFailure?.code === 'WORKER_CONSTRUCT',
+-      '独立负控必须经过真实 supervisor Worker 工厂，不能用臆造的起线程失败替代');
+-    assert.ok(events.indexOf(denied) < events.indexOf(observed));
+-    assert.match(denied.spawnFailure.message, /LIBOS_RECLAIMER_SPAWN_DENIED_PROBE/);
+     assert.equal(observed.witness.spawnControl?.result, 'rejected');
+-    assert.match(observed.witness.spawnControl?.detail, /SPAWN_WORKER_FAILED/);
++    assert.match(observed.witness.spawnControl?.detail, /PoolNotInitialized|SPAWN_WORKER_FAILED/);
+     assert.ok(!events.some(event => event.type === 'childSpawn'), '受控拒绝不能产生已成立的 Worker');
+   }
+   assert.equal(evidence.failure, undefined, '观测 Inline 时不能在 engine 上误触发 panic');
+@@ -102,7 +96,8 @@ function rejectObservedBaseline(evidence, mode, observed) {
+ 
+ export function assertDeferredLifecycleContract(evidence, mode) {
+   const { events } = evidence;
+-  exactlyOne(events, event => event.type === 'ready', '必须真实初始化共享 WASM');
++  const ready = exactlyOne(events, event => event.type === 'ready', '必须真实初始化共享 WASM');
++  assert.equal(ready.poolReady, true, 'R+C 池 ready 前不得运行 deferred 生命周期合同');
+   const harnessErrors = events.filter(event => event.type === 'verification-error');
+   assert.deepEqual(harnessErrors, [], '测试探针缺失或失败不能充当合同证据');
+   const observed = events.filter(event => event.type === 'deferred-submissions-observed');
+@@ -120,10 +115,8 @@ export function assertDeferredLifecycleContract(evidence, mode) {
+   const w = result.witness;
+ 
+   if (mode === deferredLifecycleModes.spawnFailure) {
+-    const denied = exactlyOne(events, event => event.spawnFailure?.code === 'WORKER_CONSTRUCT',
+-      '启动失败正控必须来自 supervisor 的实际 Worker 创建入口');
+-    assert.ok(events.indexOf(denied) < events.indexOf(result));
+     assert.equal(w.start, 'spawn-failed');
++    assert.equal(w.detail, 'PoolNotInitialized', '启动失败必须来自已关闭的真实 R+C 提交端');
+     assert.equal(w.close, 'not-started', '未启动不能报告 drain 或 join');
+     assertRejectedTransfer(w.submitAfterFailedStart, 'start-failed');
+     assert.ok(!events.some(event => event.type === 'childSpawn'), '启动失败不能留下已登记消费者或静默重启');
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.test.mjs b/agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.test.mjs
+index 4572ba8f..cbc8ab06 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.test.mjs
++++ b/agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.test.mjs
+@@ -3,8 +3,8 @@ import { test } from 'node:test';
+ import { assertDeferredLifecycleContract, deferredLifecycleModes as mode } from './deferred-lifecycle-contract.mjs';
+ 
+ const id = { workerId: 1, slot: 0, gen: 9 };
+-const ready = { type: 'ready' };
+-const spawned = { type: 'childSpawn', runtimeName: 'libos-deferred-drop', ...id };
++const ready = { type: 'ready', poolReady: true };
++const spawned = { type: 'childSpawn', name: 'libos-executor', runtimeName: 'libos-deferred-drop', ...id };
+ const exited = { type: 'childExit', ...id };
+ const drained = { type: 'childrenDrained', activeChildren: 0, manifestEntries: 0, pendingRecovery: 0 };
+ const counters = { children: 0, protocolEntries: 0, pendingRecovery: 0 };
+@@ -46,21 +46,26 @@ function consumerPanic() {
+     events: structuredClone([ready, spawned, {
+       type: 'deferred-fault-armed', witness: { submission: 'queued', workerEntered: true, releasedByCaller: false },
+     }, { type: 'deferred-fault-trigger' }, { type: 'failure-pending' }]),
+-    failure: { context: { incomplete: true, records: [{ identity: { ...id }, tombstone: {
+-      state: 'live', kind: 'panic', message: 'LIBOS_RECLAIMER_PANIC_PROBE',
+-    } }] } },
++    failure: { code: 'WASM_POOL_FATAL', message: 'LIBOS_RECLAIMER_PANIC_PROBE',
++      context: { incomplete: true } },
+   };
+ }
+ 
+ function spawnFailure() {
+-  return { events: structuredClone([ready, { spawnFailure: { code: 'WORKER_CONSTRUCT' } }, {
++  return { events: structuredClone([ready, {
+     type: 'verification-result', mode: mode.spawnFailure, ...counters,
+-    witness: { start: 'spawn-failed', close: 'not-started', submitAfterFailedStart: rejected('start-failed') },
++    witness: { start: 'spawn-failed', detail: 'PoolNotInitialized', close: 'not-started', submitAfterFailedStart: rejected('start-failed') },
+   }]) };
+ }
+ 
+ test('真实饱和样例接受；区分 FullInline、后端故障与无界排队', timeout, () => {
+   assert.doesNotThrow(() => assertDeferredLifecycleContract(saturated(), mode.saturation));
++  const early = saturated();
++  early.events[0].poolReady = false;
++  assert.throws(() => assertDeferredLifecycleContract(early, mode.saturation), /池 ready 前/);
++  const legacy = saturated();
++  delete legacy.events[1].name;
++  assert.throws(() => assertDeferredLifecycleContract(legacy, mode.saturation), /不能回退旧槽位 child/);
+   for (const invalid of ['disconnected-inline', 'queued', 'inline']) {
+     const result = saturated();
+     result.events.at(-1).witness.submissions[2] = invalid;
+@@ -107,13 +112,13 @@ test('关闭提前返回或仅有 join 结果但无同代退出/零资源证据
+   assert.throws(() => assertDeferredLifecycleContract(leak, mode.close), /零资源证据/);
+ });
+ 
+-test('消费者已成立后死亡：只接受真实同槽世代 panic 和未证明释放', timeout, () => {
++test('消费者已成立后死亡：只接受真实池 panic 和未证明释放', timeout, () => {
+   assert.doesNotThrow(() => assertDeferredLifecycleContract(consumerPanic(), mode.consumerPanic));
+   const unrelated = consumerPanic();
+-  unrelated.failure.context.records[0].identity.gen++;
+-  assert.throws(() => assertDeferredLifecycleContract(unrelated, mode.consumerPanic), /保留一致槽世代/);
++  unrelated.failure.code = 'FACADE_WORKER_ERROR';
++  assert.throws(() => assertDeferredLifecycleContract(unrelated, mode.consumerPanic), /终止整个池故障域/);
+   const silent = consumerPanic();
+-  silent.failure.context.records[0].tombstone.message = '别的错误';
++  silent.failure.message = '别的错误';
+   assert.throws(() => assertDeferredLifecycleContract(silent, mode.consumerPanic));
+   for (const falseSuccess of [exited, { type: 'verification-result' }, { type: 'finalRelease', kind: 'released' }]) {
+     const afterDeath = consumerPanic();
+@@ -122,11 +127,11 @@ test('消费者已成立后死亡：只接受真实同槽世代 panic 和未证
+   }
+ });
+ 
+-test('启动失败必须来自 supervisor 构造入口，不能假报 drain 或启动替代消费者', timeout, () => {
++test('启动失败必须来自真实 R+C 提交端，不能假报 drain 或启动替代消费者', timeout, () => {
+   assert.doesNotThrow(() => assertDeferredLifecycleContract(spawnFailure(), mode.spawnFailure));
+   const fake = spawnFailure();
+-  fake.events.splice(1, 1);
+-  assert.throws(() => assertDeferredLifecycleContract(fake, mode.spawnFailure), /实际 Worker 创建入口/);
++  fake.events.at(-1).witness.detail = 'OTHER_ERROR';
++  assert.throws(() => assertDeferredLifecycleContract(fake, mode.spawnFailure), /PoolNotInitialized/);
+   const leaked = spawnFailure();
+   leaked.events.splice(2, 0, spawned);
+   assert.throws(() => assertDeferredLifecycleContract(leaked, mode.spawnFailure), /不能留下已登记消费者/);
+@@ -143,7 +148,7 @@ test('测试专用导出缺失是未验证，既不冒充消费者死亡也不
+ function baselineObservation(which) {
+   const stage = ['saturation', 'close', 'arm-consumer-panic', 'spawn-failure'][which - 1];
+   const count = which === mode.saturation ? 65 : 1;
+-  const events = [ready];
++  const events = [{ ...ready }];
+   if (which === mode.spawnFailure) events.push({ spawnFailure: {
+     code: 'WORKER_CONSTRUCT', message: 'LIBOS_RECLAIMER_SPAWN_DENIED_PROBE',
+   } });
+@@ -156,7 +161,7 @@ function baselineObservation(which) {
+       degradationBefore: null, degradationAfter: null,
+     },
+     spawnControl: which === mode.spawnFailure
+-      ? { result: 'rejected', kind: 'Other', detail: 'SPAWN_WORKER_FAILED' } : null,
++      ? { result: 'rejected', kind: 'Other', detail: 'PoolNotInitialized' } : null,
+   } });
+   return { events };
+ }
+@@ -168,10 +173,10 @@ test('真实 Inline 观测必须给出行为红灯，而不是缺 ABI 或假通
+   }
+ });
+ 
+-test('构造失败的独立底座负控不能冒充 Reclaimer 启动证据', timeout, () => {
++test('提交端拒绝的独立底座负控不能冒充 Reclaimer 启动证据', timeout, () => {
+   const fake = baselineObservation(mode.spawnFailure);
+-  fake.events.splice(1, 1);
+-  assert.throws(() => assertDeferredLifecycleContract(fake, mode.spawnFailure), /真实 supervisor Worker 工厂/);
++  delete fake.events.at(-1).witness.spawnControl;
++  assert.throws(() => assertDeferredLifecycleContract(fake, mode.spawnFailure), /rejected/);
+   const bad = baselineObservation(mode.spawnFailure);
+   bad.events.at(-1).witness.spawnControl.result = 'unexpected-spawn-joined';
+   assert.throws(() => assertDeferredLifecycleContract(bad, mode.spawnFailure), /rejected/);
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/engine.ts b/agents/wasm-tombstone-followup/browser-fixture/engine.ts
+index 59ae8993..f5bd9537 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/engine.ts
++++ b/agents/wasm-tombstone-followup/browser-fixture/engine.ts
+@@ -1,6 +1,8 @@
+ import * as glue from './pkg/web_wasm.js';
+ import { bindFacadeThreadEnvironment, installFacadeSlotLayout } from '../../../apps/web/src/host/engine-clock-env.ts';
+-import { createFacadeSharedMemory, instantiateFacadeModule } from '../../../apps/web/src/host/facade-wasm-module.ts';
++import { instantiateFacadeModule } from '../../../apps/web/src/host/facade-wasm-module.ts';
++import { createFacadeSharedMemory } from '../../../packages/libos/browser/facade-wasm-module.ts';
++import { createFacadePrimaryHandshake } from '../../../apps/web/src/host/facade-engine-handshake.ts';
+ let mode = 0;
+ let fixture = 'child-death';
+ // 仅验证制品暴露这个入口；正式 WASM 包不得用来跑本场景。
+@@ -15,17 +17,24 @@ self.onmessage = async ({data}) => {
+   if (data.type === 'start') {
+     mode = data.mode;
+     fixture = data.fixture;
+-    const memory = createFacadeSharedMemory({isolated: self.crossOriginIsolated});
+-    bindFacadeThreadEnvironment({memory, role:'primary', postControl: message => data.controlPort.postMessage(message)});
++    const handshake = createFacadePrimaryHandshake({port:data.controlPort,onFailure(error) { throw error; }});
++    // 夹具无需产品 64MiB 初始分配；8MiB 内可由主线程完成池所有权预检。
++    const memory = createFacadeSharedMemory({isolated: self.crossOriginIsolated, initialPages:128, maximumPages:16384});
++    await handshake.registerMemory(memory);
++    bindFacadeThreadEnvironment({memory, role:'primary', postControl:handshake.postControl});
+     const module = await WebAssembly.compileStreaming(fetch('/agents/wasm-tombstone-followup/browser-fixture/pkg/web_wasm_bg.wasm'));
+     instantiateFacadeModule(glue, module, memory);
+     const primary = glue.wasm_tombstone_init_primary();
++    await handshake.registerDeath(primary);
+     glue.facade_slot_init(8);
+     const layout = glue.facade_slot_layout();
+     installFacadeSlotLayout(layout);
+     glue.init_wasm_wait(0, 0, 100, 1000);
+     const waitDeath = glue.wasm_wait_death_layout();
+-    self.postMessage({type:'ready',module,memory,layout,waitDeath,primary});
++    await handshake.configure({module,memory,layout,diagnostics:false}, undefined, waitDeath);
++    handshake.assertConfigured();
++    // configure 的回复只在 R+C 池预热完成后送达；合同随后自行启动真实 Reclaimer。
++    self.postMessage({type:'ready',poolReady:true});
+   } else if (data.type === 'deferred-fault-go' && fixture === 'deferred-lifecycle' && mode === 3) {
+     try {
+       deferredLifecycleProbe('release-consumer-panic');
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/main.ts b/agents/wasm-tombstone-followup/browser-fixture/main.ts
+index 80d310ea..ea419f26 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/main.ts
++++ b/agents/wasm-tombstone-followup/browser-fixture/main.ts
+@@ -1,4 +1,5 @@
+-import { createEngineSupervisor } from '../../../apps/web/src/host/engine-supervisor.ts';
++import { createPrimarySupervisor } from '../../../packages/libos/browser/primary-supervisor.ts';
++import { parseHostFailure } from '../../../apps/web/src/host/protocol-failure.ts';
+ const params = new URLSearchParams(location.search);
+ const mode = Number(params.get('mode'));
+ const pending = params.get('pending') === '1';
+@@ -6,7 +7,11 @@ const fixture = params.get('fixture') ?? 'child-death';
+ const results = { events: [] as unknown[], failure: undefined as unknown };
+ Object.assign(window, { results });
+ const engine = new Worker(new URL('./engine.ts', import.meta.url), {type:'module'});
+-const supervisor = createEngineSupervisor({
++engine.addEventListener('error', event => console.error('primary Worker 加载失败', event.message, event.filename, event.lineno, event.error));
++const supervisor = createPrimarySupervisor({
++  parseHostFailure,
++  workerNamePrefix: 'stock-game',
++  poolAdapter: () => new URL(`/assets/libos-pool.mjs?mode=${mode}`, self.location.origin).href,
+   primary: engine,
+   createChildWorker: () => {
+     if (fixture === 'deferred-lifecycle' && mode === 4) throw new Error('LIBOS_RECLAIMER_SPAWN_DENIED_PROBE');
+@@ -22,10 +27,11 @@ const supervisor = createEngineSupervisor({
+ });
+ engine.addEventListener('message', event => {
+   if (event.data.type === 'ready') {
+-    const {module,memory,layout,waitDeath} = event.data;
+-    supervisor.installSubstrate({module,memory,layout,diagnostics:false,...(pending ? {waitDeath} : {})});
++    if (event.data.poolReady !== true) throw new Error('primary 在 R+C 池 ready 前发送了 ready');
++    const {memory,waitDeath} = supervisor.getSubstrate();
++    if (waitDeath === undefined) throw new Error('primary ready 缺少 DEAD 布局');
+     if (fixture !== 'child-death') {
+-      results.events.push({type:'ready'});
++      results.events.push({type:'ready',poolReady:true});
+       engine.postMessage({type:'go'});
+       return;
+     }
+@@ -41,7 +47,8 @@ engine.addEventListener('message', event => {
+   } else if (event.data.type === 'verification-result') {
+     void (async () => {
+       try {
+-        // Worker 返回成功以后仍要从 supervisor 取得真实 child 退出证明。
++        // 合同已关闭提交端；先关闭 R+C 池，再等待执行器真实退出回执。
++        supervisor.markQuiescent(engine);
+         await supervisor.waitForChildrenExit(performance.now() + 2000);
+         const {children, protocolEntries, pendingRecovery} = supervisor.snapshot();
+         if (fixture === 'deferred-drop' || fixture === 'deferred-lifecycle') {
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/run.mjs b/agents/wasm-tombstone-followup/browser-fixture/run.mjs
+index 974aecc9..0555bd70 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/run.mjs
++++ b/agents/wasm-tombstone-followup/browser-fixture/run.mjs
+@@ -28,7 +28,8 @@ try {
+     if (Date.now() >= deadline) throw new Error('Vite 启动超时');
+     await new Promise(resolve => setTimeout(resolve, 100));
+   }
+-  browser = await chromium.launch({headless:true});
++  // R+C 池会在页面线程预检绑定所有权；验证制品的同步初始化大于 Chromium 默认 8MiB 限额。
++  browser = await chromium.launch({headless:true,args:['--enable-features=WebAssemblyUnlimitedSyncCompilation']});
+   if (!deferredOnly) await runJoinLifecycleContract(browser, 'http://127.0.0.1:4179/');
+   for (const [mode,pending] of selectedOnly ? [] : [[0,false],[1,false],[2,false],[0,true],[1,true],[2,true]]) {
+     const page = await browser.newPage();
+@@ -72,12 +73,21 @@ try {
+   for (const [fixture, modes] of groups) {
+     const cases = await Promise.allSettled(modes.map(async mode => {
+       const page = await browser.newPage();
++      page.on('pageerror', error => console.error('合同页面错误', error));
++      page.on('console', message => { if (message.type() === 'error') console.error('合同 Worker console', message.text(), message.location()); });
++      page.on('response', response => { if (response.status() >= 400) console.error('合同 HTTP 错误', response.status(), response.url()); });
+       try {
+         const pending = fixture === 'deferred-lifecycle' && mode === deferredLifecycleModes.consumerPanic;
+         await page.goto(`http://127.0.0.1:4179/agents/wasm-tombstone-followup/browser-fixture/?fixture=${fixture}&mode=${mode}&pending=${Number(pending)}`);
+-        await page.waitForFunction(() => window.results?.failure !== undefined ||
+-          window.results?.events.some(event => typeof event.type === 'string' &&
+-            (event.type.startsWith('verification-') || event.type === 'deferred-submissions-observed')), null, {timeout:8000});
++        try {
++          await page.waitForFunction(({fixture,mode}) => window.results?.failure !== undefined ||
++            window.results?.events.some(event => typeof event.type === 'string' &&
++              (event.type.startsWith('verification-') || event.type === 'deferred-submissions-observed'
++                || (fixture === 'deferred-lifecycle' && mode === 3 && event.type === 'childExit'))), {fixture,mode}, {timeout:8000});
++        } catch (error) {
++          console.error('合同超时状态', JSON.stringify(await page.evaluate(() => window.results)));
++          throw error;
++        }
+         const evidence = await page.evaluate(() => window.results);
+         console.log(JSON.stringify({fixture,mode,...evidence}));
+         if (fixture === 'deferred-lifecycle') {
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs b/agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs
+index 873a0db4..8059ce54 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs
++++ b/agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs
+@@ -1,6 +1,33 @@
+ import { defineConfig } from '../../../apps/web/node_modules/vite/dist/node/index.js';
+ import path from 'node:path';
++import { readFile } from 'node:fs/promises';
++import { productAdapter } from '../../../packages/libos/tools/pal-instance-glue.mjs';
+ export default defineConfig({
++  plugins: [{
++    name: 'verification-pool-adapter',
++    configureServer(server) {
++      server.middlewares.use('/assets/libos-pool.mjs', async (request, response) => {
++        const mode = new URL(request.url, 'http://fixture.invalid').searchParams.get('mode');
++        try {
++          const source = await readFile('agents/wasm-tombstone-followup/browser-fixture/pkg/web_wasm.js', 'utf8');
++          response.setHeader('Content-Type', 'text/javascript');
++          // 当前 bindings 额外导出内部 wasm；池 adapter 只需要锁定初始化入口。
++          const adapter = productAdapter(source.replace(/export \{ wasm as __wasm \};?/, ''))
++            .replace('export function instantiate({ module, memory }, imports, stack = 1024 * 1024) {',
++              `export function instantiate(settings, imports, stack = 1024 * 1024) {
++  const { module, memory } = settings;
++  // 启动失败负控关闭真实 R+C 提交入口；不得回退旧槽位 Worker 工厂。
++  if (globalThis.name === "libos-control" && ${JSON.stringify(mode)} === "4") {
++    Atomics.or(settings.lifecycle, 0, 1 << 30);
++  }`);
++          response.end(adapter);
++        } catch (error) {
++          response.statusCode = 500;
++          response.end(String(error));
++        }
++      });
++    },
++  }],
+   root: process.cwd(),
+   resolve: {alias: [{find: /^env$/, replacement: path.resolve('apps/web/src/host/engine-clock-env.ts')}]},
+   optimizeDeps: { noDiscovery: true, include: [] },
+diff --git a/scripts/libos-browser-fixture-api.test.mjs b/scripts/libos-browser-fixture-api.test.mjs
+index 31da9521..b8236088 100644
+--- a/scripts/libos-browser-fixture-api.test.mjs
++++ b/scripts/libos-browser-fixture-api.test.mjs
+@@ -30,6 +30,9 @@ it("浏览器夹具必须按当前 LibOS primary API 构造 supervisor", { timeo
+           const keys = argument.properties.filter(ts.isPropertyAssignment).map((property) => property.name.getText(source));
+           if (!keys.includes("primary")) violations.push(`${absolute}: 必须用 primary 交付被监督主 Worker`);
+           if (keys.includes("engine")) violations.push(`${absolute}: 旧选项名 engine 已在 LibOS 去项目化中改名 primary`);
++          if (node.expression.text === "createPrimarySupervisor" && !keys.includes("poolAdapter")) {
++            violations.push(`${absolute}: R+C 夹具必须显式提供 poolAdapter，禁止回退槽位 Worker`);
++          }
+         }
+       }
+       if (ts.isPropertyAccessExpression(node) && node.name.text === "bootstrapEngine") {
+@@ -51,6 +54,20 @@ it("浏览器夹具必须按当前 LibOS primary API 构造 supervisor", { timeo
+   assert.ok(constructions >= 2, "必须覆盖夹具中的 supervisor 构造点");
+ });
+ 
++it("deferred 夹具必须经 primary handshake 等池 ready 后才能运行合同", { timeout: 10000 }, async () => {
++  const engine = await readFile(path.join(fixture, "engine.ts"), "utf8");
++  const main = await readFile(path.join(fixture, "main.ts"), "utf8");
++  const vite = await readFile(path.join(fixture, "vite.config.mjs"), "utf8");
++  assert.match(engine, /createFacadePrimaryHandshake/u);
++  assert.match(engine, /await handshake\.configure\(/u);
++  assert.match(engine, /handshake\.assertConfigured\(\)/u);
++  assert.match(engine, /type:'ready',poolReady:true/u);
++  assert.doesNotMatch(engine, /installSubstrate|start_wasm_reclaimer\(/u, "旧 substrate 接线与提前启动消费者都会破坏 R+C 合同");
++  assert.match(main, /poolReady !== true/u);
++  assert.match(vite, /\/assets\/libos-pool\.mjs/u);
++  assert.match(vite, /productAdapter\(/u);
++});
++
+ // WS1 把 reclaimer 线程名 engine-deferred-drop 改为 libos-deferred-drop（Rust 侧由
+ // terminology_guard 强制，但该守卫只覆盖 packages/libos）；夹具与 perf 台账里的旧名
+ // 会让浏览器合同把真实后台析构误判成"没有专属 Worker"。

@@ -14,12 +14,15 @@ function readOutcome(evidence) {
 
 export function assertDeferredReclamationContract(evidence) {
   const outcome = readOutcome(evidence);
+  const ready = evidence.events.find(event => event.type === 'ready');
+  assert.equal(ready?.poolReady, true, 'R+C 池 ready 前不得运行 deferred 合同');
   assert.deepEqual(outcome.reclamation?.disposition, ['queued', 'queued'], '正常容量必须真正后台入队，不能同步析构');
   assert.deepEqual(outcome.reclamation.completedOnReturn, [0, 0], '固定消费者栏杆时，提交应在析构之前返回');
   assert.deepEqual(outcome.reclamation.completedAtBoundary, [1, 1], '回收边界后必须恰好完成每个析构一次');
   const spawns = evidence.events.filter(event => event.type === 'childSpawn' && event.runtimeName === workerRuntimeName);
-  assert.equal(spawns.length, 1, '必须由 supervisor 观测到一个专属真实析构 Worker');
+  assert.equal(spawns.length, 1, '必须由 R+C 池观测到一个专属真实析构执行器');
   const [spawn] = spawns;
+  assert.equal(spawn.name, 'libos-executor', '必须使用 R+C 池执行器，不能把旧槽位 child 当作消费者');
   const exits = evidence.events.filter(event => event.type === 'childExit' && event.workerId === spawn.workerId);
   assert.equal(exits.length, 1, '必须收到析构 Worker 的真实退出，不只依赖 Rust 成功布尔值');
   const [exit] = exits;

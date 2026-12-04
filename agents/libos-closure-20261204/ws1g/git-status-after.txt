@@ -1,0 +1,18 @@
+ M agents/wasm-tombstone-followup/browser-fixture/README.md
+ M agents/wasm-tombstone-followup/browser-fixture/deferred-contract.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/deferred-contract.test.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.test.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/engine.ts
+ M agents/wasm-tombstone-followup/browser-fixture/join-lifecycle-contract.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/join-lifecycle-engine.ts
+ M agents/wasm-tombstone-followup/browser-fixture/join-lifecycle-main.ts
+ M agents/wasm-tombstone-followup/browser-fixture/main.ts
+ M agents/wasm-tombstone-followup/browser-fixture/owner-engine.ts
+ M agents/wasm-tombstone-followup/browser-fixture/owner-worker.ts
+ M agents/wasm-tombstone-followup/browser-fixture/run.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs
+?? agents/libos-closure-20261204/ws1g/
+?? agents/wasm-tombstone-followup/browser-fixture/join-lifecycle-contract.test.mjs
+?? agents/wasm-tombstone-followup/browser-fixture/owner-contract.mjs
+?? agents/wasm-tombstone-followup/browser-fixture/owner-contract.test.mjs

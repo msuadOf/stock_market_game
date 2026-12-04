@@ -107,7 +107,7 @@ impl RawClock for WasmPoolPal {
 }
 
 mod thread;
-pub(crate) use thread::early_panic;
+pub(crate) use thread::{early_panic, is_pal_executor, record_panic_message, record_panic_payload};
 
 // 每个故障码占一个永久候选槽，使竞争方可以代为发布已填好的根因。
 // 线程号 0 直接编码在公布字的高位，保留完整 u64 编号范围。

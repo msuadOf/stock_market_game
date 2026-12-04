@@ -125,8 +125,9 @@ export function instantiate({ module, memory, test, sink, diagnostic }, imports,
         return;
       }
       if (test === 48 || test === 49) Atomics.add(diagnostic, 0, 1);
-      wasm.libos_pal_complete(token, failed);
+      const poolFatal = wasm.libos_pal_complete(token, failed);
       if (test !== 7 && test !== 52) wasm.physical_receipt();
+      return poolFatal;
     },
   };
 }

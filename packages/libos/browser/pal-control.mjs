@@ -5,21 +5,58 @@ self.onmessageerror = () => {
   self.postMessage({ fatal: "无法解码池初始化消息" });
   self.close();
 };
-self.onmessage = async ({ data: { settings, port } }) => {
-  const slots = new Set();
+const slots = new Set();
+function abortExecutors() {
+  for (const slot of slots) { clearTimeout(slot.timer); slot.worker.terminate(); }
+  slots.clear();
+  self.postMessage({ aborted: true });
+  self.close();
+}
+self.onmessage = ({ data }) => {
+  if (data?.abort) { abortExecutors(); return; }
+  if (data?.settings !== undefined) void initialize(data).catch((error) => {
+    self.postMessage({ error: String(error) });
+    self.close();
+  });
+};
+async function initialize({ settings, port }) {
   const idle = new Set();
   let lastIdle;
   let control, closing = false, dead = false;
   const stats = { created: 0, peak: 0, completed: 0, mostOnOneWorker: 0 };
-  function fatal(error) {
+  function panicDiagnostic(token) {
+    const pointer = control.libos_pal_panic_message(token);
+    if (pointer === 0) return {};
+    if (!Number.isSafeInteger(pointer) || pointer < 0) throw new Error("panic 诊断地址非法");
+    const length = control.libos_pal_panic_message_len(token);
+    if (!Number.isSafeInteger(length) || length < 0 || pointer + length > settings.memory.buffer.byteLength) {
+      throw new Error("panic 诊断长度或地址越界");
+    }
+    const bytes = new Uint8Array(settings.memory.buffer, pointer, length).slice();
+    const panicMessage = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return { panicMessage, panicMessageTruncated: control.libos_pal_panic_message_truncated(token) !== 0 };
+  }
+  function fatal(error, signalDeath = false) {
     if (dead) return;
     dead = true;
     // 无最终回执的 token 仍可能被执行流借用。整域退场，保留它直到共享内存被释放。
     for (const slot of slots) { clearTimeout(slot.timer); slot.worker.terminate(); }
     port.close();
-    self.postMessage({ fatal: String(error) });
+    self.postMessage({ fatal: String(error), ...(signalDeath ? { signalDeath: true } : {}) });
     self.close();
   }
+  const detachedFatal = (slot, message, signalDeath, panicMessage, stage, panicMessageTruncated = false) => {
+    const kind = signalDeath ? "panic" : stage === undefined || stage === "entry" ? "hard trap" : "executor failure";
+    const identity = `executor worker=${slot.id} slot=${slot.id - 1} gen=${slot.sequence} token=${slot.job.token}`;
+    let detail;
+    if (signalDeath) {
+      if (panicMessage !== undefined && typeof panicMessage !== "string") throw new Error("panic 诊断消息类型非法");
+      detail = `panic=${panicMessage ?? "panic 诊断缺失"}${panicMessageTruncated ? "（诊断已截断）" : ""}`;
+    } else {
+      detail = `${kind}=${message}`;
+    }
+    fatal(`WASM_POOL_FATAL: 无人接收的任务 ${kind}；${identity}；${detail}`, signalDeath);
+  };
   port.onmessageerror = () => fatal("无法解码提交端口消息");
   self.onmessageerror = () => fatal("无法解码池控制消息");
   const spawn = (job) => {
@@ -85,8 +122,21 @@ self.onmessage = async ({ data: { settings, port } }) => {
     const transportFailure = (message) => {
       if (dead || !slots.has(slot)) return;
       reject(new Error(message));
-      if (slot.job) control.libos_pal_fatal_task(slot.job.token, 2);
-      fatal(message);
+      let signalDeath = false;
+      if (slot.job) {
+        // fatal_task 会把任务字改成 ABORTED，必须先读取 early hook 的 panic 状态与诊断。
+        // abort 不产生 done；hard trap 保持原合同，不能用统一 signalDeath 伪装成 panic。
+        signalDeath = control.libos_pal_task_panicked(slot.job.token) !== 0;
+        let diagnostic;
+        if (signalDeath) {
+          try { diagnostic = panicDiagnostic(slot.job.token); }
+          catch (error) { fatal(String(error)); return; }
+        }
+        control.libos_pal_fatal_task(slot.job.token, signalDeath ? 1 : 2);
+        detachedFatal(slot, message, signalDeath, diagnostic?.panicMessage, undefined, diagnostic?.panicMessageTruncated);
+      } else {
+        fatal(message);
+      }
     };
     worker.onerror = (event) => transportFailure(event.message);
     worker.onmessageerror = () => transportFailure("无法解码执行 Worker 消息");
@@ -103,12 +153,17 @@ self.onmessage = async ({ data: { settings, port } }) => {
           invalidReceipt();
           return;
         }
+        let signalDeath = false;
         if (slot.job) {
+          // panic=abort 在 WASM 内表现为 RuntimeError，可能经 executor 的 error 回执返回，
+          // 也可能经 Worker.onerror 到达；两条路径都必须在 fatal_task 覆盖任务字前读取状态。
+          signalDeath = control.libos_pal_task_panicked(slot.job.token) !== 0;
           const code = { registration: 3, entry: 4, receipt: 2 }[data.stage];
-          control.libos_pal_fatal_task(slot.job.token, code);
+          control.libos_pal_fatal_task(slot.job.token, signalDeath ? 1 : code);
         }
         reject(new Error(data.error));
-        fatal(data.error);
+        if (slot.job) detachedFatal(slot, data.error, signalDeath, data.panicMessage, data.stage, data.panicMessageTruncated);
+        else fatal(data.error);
         return;
       }
       if (data.ready) {
@@ -119,8 +174,12 @@ self.onmessage = async ({ data: { settings, port } }) => {
       } else if (data.type === "spawn") {
         spawn(data);
       } else if (data.done && slot.job && slot.sequence === data.sequence && slot.job.token === data.token) {
-        control.libos_pal_complete(data.token, 0);
+        const poolFatal = control.libos_pal_complete(data.token, 0);
         settled(settings);
+        if (poolFatal !== 0) {
+          detachedFatal(slot, "无人接收的任务 panic", true, data.panicMessage, undefined, data.panicMessageTruncated);
+          return;
+        }
         if (settings.observe) self.postMessage({ lifecycle: { type: "childExit", workerId: slot.id, slot: slot.id - 1, gen: slot.sequence } });
         ++stats.completed;
         stats.mostOnOneWorker = Math.max(stats.mostOnOneWorker, ++slot.completed);
@@ -145,7 +204,8 @@ self.onmessage = async ({ data: { settings, port } }) => {
     await Promise.all(warming);
     if (dead) return;
     port.onmessage = ({ data }) => { try { spawn(data); } catch (error) { fatal(error); } };
-    self.onmessage = () => {
+    self.onmessage = ({ data }) => {
+      if (data?.abort) { abortExecutors(); return; }
       closing = true;
       if (slots.size === 0 && !pending(settings)) finish(); else for (const slot of [...idle]) remove(slot);
     };

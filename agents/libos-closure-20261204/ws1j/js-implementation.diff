@@ -1,0 +1,81 @@
+--- agents/libos-closure-20261204/ws1i/baseline/pal-control.mjs	2026-12-05 02:17:00.644974445 +0800
++++ packages/libos/browser/pal-control.mjs	2026-12-05 02:54:59.973001416 +0800
+@@ -24,6 +24,18 @@
+   let lastIdle;
+   let control, closing = false, dead = false;
+   const stats = { created: 0, peak: 0, completed: 0, mostOnOneWorker: 0 };
++  function panicDiagnostic(token) {
++    const pointer = control.libos_pal_panic_message(token);
++    if (pointer === 0) return {};
++    if (!Number.isSafeInteger(pointer) || pointer < 0) throw new Error("panic 诊断地址非法");
++    const length = control.libos_pal_panic_message_len(token);
++    if (!Number.isSafeInteger(length) || length < 0 || pointer + length > settings.memory.buffer.byteLength) {
++      throw new Error("panic 诊断长度或地址越界");
++    }
++    const bytes = new Uint8Array(settings.memory.buffer, pointer, length).slice();
++    const panicMessage = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
++    return { panicMessage, panicMessageTruncated: control.libos_pal_panic_message_truncated(token) !== 0 };
++  }
+   function fatal(error, signalDeath = false) {
+     if (dead) return;
+     dead = true;
+@@ -33,6 +45,18 @@
+     self.postMessage({ fatal: String(error), ...(signalDeath ? { signalDeath: true } : {}) });
+     self.close();
+   }
++  const detachedFatal = (slot, message, signalDeath, panicMessage, stage, panicMessageTruncated = false) => {
++    const kind = signalDeath ? "panic" : stage === undefined || stage === "entry" ? "hard trap" : "executor failure";
++    const identity = `executor worker=${slot.id} slot=${slot.id - 1} gen=${slot.sequence} token=${slot.job.token}`;
++    let detail;
++    if (signalDeath) {
++      if (panicMessage !== undefined && typeof panicMessage !== "string") throw new Error("panic 诊断消息类型非法");
++      detail = `panic=${panicMessage ?? "panic 诊断缺失"}${panicMessageTruncated ? "（诊断已截断）" : ""}`;
++    } else {
++      detail = `${kind}=${message}`;
++    }
++    fatal(`WASM_POOL_FATAL: 无人接收的任务 ${kind}；${identity}；${detail}`, signalDeath);
++  };
+   port.onmessageerror = () => fatal("无法解码提交端口消息");
+   self.onmessageerror = () => fatal("无法解码池控制消息");
+   const spawn = (job) => {
+@@ -100,12 +124,19 @@
+       reject(new Error(message));
+       let signalDeath = false;
+       if (slot.job) {
+-        // fatal_task 会把任务字改成 ABORTED，必须先读取 early hook 的 panic 状态。
++        // fatal_task 会把任务字改成 ABORTED，必须先读取 early hook 的 panic 状态与诊断。
+         // abort 不产生 done；hard trap 保持原合同，不能用统一 signalDeath 伪装成 panic。
+         signalDeath = control.libos_pal_task_panicked(slot.job.token) !== 0;
++        let diagnostic;
++        if (signalDeath) {
++          try { diagnostic = panicDiagnostic(slot.job.token); }
++          catch (error) { fatal(String(error)); return; }
++        }
+         control.libos_pal_fatal_task(slot.job.token, signalDeath ? 1 : 2);
++        detachedFatal(slot, message, signalDeath, diagnostic?.panicMessage, undefined, diagnostic?.panicMessageTruncated);
++      } else {
++        fatal(message);
+       }
+-      fatal(message, signalDeath);
+     };
+     worker.onerror = (event) => transportFailure(event.message);
+     worker.onmessageerror = () => transportFailure("无法解码执行 Worker 消息");
+@@ -131,7 +162,8 @@
+           control.libos_pal_fatal_task(slot.job.token, signalDeath ? 1 : code);
+         }
+         reject(new Error(data.error));
+-        fatal(data.error, signalDeath);
++        if (slot.job) detachedFatal(slot, data.error, signalDeath, data.panicMessage, data.stage, data.panicMessageTruncated);
++        else fatal(data.error);
+         return;
+       }
+       if (data.ready) {
+@@ -145,7 +177,7 @@
+         const poolFatal = control.libos_pal_complete(data.token, 0);
+         settled(settings);
+         if (poolFatal !== 0) {
+-          fatal("WASM_POOL_FATAL: 无人接收的任务 panic", true);
++          detachedFatal(slot, "无人接收的任务 panic", true, data.panicMessage, undefined, data.panicMessageTruncated);
+           return;
+         }
+         if (settings.observe) self.postMessage({ lifecycle: { type: "childExit", workerId: slot.id, slot: slot.id - 1, gen: slot.sequence } });

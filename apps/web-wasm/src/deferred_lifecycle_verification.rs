@@ -4,6 +4,7 @@ use libos::deferred_drop::{
     close_wasm_reclaimer, defer, defer_job, degradation, start_wasm_reclaimer, try_defer,
     verify_close_wasm_reclaimer, CloseError, RejectReason, StartError, Submission, QUEUE_CAPACITY,
 };
+use libos::thread_facade::{JoinFailure, WorkerHandle};
 use serde_json::{json, Value};
 use std::{
     cell::RefCell,
@@ -220,7 +221,33 @@ fn release_consumer_panic() -> Result<Value, &'static str> {
         .ok_or("缺少真实消费者栏杆")?
         .send(())
         .map_err(|_| "真实消费者栏杆已断开")?;
-    Ok(Value::Null)
+    let panic_message = match close_wasm_reclaimer() {
+        Err(CloseError::Join(JoinFailure::NativePanic(payload))) => {
+            if let Some(message) = payload.downcast_ref::<String>() {
+                message.clone()
+            } else if let Some(message) = payload.downcast_ref::<&str>() {
+                (*message).to_owned()
+            } else {
+                return Err("consumer panic payload 不是可诊断字符串");
+            }
+        }
+        Err(CloseError::Join(_)) => return Err("consumer panic 未返回原生 payload"),
+        Err(CloseError::AlreadyClosed) => return Err("consumer panic 前 Reclaimer 已关闭"),
+        Ok(_) => return Err("consumer panic 被误报为正常 close"),
+    };
+    let survivor = WorkerHandle::spawn("libos-deferred-survivor".to_owned(), || 42)
+        .map_err(|_| "consumer panic 后无法启动 survivor")?;
+    let survivor = survivor
+        .join()
+        .map_err(|_| "consumer panic 后 survivor join 失败")?;
+    Ok(json!({
+        "close": "panicked",
+        "failureClass": "panic-payload",
+        "panicMessage": panic_message,
+        "survivor": survivor,
+        "incomplete": true,
+        "retired": false,
+    }))
 }
 
 fn spawn_failure() -> Result<Value, &'static str> {

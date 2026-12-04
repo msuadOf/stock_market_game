@@ -5,6 +5,11 @@
 //! 失败可能没有记录，宿主必须保留这些缺席状态。
 use std::sync::atomic::{AtomicU16, AtomicU32, AtomicU8, Ordering};
 
+/// PAL 执行器的全局死亡必须由 Control 在池故障之后发布。
+fn defer_death_to_control(is_pal_executor: bool) -> bool {
+    cfg!(feature = "wasm-pal-host") && is_pal_executor
+}
+
 const IDLE: u32 = 0;
 const WRITING: u32 = 1;
 const LIVE: u32 = 2;
@@ -335,18 +340,42 @@ mod early {
         &DEAD
     }
 
+    /// 发布共享死亡通知；不格式化或分配，可被 PAL 的 unwind 捕获路径调用。
+    pub(crate) fn signal_death() {
+        DEAD.store(1, Ordering::SeqCst);
+        unsafe {
+            core::arch::wasm32::memory_atomic_notify(
+                (&DEAD as *const AtomicU32).cast_mut().cast::<i32>(),
+                u32::MAX,
+            );
+        }
+    }
+
     /// 由受控 std 在 panic_count 和标准 hook 前调用；不格式化或分配。
-    /// 硬 Rust panic 随后直接 abort，不会释放共享分配器或调用方的锁；即使
-    /// 诊断记录属于辅助 Worker，也必须通知同一 Memory 的共享等待者。
+    /// abort 与 unwind 都必须发布诊断；即使记录属于辅助 Worker，也必须通知
+    /// 同一 Memory 的共享等待者。PAL 执行器只登记本地失败，全局 DEAD 由 Control
+    /// 在池故障之后补发，避免死亡观察抢占首个根因。
     #[no_mangle]
     pub unsafe extern "C" fn wasm_tombstone_early(ptr: *const u8, len: usize, has_message: bool) {
-        #[cfg(feature="wasm-pal-host")]
-        crate::pal::wasm_pool::early_panic();
-        DEAD.store(1, Ordering::SeqCst);
-        core::arch::wasm32::memory_atomic_notify(
-            (&DEAD as *const AtomicU32).cast_mut().cast::<i32>(),
-            u32::MAX,
-        );
+        #[cfg(feature = "wasm-pal-host")]
+        let is_pal_executor = crate::pal::wasm_pool::is_pal_executor();
+        #[cfg(not(feature = "wasm-pal-host"))]
+        let is_pal_executor = false;
+        // PAL 执行器由 Control 先发布池故障，再调用 libos_pal_signal_death；
+        // 此处提前唤醒会让 WASM_WORKER_DEATH 抢占首个根因。
+        if !defer_death_to_control(is_pal_executor) {
+            signal_death();
+        }
+        #[cfg(feature = "wasm-pal-host")]
+        if is_pal_executor {
+            crate::pal::wasm_pool::record_panic_message(ptr, len, has_message);
+        }
+        #[cfg(all(feature = "wasm-pal-host", panic = "abort"))]
+        if is_pal_executor {
+            // abort 不会返回 catch_unwind；在共享任务字登记本地 panic，但不提前发布 DEAD。
+            // unwind 仍在入口 catch_unwind 后登记，避免提前唤醒抢占结果 packet。
+            crate::pal::wasm_pool::early_panic();
+        }
         TARGET.with(|slot| {
             if let Some(target) = slot.get() {
                 let bytes = if has_message {
@@ -380,6 +409,15 @@ mod early {
 pub use early::{
     auxiliary_address, bind, bind_auxiliary, bind_ingress, bind_publisher, death_word, init_primary,
 };
+#[cfg(target_arch = "wasm32")]
+pub(crate) use early::signal_death;
+
+/// 宿主在已经交付池故障后发布共享死亡通知，避免死亡观察抢占首个根因。
+#[cfg(all(target_arch = "wasm32", feature = "wasm-pal-host"))]
+#[no_mangle]
+pub extern "C" fn libos_pal_signal_death() {
+    signal_death();
+}
 
 #[cfg(test)]
 #[path = "wasm_tombstone_tests.rs"]

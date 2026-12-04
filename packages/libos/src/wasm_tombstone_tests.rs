@@ -1,5 +1,19 @@
 use super::*;
 
+#[test]
+fn 只有非pal执行器的earlypanic立即发布全局死亡() {
+    #[cfg(feature = "wasm-pal-host")]
+    {
+        assert!(defer_death_to_control(true));
+        assert!(!defer_death_to_control(false));
+    }
+    #[cfg(not(feature = "wasm-pal-host"))]
+    {
+        assert!(!defer_death_to_control(true));
+        assert!(!defer_death_to_control(false));
+    }
+}
+
 fn header() -> TombstoneHeader {
     TombstoneHeader {
         worker_id: 17,

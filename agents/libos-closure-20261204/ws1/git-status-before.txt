@@ -1,0 +1,32 @@
+ M AGENTS.md
+ M ROLE.md
+ D agents/development-main/branch-convergence-2026-11-01/model-policy.md
+ M agents/libos-generic-refactor-20261118/incidents-20261118.md
+ D agents/libos-generic-refactor-20261118/l0-model-deviation-20261118.md
+ D agents/libos-generic-refactor-20261118/l0-model-ruling-request-20261118.md
+ M agents/libos-generic-refactor-20261118/l0-rulings-20261118.md
+ M memory/MEMORY.md
+ M memory/feedback_architecture_not_sacrificed.md
+ M memory/feedback_collaboration_mode.md
+ D memory/feedback_haiku_for_mechanical.md
+ D memory/feedback_native_subagent_models.md
+ M memory/feedback_verify_before_reject.md
+ M memory/project_npc_grouping_relaxed_latency.md
+ D memory/project_team_operating_model.md
+ M memory/project_wasm_thread_abstraction.md
+ D memory/reference_subagent_model_routing.md
+ M scripts/performance/libos-collect-performance.mjs
+?? agents/libos-closure-20261204/
+?? agents/libos-closure-audit-20261204/
+?? agents/libos-endtoend-collector-20261122/
+?? agents/libos-server-decouple-20261122/agy-carbon-design-20261123.md
+?? agents/libos-server-decouple-20261122/agy-carbon-design-brief-20261123.md
+?? agents/libos-server-decouple-20261122/agy-carbon-design2-20261125.md
+?? agents/libos-server-decouple-20261122/agy-carbon-design2-brief-20261125.md
+?? agents/libos-server-decouple-20261122/agy-carbon-greenfield-20261123.md
+?? agents/libos-server-decouple-20261122/agy-carbon-greenfield-brief-20261123.md
+?? agents/libos-server-decouple-20261122/direction-carbon-greenfield-20261123.md
+?? agents/libos-server-decouple-20261122/plan.md
+?? scripts/performance/libos-collect-end-to-end.mjs
+?? scripts/performance/libos-collect-end-to-end.test.mjs
+?? worktree/

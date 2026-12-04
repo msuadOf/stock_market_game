@@ -16,21 +16,47 @@ export async function startProductPool(settings, options) {
 export async function startPool(settings, owner, { signal, observe, releaseOwner } = {}) {
   settings = { ...settings, width: settings.width ?? navigator.hardwareConcurrency,
     lifecycle: new Int32Array(new SharedArrayBuffer(4)) };
-  let worker, channel, cancel, released = false;
+  let worker, channel, cancel, releasePromise, initialized = false, workerClosed = false, controlFailed = false, finishing;
   const abort = () => cancel(signal.reason);
   function release() {
-    if (released) return;
-    released = true;
+    // 所有路径共享同一次清理；后到调用方也必须等待同一结果。
+    if (!releasePromise) releasePromise = cleanup();
+    return releasePromise;
+  }
+  async function cleanup() {
     signal?.removeEventListener("abort", abort);
-    try {
-      channel?.port2.close();
-      worker?.terminate();
-    } finally {
-      owner = undefined;
-      const disposeOwner = releaseOwner;
-      releaseOwner = undefined;
-      disposeOwner?.();
+    const errors = [];
+    try { channel?.port2.close(); } catch (cause) { errors.push(cause); }
+    // 父 Worker 被终止不会自动终止其子 Worker；先由 Control 终止自己创建的整组执行器。
+    if (worker && initialized && !workerClosed && !controlFailed) {
+      let timer;
+      try {
+        const acknowledged = new Promise((resolve, reject) => {
+          const receive = ({ data }) => {
+            if (data?.aborted !== true) return;
+            worker.removeEventListener("message", receive);
+            clearTimeout(timer);
+            resolve();
+          };
+          worker.addEventListener("message", receive);
+          timer = setTimeout(() => {
+            worker.removeEventListener("message", receive);
+            reject(new Error("Control Worker 未确认 executor 终止"));
+          }, 1000);
+        });
+        worker.postMessage({ abort: true });
+        await acknowledged;
+      } catch (cause) { errors.push(cause); }
+      finally { clearTimeout(timer); }
     }
+    // ack 超时或 Control 已不可信也必须尝试物理终止父 Worker。
+    try { worker?.terminate(); } catch (cause) { errors.push(cause); }
+    owner = undefined;
+    const disposeOwner = releaseOwner;
+    releaseOwner = undefined;
+    try { disposeOwner?.(); } catch (cause) { errors.push(cause); }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, "池清理失败");
   }
   try {
     signal?.throwIfAborted();
@@ -42,48 +68,67 @@ export async function startPool(settings, owner, { signal, observe, releaseOwner
     const ready = new Promise((resolve, reject) => {
       cancel = reject;
       signal?.addEventListener("abort", abort, { once: true });
-      worker.onmessage = ({ data }) => data.ready ? resolve() : reject(new Error(data.fatal ?? data.error));
-      worker.onerror = (event) => reject(new Error(event.message));
+      worker.onmessage = ({ data }) => {
+        if (data.ready) resolve();
+        else { controlFailed = true; reject(new Error(data.fatal ?? data.error)); }
+      };
+      worker.onerror = (event) => { controlFailed = true; reject(new Error(event.message)); };
     });
-    worker.onmessageerror = () => cancel(new Error("无法解码 Control Worker 消息"));
+    worker.onmessageerror = () => { controlFailed = true; cancel(new Error("无法解码 Control Worker 消息")); };
     worker.postMessage({ settings, port: channel.port1 }, [channel.port1]);
+    initialized = true;
     await ready;
     let fail, closeReply, closeError;
     const terminated = new Promise((_, reject) => { fail = reject; });
     terminated.catch(() => {});
-    const report = (error) => {
-      if (closeError) return;
+    const report = (error, signalDeath = false) => {
+      if (finishing) return finishing;
       Atomics.or(settings.lifecycle, 0, CLOSED);
       closeError = error;
+      const message = error instanceof Error ? error.message : String(error);
       try { owner?.libos_pal_pool_failed(); }
-      catch (cause) { closeError = new AggregateError([closeError, cause], error.message); }
-      try { release(); }
-      catch (cause) { closeError = new AggregateError([closeError, cause], error.message); }
-      fail(closeError);
-      closeReply?.reject(closeError);
+      catch (cause) { closeError = new AggregateError([closeError, cause], message); }
+      // 先排队池故障，再发布 DEAD，保证 supervisor 的首个根因是 WASM_POOL_FATAL。
+      if (signalDeath) {
+        try { owner?.libos_pal_signal_death(); }
+        catch (cause) { closeError = new AggregateError([closeError, cause], message); }
+      }
+      finishing = (async () => {
+        try { await release(); }
+        catch (cause) { closeError = new AggregateError([closeError, cause], message); }
+        fail(closeError);
+        closeReply?.reject(closeError);
+      })();
+      return finishing;
     };
     cancel = report;
     // error 和 fatal 都不能依赖出错的 Control Worker 再进一次 WASM。
-    worker.onerror = (event) => report(new Error(event.message));
+    worker.onerror = (event) => { controlFailed = true; report(new Error(event.message)); };
     worker.onmessage = ({ data }) => {
       if (data.lifecycle) { observe?.(data.lifecycle); return; }
-      if (data.closed) closeReply?.resolve(data.stats);
-      else report(new Error(data.fatal ?? data.error ?? "未知 Control 消息"));
+      if (data.closed) { workerClosed = true; closeReply?.resolve(data.stats); }
+      else { controlFailed = true; report(new Error(data.fatal ?? data.error ?? "未知 Control 消息"), data.signalDeath === true); }
     };
     let closed;
     return { settings, port: channel.port2, terminated, close() {
+      if (finishing) return finishing.then(() => { throw closeError; });
       if (closeError) return Promise.reject(closeError);
       if (!closed) {
         closed = new Promise((resolve, reject) => {
           closeReply = { resolve, reject };
           Atomics.or(settings.lifecycle, 0, CLOSED);
           worker.postMessage({ close: true });
-        }).finally(release);
+        });
+        closed = closed.then(async stats => { await release(); return stats; }, async error => {
+          try { await release(); }
+          catch (cause) { throw new AggregateError([error, cause], error.message); }
+          throw error;
+        });
       }
       return closed;
     } };
   } catch (error) {
-    try { release(); }
+    try { await release(); }
     catch (cause) { throw new AggregateError([error, cause], "池启动失败且清理失败"); }
     throw error;
   }

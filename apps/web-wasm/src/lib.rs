@@ -1499,26 +1499,16 @@ pub fn verification_facade_spawn_death(mode: u32) -> Result<u32, JsValue> {
     if mode > 2 {
         return Err(JsValue::from_str("未知 death fixture"));
     }
-    let handle = libos::thread_facade::Builder::new()
-        .name("verification-death".to_owned())
-        .spawn(move || -> u32 {
-            match mode {
-                0 => panic!("真实 Worker panic 消息"),
-                1 => std::panic::panic_any(String::from("动态 payload")),
-                2 => core::arch::wasm32::unreachable(),
-                _ => unreachable!(),
-            }
-        })
-        .map_err(|error| JsValue::from_str(&format!("verification death spawn 失败：{error}")))?;
-    let index = u32::MAX; // R+C 句柄没有 arena 槽号。
     FACADE_VERIFY_HANDLES.with(|slot| {
-        let mut store = slot.borrow_mut();
-        if store.is_some() {
+        if slot.borrow().is_some() {
             return Err(JsValue::from_str("verification death：已有在途句柄"));
         }
-        *store = Some(handle);
-        Ok(index)
-    })
+        Ok(())
+    })?;
+    libos::thread_facade::verification_spawn_detached_death(mode)
+        .map_err(|error| JsValue::from_str(&error))?;
+    FACADE_VERIFY_DEATH.with(|slot| *slot.borrow_mut() = Some(mode));
+    Ok(u32::MAX) // R+C 句柄没有 arena 槽号。
 }
 
 /// 验证：发起一次槽协议 spawn（请求者侧 H1-H5），返回 join 句柄索引。
@@ -1644,6 +1634,19 @@ pub fn verification_facade_probe() -> Result<JsValue, JsValue> {
 #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
 #[wasm_bindgen]
 pub fn verification_facade_join() -> Result<u32, JsValue> {
+    if let Some(_mode) = FACADE_VERIFY_DEATH.with(|slot| slot.borrow_mut().take()) {
+        let deadline = libos::clock::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            if let Some((code, _, _)) = libos::thread_facade::verification_pool_fault() {
+                let kind = if code == 4 { "HARDTRAP" } else { "PANIC" };
+                return Err(JsValue::from_str(&format!("FACADE_DEAD_{kind}:0x{code:X}")));
+            }
+            if libos::clock::Instant::now() >= deadline {
+                return Err(JsValue::from_str("verification death 等待池故障超时"));
+            }
+            libos::thread_facade::sleep_current(std::time::Duration::from_millis(1));
+        }
+    }
     let handle = FACADE_VERIFY_HANDLES.with(|slot| slot.borrow_mut().take());
     let handle = handle.ok_or_else(|| JsValue::from_str("verification_facade_join：无在途句柄"))?;
     handle
@@ -1655,6 +1658,11 @@ pub fn verification_facade_join() -> Result<u32, JsValue> {
 thread_local! {
     static FACADE_VERIFY_HANDLES: RefCell<Option<libos::thread_facade::JoinHandle<u32>>> =
         const { RefCell::new(None) };
+}
+
+#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+thread_local! {
+    static FACADE_VERIFY_DEATH: RefCell<Option<u32>> = const { RefCell::new(None) };
 }
 
 #[cfg(all(target_family = "wasm", feature = "verification-harness"))]

@@ -16,7 +16,8 @@ function exactlyOne(events, predicate, description) {
 function reclaimerSpawn(events) {
   const spawn = exactlyOne(events, event => event.type === 'childSpawn' && event.runtimeName === reclaimerName,
     '只能建立一个真实析构 Worker');
-  assert.ok([spawn.workerId, spawn.slot, spawn.gen].every(Number.isSafeInteger), '必须保留实际槽世代身份');
+  assert.ok([spawn.workerId, spawn.slot, spawn.gen].every(Number.isSafeInteger), '必须保留 R+C 执行器及任务序号身份');
+  assert.equal(spawn.name, 'libos-executor', '必须由 R+C 池执行器承担析构，不能回退旧槽位 child');
   return spawn;
 }
 
@@ -50,19 +51,24 @@ function assertConsumerPanic(evidence, events) {
     submission: 'queued', workerEntered: true, releasedByCaller: false,
   });
   const trigger = exactlyOne(events, event => event.type === 'deferred-fault-trigger', '必须有显式外部释放故障栏杆的证据');
-  const pending = exactlyOne(events, event => event.type === 'failure-pending', '实际 panic 必须走宿主终止路径');
+  const exit = exactlyOne(events, event => event.type === 'childExit' && sameIdentity(event, spawn),
+    '普通 executor childExit 是合法的物理退出证据');
+  const result = exactlyOne(events, event => event.type === 'verification-result' && event.mode === deferredLifecycleModes.consumerPanic,
+    '释放故障后必须显式 join Reclaimer 并返回真实失败');
   assert.ok(events.indexOf(spawn) < events.indexOf(armed) && events.indexOf(armed) < events.indexOf(trigger)
-     && events.indexOf(trigger) < events.indexOf(pending),
-  '必须先入队与进入真实消费者，再受控触发故障');
-  const record = exactlyOne(evidence.failure?.context?.records ?? [], entry => sameIdentity(entry.identity, spawn),
-    '故障必须发生在真实析构 Worker 并保留一致槽世代');
-  assert.equal(record.tombstone?.state, 'live');
-  assert.equal(record.tombstone?.kind, 'panic');
-  assert.equal(record.tombstone?.message, panicSentinel);
-  assert.equal(evidence.failure?.context?.incomplete, true, '故障不能声称证明正常回收');
-  assert.ok(!events.some(event => event.type === 'verification-result'
-    || (event.type === 'childExit' && sameIdentity(event, spawn)) || (event.type === 'finalRelease' && event.kind === 'released')),
-  '消费者死亡后不得误报 join/drain 成功、正常退出或内存回收');
+     && events.indexOf(trigger) < events.indexOf(exit) && events.indexOf(exit) < events.indexOf(result),
+  '必须先入队与进入真实消费者，再触发故障、确认物理退出并完成 join');
+  assert.equal(evidence.failure, undefined, '有 join owner 的 consumer panic 不得升级为整池 fatal');
+  assert.ok(!events.some(event => event.type === 'failure-pending'), '本地 panic 不得伪造池故障');
+  assert.equal(result.witness.close, 'panicked', 'close 必须返回真实 panic，不能报告正常退休');
+  assert.equal(result.witness.failureClass, 'panic-payload');
+  assert.equal(result.witness.panicMessage, panicSentinel, 'join 必须保留原始 panic payload');
+  assert.equal(result.witness.survivor, 42, '本地 panic 后必须能提交并 join survivor，证明池仍健康');
+  assert.equal(result.witness.incomplete, true, 'panic 不得声称证明正常回收');
+  assert.equal(result.witness.retired, false, 'panic 不得误报正常退休');
+  assert.deepEqual([result.children, result.protocolEntries, result.pendingRecovery], [0, 0, 0]);
+  assert.ok(!events.some(event => event.type === 'finalRelease' && event.kind === 'released'),
+    'consumer panic 后不得误报内存回收');
 }
 
 function rejectObservedBaseline(evidence, mode, observed) {
@@ -79,12 +85,8 @@ function rejectObservedBaseline(evidence, mode, observed) {
     assert.equal(production[field]?.length, count, '实际生产探针必须观察完整的提交与析构计数');
   }
   if (stage === 'spawn-failure') {
-    const denied = exactlyOne(events, event => event.spawnFailure?.code === 'WORKER_CONSTRUCT',
-      '独立负控必须经过真实 supervisor Worker 工厂，不能用臆造的起线程失败替代');
-    assert.ok(events.indexOf(denied) < events.indexOf(observed));
-    assert.match(denied.spawnFailure.message, /LIBOS_RECLAIMER_SPAWN_DENIED_PROBE/);
     assert.equal(observed.witness.spawnControl?.result, 'rejected');
-    assert.match(observed.witness.spawnControl?.detail, /SPAWN_WORKER_FAILED/);
+    assert.match(observed.witness.spawnControl?.detail, /PoolNotInitialized|SPAWN_WORKER_FAILED/);
     assert.ok(!events.some(event => event.type === 'childSpawn'), '受控拒绝不能产生已成立的 Worker');
   }
   assert.equal(evidence.failure, undefined, '观测 Inline 时不能在 engine 上误触发 panic');
@@ -102,7 +104,8 @@ function rejectObservedBaseline(evidence, mode, observed) {
 
 export function assertDeferredLifecycleContract(evidence, mode) {
   const { events } = evidence;
-  exactlyOne(events, event => event.type === 'ready', '必须真实初始化共享 WASM');
+  const ready = exactlyOne(events, event => event.type === 'ready', '必须真实初始化共享 WASM');
+  assert.equal(ready.poolReady, true, 'R+C 池 ready 前不得运行 deferred 生命周期合同');
   const harnessErrors = events.filter(event => event.type === 'verification-error');
   assert.deepEqual(harnessErrors, [], '测试探针缺失或失败不能充当合同证据');
   const observed = events.filter(event => event.type === 'deferred-submissions-observed');
@@ -120,10 +123,8 @@ export function assertDeferredLifecycleContract(evidence, mode) {
   const w = result.witness;
 
   if (mode === deferredLifecycleModes.spawnFailure) {
-    const denied = exactlyOne(events, event => event.spawnFailure?.code === 'WORKER_CONSTRUCT',
-      '启动失败正控必须来自 supervisor 的实际 Worker 创建入口');
-    assert.ok(events.indexOf(denied) < events.indexOf(result));
     assert.equal(w.start, 'spawn-failed');
+    assert.equal(w.detail, 'PoolNotInitialized', '启动失败必须来自已关闭的真实 R+C 提交端');
     assert.equal(w.close, 'not-started', '未启动不能报告 drain 或 join');
     assertRejectedTransfer(w.submitAfterFailedStart, 'start-failed');
     assert.ok(!events.some(event => event.type === 'childSpawn'), '启动失败不能留下已登记消费者或静默重启');

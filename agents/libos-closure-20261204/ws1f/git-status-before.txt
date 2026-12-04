@@ -1,0 +1,58 @@
+ M AGENTS.md
+ M ROLE.md
+ D agents/development-main/branch-convergence-2026-11-01/model-policy.md
+ M agents/libos-generic-refactor-20261118/incidents-20261118.md
+ D agents/libos-generic-refactor-20261118/l0-model-deviation-20261118.md
+ D agents/libos-generic-refactor-20261118/l0-model-ruling-request-20261118.md
+ M agents/libos-generic-refactor-20261118/l0-rulings-20261118.md
+ M agents/wasm-tombstone-followup/browser-fixture/README.md
+ M agents/wasm-tombstone-followup/browser-fixture/deferred-contract.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/deferred-contract.test.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/deferred-lifecycle-contract.test.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/engine.ts
+ M agents/wasm-tombstone-followup/browser-fixture/join-lifecycle-contract.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/join-lifecycle-engine.ts
+ M agents/wasm-tombstone-followup/browser-fixture/join-lifecycle-main.ts
+ M agents/wasm-tombstone-followup/browser-fixture/main.ts
+ M agents/wasm-tombstone-followup/browser-fixture/run.mjs
+ M agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs
+ M apps/web-wasm/src/deferred_lifecycle_verification.rs
+ M apps/web-wasm/src/lib.rs
+ M apps/web/src/host/facade-engine-handshake.test.ts
+ M memory/MEMORY.md
+ M memory/feedback_architecture_not_sacrificed.md
+ M memory/feedback_collaboration_mode.md
+ D memory/feedback_haiku_for_mechanical.md
+ D memory/feedback_native_subagent_models.md
+ M memory/feedback_verify_before_reject.md
+ M memory/project_npc_grouping_relaxed_latency.md
+ D memory/project_team_operating_model.md
+ M memory/project_wasm_thread_abstraction.md
+ D memory/reference_subagent_model_routing.md
+ M packages/libos/browser/facade-primary-handshake.ts
+ M packages/libos/browser/pal-control.mjs
+ M packages/libos/browser/pal-pool.mjs
+ M packages/libos/src/pal/contracts.rs
+ M packages/libos/src/pal/wasm_pool/thread.rs
+ M packages/libos/src/thread_facade.rs
+ M packages/libos/src/wasm_tombstone.rs
+ M packages/libos/tests/pal-browser/adapter.mjs
+ M scripts/libos-browser-fixture-api.test.mjs
+ M scripts/performance/libos-collect-performance.mjs
+ M scripts/wasm-panic/patch-std.test.mjs
+?? agents/libos-closure-20261204/
+?? agents/libos-closure-audit-20261204/
+?? agents/libos-endtoend-collector-20261122/
+?? agents/libos-server-decouple-20261122/agy-carbon-design-20261123.md
+?? agents/libos-server-decouple-20261122/agy-carbon-design-brief-20261123.md
+?? agents/libos-server-decouple-20261122/agy-carbon-design2-20261125.md
+?? agents/libos-server-decouple-20261122/agy-carbon-design2-brief-20261125.md
+?? agents/libos-server-decouple-20261122/agy-carbon-greenfield-20261123.md
+?? agents/libos-server-decouple-20261122/agy-carbon-greenfield-brief-20261123.md
+?? agents/libos-server-decouple-20261122/direction-carbon-greenfield-20261123.md
+?? agents/libos-server-decouple-20261122/plan.md
+?? agents/wasm-tombstone-followup/browser-fixture/join-lifecycle-contract.test.mjs
+?? scripts/performance/libos-collect-end-to-end.mjs
+?? scripts/performance/libos-collect-end-to-end.test.mjs
+?? worktree/

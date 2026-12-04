@@ -1,6 +1,8 @@
 import * as glue from './pkg/web_wasm.js';
 import { bindFacadeThreadEnvironment, installFacadeSlotLayout } from '../../../apps/web/src/host/engine-clock-env.ts';
-import { createFacadeSharedMemory, instantiateFacadeModule } from '../../../apps/web/src/host/facade-wasm-module.ts';
+import { instantiateFacadeModule } from '../../../apps/web/src/host/facade-wasm-module.ts';
+import { createFacadeSharedMemory } from '../../../packages/libos/browser/facade-wasm-module.ts';
+import { createFacadePrimaryHandshake } from '../../../apps/web/src/host/facade-engine-handshake.ts';
 let mode = 0;
 let fixture = 'child-death';
 // 仅验证制品暴露这个入口；正式 WASM 包不得用来跑本场景。
@@ -15,20 +17,28 @@ self.onmessage = async ({data}) => {
   if (data.type === 'start') {
     mode = data.mode;
     fixture = data.fixture;
-    const memory = createFacadeSharedMemory({isolated: self.crossOriginIsolated});
-    bindFacadeThreadEnvironment({memory, role:'primary', postControl: message => data.controlPort.postMessage(message)});
+    const handshake = createFacadePrimaryHandshake({port:data.controlPort,onFailure(error) { throw error; }});
+    // 夹具无需产品 64MiB 初始分配；8MiB 内可由主线程完成池所有权预检。
+    const memory = createFacadeSharedMemory({isolated: self.crossOriginIsolated, initialPages:128, maximumPages:16384});
+    await handshake.registerMemory(memory);
+    bindFacadeThreadEnvironment({memory, role:'primary', postControl:handshake.postControl});
     const module = await WebAssembly.compileStreaming(fetch('/agents/wasm-tombstone-followup/browser-fixture/pkg/web_wasm_bg.wasm'));
     instantiateFacadeModule(glue, module, memory);
     const primary = glue.wasm_tombstone_init_primary();
+    await handshake.registerDeath(primary);
     glue.facade_slot_init(8);
     const layout = glue.facade_slot_layout();
     installFacadeSlotLayout(layout);
     glue.init_wasm_wait(0, 0, 100, 1000);
     const waitDeath = glue.wasm_wait_death_layout();
-    self.postMessage({type:'ready',module,memory,layout,waitDeath,primary});
+    await handshake.configure({module,memory,layout,diagnostics:false}, undefined, waitDeath);
+    handshake.assertPoolConfigured();
+    // configure 的回复只在 R+C 池预热完成后送达；合同随后自行启动真实 Reclaimer。
+    self.postMessage({type:'ready',poolReady:true});
   } else if (data.type === 'deferred-fault-go' && fixture === 'deferred-lifecycle' && mode === 3) {
     try {
-      deferredLifecycleProbe('release-consumer-panic');
+      const witness = JSON.parse(deferredLifecycleProbe('release-consumer-panic'));
+      self.postMessage({type:'verification-result',mode,witness});
     } catch (error) {
       self.postMessage({type:'verification-error',message:String(error)});
     }

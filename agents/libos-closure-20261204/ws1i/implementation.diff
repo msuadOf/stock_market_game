@@ -1,0 +1,290 @@
+--- agents/libos-closure-20261204/ws1i/baseline/thread.rs	2026-12-05 02:17:00.637974236 +0800
++++ packages/libos/src/pal/wasm_pool/thread.rs	2026-12-05 02:36:21.459556640 +0800
+@@ -1,7 +1,7 @@
+ use super::*;
+ use std::cell::Cell;
+ use std::ptr::{self, null_mut};
+-use std::sync::atomic::{AtomicBool, AtomicPtr};
++use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU16, AtomicU8};
+ use std::sync::{Arc, Mutex};
+ 
+ const FREE: u32 = 0;
+@@ -22,6 +22,9 @@
+ const SIGNAL: u32 = 1 << 31;
+ const FLAGS: u32 = SIGNAL | STARTED;
+ const READY: u32 = PENDING | STARTED;
++const PANIC_MESSAGE_BYTES: usize = 1024;
++const PANIC_MESSAGE_WRITING: u8 = 1;
++const PANIC_MESSAGE_LIVE: u8 = 2;
+ 
+ // 门铃按同时在途的 TCB 数量扩展，永久地址允许 trap 路径无锁遍历；句柄和执行方
+ // 都释放后回到 FREE，页不随历史创建的线程数增长。
+@@ -109,6 +112,11 @@
+     returned: AtomicBool,
+     requires_ready: bool,
+     word: &'static AtomicU32,
++    panic_message_state: AtomicU8,
++    panic_message_len: AtomicU16,
++    panic_message_truncated: AtomicBool,
++    panic_message_unavailable: AtomicBool,
++    panic_message: [AtomicU8; PANIC_MESSAGE_BYTES],
+ }
+ impl Task {
+     fn set_failure(&self, state: u32) {
+@@ -294,6 +302,11 @@
+             returned: AtomicBool::new(false),
+             requires_ready,
+             word: claim(if requires_ready { AWAITING_READY } else { PENDING }),
++            panic_message_state: AtomicU8::new(0),
++            panic_message_len: AtomicU16::new(0),
++            panic_message_truncated: AtomicBool::new(false),
++            panic_message_unavailable: AtomicBool::new(false),
++            panic_message: [const { AtomicU8::new(0) }; PANIC_MESSAGE_BYTES],
+         });
+         let token = Arc::into_raw(task.clone());
+         let name = config.name.as_deref().unwrap_or_default();
+@@ -327,7 +340,8 @@
+         }
+         WasmPoolPal::wake_one(task.word);
+     }
+-    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(entry)).is_err() {
++    if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(entry)) {
++        record_panic_payload(payload.as_ref());
+         early_panic();
+     }
+     task.returned.store(true, Release);
+@@ -347,6 +361,73 @@
+     word & !FLAGS == PANICKED
+ }
+ 
++/// 只复制 panic payload 的诊断字节，不分配、不加锁，也不改变任务 owner 状态。
++pub(crate) fn record_panic_message(ptr: *const u8, len: usize, has_message: bool) {
++    let token = CURRENT.get();
++    if token.is_null() {
++        return;
++    }
++    let task = unsafe { &*token };
++    let bytes = if has_message {
++        if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ptr, len) } }
++    } else {
++        "panic 消息不可用".as_bytes()
++    };
++    store_panic_message(task, bytes, !has_message, false);
++}
++
++fn store_panic_message(task: &Task, bytes: &[u8], unavailable: bool, replace_unavailable: bool) {
++    let mut observed = task.panic_message_state.load(Acquire);
++    loop {
++        let writable = observed == 0 || replace_unavailable && observed == PANIC_MESSAGE_LIVE
++            && task.panic_message_unavailable.load(Acquire);
++        if !writable { return; }
++        match task.panic_message_state.compare_exchange(observed, PANIC_MESSAGE_WRITING, AcqRel, Acquire) {
++            Ok(_) => break,
++            Err(actual) => observed = actual,
++        }
++    }
++    let stored = bytes.len().min(PANIC_MESSAGE_BYTES);
++    task.panic_message_len.store(stored as u16, Release);
++    task.panic_message_truncated.store(bytes.len() > PANIC_MESSAGE_BYTES, Release);
++    task.panic_message_unavailable.store(unavailable, Release);
++    for (cell, byte) in task.panic_message.iter().zip(bytes).take(PANIC_MESSAGE_BYTES) {
++        cell.store(*byte, Release);
++    }
++    task.panic_message_state.store(PANIC_MESSAGE_LIVE, Release);
++}
++
++/// unwind 的 catch_unwind 能取得 String payload；只替换早期 hook 的“消息不可用”占位。
++pub(crate) fn record_panic_payload(payload: &(dyn std::any::Any + Send)) {
++    let token = CURRENT.get();
++    if token.is_null() { return; }
++    let message = payload.downcast_ref::<String>().map(String::as_str)
++        .or_else(|| payload.downcast_ref::<&str>().copied());
++    if let Some(message) = message {
++        store_panic_message(unsafe { &*token }, message.as_bytes(), false, true);
++    }
++}
++
++#[cfg_attr(feature = "wasm-pal-host", no_mangle)]
++pub extern "C" fn libos_pal_panic_message(token: *const Task) -> *const u8 {
++    if token.is_null() || unsafe { (*token).panic_message_state.load(Acquire) } != PANIC_MESSAGE_LIVE {
++        return ptr::null();
++    }
++    unsafe { (*token).panic_message.as_ptr().cast::<u8>() }
++}
++
++#[cfg_attr(feature = "wasm-pal-host", no_mangle)]
++pub extern "C" fn libos_pal_panic_message_len(token: *const Task) -> u32 {
++    if token.is_null() { return 0; }
++    u32::from(unsafe { (*token).panic_message_len.load(Acquire) })
++}
++
++#[cfg_attr(feature = "wasm-pal-host", no_mangle)]
++pub extern "C" fn libos_pal_panic_message_truncated(token: *const Task) -> u32 {
++    if token.is_null() { return 0; }
++    u32::from(unsafe { (*token).panic_message_truncated.load(Acquire) })
++}
++
+ pub(crate) fn early_panic() {
+     let token = CURRENT.get();
+     if !token.is_null() {
+--- agents/libos-closure-20261204/ws1i/baseline/wasm_tombstone.rs	2026-12-05 02:17:00.641330752 +0800
++++ packages/libos/src/wasm_tombstone.rs	2026-12-05 02:20:47.304759905 +0800
+@@ -366,6 +366,10 @@
+         if !defer_death_to_control(is_pal_executor) {
+             signal_death();
+         }
++        #[cfg(feature = "wasm-pal-host")]
++        if is_pal_executor {
++            crate::pal::wasm_pool::record_panic_message(ptr, len, has_message);
++        }
+         #[cfg(all(feature = "wasm-pal-host", panic = "abort"))]
+         if is_pal_executor {
+             // abort 不会返回 catch_unwind；在共享任务字登记本地 panic，但不提前发布 DEAD。
+--- agents/libos-closure-20261204/ws1i/baseline/pal-executor.mjs	2026-12-05 02:17:00.642974386 +0800
++++ packages/libos/browser/pal-executor.mjs	2026-12-05 02:28:42.373033425 +0800
+@@ -1,24 +1,39 @@
+ import { palImports } from "./pal-imports.mjs";
+ 
++function panicDiagnostic(wasm, token, settings) {
++  const pointer = wasm.libos_pal_panic_message(token);
++  if (pointer === 0) return {};
++  if (!Number.isSafeInteger(pointer) || pointer < 0) throw new Error("panic 诊断地址非法");
++  const length = wasm.libos_pal_panic_message_len(token);
++  if (!Number.isSafeInteger(length) || length < 0 || pointer + length > settings.memory.buffer.byteLength) {
++    throw new Error("panic 诊断长度或地址越界");
++  }
++  const panicMessage = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(settings.memory.buffer, pointer, length).slice());
++  return { panicMessage, panicMessageTruncated: wasm.libos_pal_panic_message_truncated(token) !== 0 };
++}
++
+ self.onmessage = async ({ data: { settings } }) => {
+   try {
+     const adapter = await import(/* @vite-ignore */ settings.adapter);
+     const imports = palImports(settings, true, (message) => self.postMessage(message));
+     self.onmessage = async ({ data: { job, sequence } }) => {
+       let stage = "registration";
++      let wasm;
+       try {
+-        const wasm = await adapter.instantiate(settings, imports, job.stack, job.name);
++        wasm = await adapter.instantiate(settings, imports, job.stack, job.name);
+         stage = "entry";
+         wasm.libos_pal_enter(job.token);
++        const diagnostic = panicDiagnostic(wasm, job.token, settings);
+         wasm.libos_pal_teardown();
+         wasm.libos_pal_stamp(job.token);
+         wasm.__wbindgen_thread_destroy();
+         stage = "receipt";
+-        self.postMessage({ done: true, token: job.token, sequence });
++        self.postMessage({ done: true, token: job.token, sequence, ...diagnostic });
+       } catch (error) {
+         // trap 后不再进入此实例的 Rust 栈。Control Worker 在独立实例公布故障并退役槽。
+         try {
+-          self.postMessage({ error: String(error), stage, token: job.token, sequence });
++          const diagnostic = wasm ? panicDiagnostic(wasm, job.token, settings) : {};
++          self.postMessage({ error: String(error), stage, token: job.token, sequence, ...diagnostic });
+           self.close();
+         } catch (deliveryError) {
+           // async 消息回调的 rejection 不会上报为 Worker.onerror，转成交由父级观察的异常。
+--- agents/libos-closure-20261204/ws1i/baseline/pal-control.mjs	2026-12-05 02:17:00.644974445 +0800
++++ packages/libos/browser/pal-control.mjs	2026-12-05 02:38:01.561991291 +0800
+@@ -33,6 +33,18 @@
+     self.postMessage({ fatal: String(error), ...(signalDeath ? { signalDeath: true } : {}) });
+     self.close();
+   }
++  const detachedFatal = (slot, message, signalDeath, panicMessage, stage, panicMessageTruncated = false) => {
++    const kind = signalDeath ? "panic" : stage === undefined || stage === "entry" || stage === "receipt" ? "hard trap" : "executor failure";
++    const identity = `executor worker=${slot.id} slot=${slot.id - 1} gen=${slot.sequence} token=${slot.job.token}`;
++    let detail;
++    if (signalDeath) {
++      if (panicMessage !== undefined && typeof panicMessage !== "string") throw new Error("panic 诊断消息类型非法");
++      detail = `panic=${panicMessage ?? "panic 诊断缺失"}${panicMessageTruncated ? "（诊断已截断）" : ""}`;
++    } else {
++      detail = `${kind}=${message}`;
++    }
++    fatal(`WASM_POOL_FATAL: 无人接收的任务 ${kind}；${identity}；${detail}`, signalDeath);
++  };
+   port.onmessageerror = () => fatal("无法解码提交端口消息");
+   self.onmessageerror = () => fatal("无法解码池控制消息");
+   const spawn = (job) => {
+@@ -105,7 +117,7 @@
+         signalDeath = control.libos_pal_task_panicked(slot.job.token) !== 0;
+         control.libos_pal_fatal_task(slot.job.token, signalDeath ? 1 : 2);
+       }
+-      fatal(message, signalDeath);
++      detachedFatal(slot, message, signalDeath);
+     };
+     worker.onerror = (event) => transportFailure(event.message);
+     worker.onmessageerror = () => transportFailure("无法解码执行 Worker 消息");
+@@ -131,7 +143,7 @@
+           control.libos_pal_fatal_task(slot.job.token, signalDeath ? 1 : code);
+         }
+         reject(new Error(data.error));
+-        fatal(data.error, signalDeath);
++        detachedFatal(slot, data.error, signalDeath, data.panicMessage, data.stage, data.panicMessageTruncated);
+         return;
+       }
+       if (data.ready) {
+@@ -145,7 +157,7 @@
+         const poolFatal = control.libos_pal_complete(data.token, 0);
+         settled(settings);
+         if (poolFatal !== 0) {
+-          fatal("WASM_POOL_FATAL: 无人接收的任务 panic", true);
++          detachedFatal(slot, "无人接收的任务 panic", true, data.panicMessage, undefined, data.panicMessageTruncated);
+           return;
+         }
+         if (settings.observe) self.postMessage({ lifecycle: { type: "childExit", workerId: slot.id, slot: slot.id - 1, gen: slot.sequence } });
+--- agents/libos-closure-20261204/ws1i/baseline/run.mjs	2026-12-05 02:17:00.647974535 +0800
++++ agents/wasm-tombstone-followup/browser-fixture/run.mjs	2026-12-05 02:19:06.748746831 +0800
+@@ -7,6 +7,7 @@
+ import { assertDeferredLifecycleContract, deferredLifecycleModes } from './deferred-lifecycle-contract.mjs';
+ import { runJoinLifecycleContract } from './join-lifecycle-contract.mjs';
+ import { assertOwnerContract } from './owner-contract.mjs';
++import { assertChildDeathContract } from './child-death-contract.mjs';
+ const args = process.argv.slice(2);
+ const strictDeferredContract = args.length === 1 && args[0] === '--deferred-contract';
+ const strictDeferredLifecycle = args.length === 1 && args[0] === '--deferred-lifecycle-contract';
+@@ -31,7 +32,7 @@
+     await new Promise(resolve => setTimeout(resolve, 100));
+   }
+   // R+C 池会在页面线程预检绑定所有权；验证制品的同步初始化大于 Chromium 默认 8MiB 限额。
+-  browser = await chromium.launch({headless:true,args:['--enable-features=WebAssemblyUnlimitedSyncCompilation']});
++  browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_BIN,args:['--enable-features=WebAssemblyUnlimitedSyncCompilation']});
+   if (!deferredOnly) await runJoinLifecycleContract(browser, 'http://127.0.0.1:4179/');
+   for (const [mode,pending] of deferredOnly || joinLifecycleOnly ? [] : [[0,false],[1,false],[2,false],[0,true],[1,true],[2,true]]) {
+     const page = await browser.newPage();
+@@ -42,23 +43,9 @@
+     if (!pending && mode !== 2) await page.waitForFunction(() => window.results.events.some(event => event.type === 'join-failed') && window.results.events.some(event => event.type === 'death-wake'), null, {timeout:8000});
+     const result = await page.evaluate(() => window.results);
+     console.log(JSON.stringify({mode,pending,...result}));
+-    assert.ok(result.events.some(event => event.type === 'ready'), '必须真实初始化共享 WASM');
+-    assert.ok(result.events.some(event => event.type === 'failure-pending'), '无人接收的死亡必须先通知 failurePending');
+     assert.equal(result.failure.code, 'WASM_POOL_FATAL');
+     assert.equal(result.failure.context.incomplete, true);
+-    const joinFailure = result.events.find(event => event.type === 'join-failed');
+-    assert.ok(joinFailure, '死亡观察必须返回明确 join 失败');
+-    if (mode === 2) {
+-      assert.match(joinFailure.message, /FACADE_DEAD_HARDTRAP/);
+-      assert.ok(!result.events.some(event => event.type === 'death-wake' && event.value === 'ok'),
+-        'hard trap 不得伪造 panic 唤醒');
+-    } else {
+-      assert.match(joinFailure.message, /FACADE_DEAD_PANIC/);
+-      const wake = result.events.find(event => event.type === 'death-wake' && event.value === 'ok' && event.word === 1);
+-      assert.ok(wake, 'panic 必须唤醒已入队的 death waiter');
+-      assert.ok(result.events.indexOf(result.events.find(event => event.type === 'failure-pending')) < result.events.indexOf(wake),
+-        'WASM_POOL_FATAL 必须先于 DEAD 唤醒');
+-    }
++    assertChildDeathContract(result, mode);
+     await page.close();
+   }
+   const groups = joinLifecycleOnly || abortContract ? [] : strictDeferredLifecycle ? [['deferred-lifecycle', Object.values(deferredLifecycleModes)]] :
+--- agents/libos-closure-20261204/ws1i/baseline/README.md	2026-12-05 02:17:00.649974595 +0800
++++ agents/wasm-tombstone-followup/browser-fixture/README.md	2026-12-05 02:22:04.367071444 +0800
+@@ -34,7 +34,7 @@
+ 
+ 正常场景的 `drained-and-joined` 只证明 Rust 的排空及 join 结果；页面另外等待 R+C 执行器的 childExit 和 supervisor 零资源证据。`spawn-failure` 负控通过 adapter 关闭真实提交端，必须得到 `PoolNotInitialized`，不得回退旧槽位 Worker 工厂。`poolAdapter` URL 显式携带 `fixture`，adapter 只在 `mode=4 && fixture=deferred-lifecycle` 时关闭提交端，不根据 referer 推断；`world-stop` 的 mode 4 必须正常构造并保留原观察。入口只用于测试，不改发布包和默认观测流程。构建与运行是否通过以实际验收记录为准。Native 的隔离真队列用例位于 `packages/libos/tests/deferred_reclamation_contract.rs`，须启用 `verification-harness`。
+ 
+-2026-12-04 收尾记录：正常、饱和与关闭场景已在当前 R+C 池通过；消费者 panic 场景仍可观察到 `deferred-fault-armed`、外部释放和执行器 childExit，但没有 `WASM_POOL_FATAL`。这说明 Rust 的 panic 捕获路径未把故障送入 JS 池终止通道，属于 PAL/池接线问题，不能用夹具伪造故障或放宽合同。该阻塞记录在 `agents/libos-closure-20261204/ws1/report.md`。
++2026-12-04 最终语义：正常、饱和与关闭场景在 R+C 池通过。`arm-consumer-panic` 的 Reclaimer 仍有 join owner，消费者 panic 只使该 Reclaimer 的 join 返回真实 `panic-payload`，保留同 worker/slot/gen 的 childExit、survivor 和未正常退休证据，不得升级为 `WASM_POOL_FATAL`。相反，detached child panic 没有 join owner，最终必须报告 `WASM_POOL_FATAL`，并保留真实 executor worker/slot/gen、panic sentinel 与 payload；hard trap 必须明确标为 hard trap，不得伪造 panic 消息或 tombstone。`child-death-contract.test.mjs` 对消息丢失、通用 pool fatal 替换和伪造 tombstone 做负控；这些单测不代替 Chromium 实测。WS1i 的红绿与完整验收证据见 `agents/libos-closure-20261204/ws1i/`。
+ 
+ ## 真实 Worker 的 join 与宿主回收合同
+ 

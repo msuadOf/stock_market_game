@@ -441,6 +441,44 @@ mod wasm_impl {
         Platform::available_parallelism().map_err(|error| io::Error::other(format!("{error:?}")))
     }
 
+    /// 验证专用：观察 R+C 池故障根因，不创建任务所有者。
+    #[cfg(feature = "verification-harness")]
+    #[doc(hidden)]
+    pub fn verification_pool_fault() -> Option<(u16, u64, u32)> {
+        use crate::pal::{Platform, RawFault};
+        Platform::poll().map(|fault| (fault.code.0, fault.thread_id, fault.cascade))
+    }
+
+    /// 验证专用：创建无 join owner 的 RawThread 故障任务，并先 drop 句柄再放行。
+    #[cfg(feature = "verification-harness")]
+    #[doc(hidden)]
+    pub fn verification_spawn_detached_death(mode: u32) -> Result<(), String> {
+        use crate::pal::{Platform, RawThread, RawThreadConfig};
+
+        let (release, released) = std::sync::mpsc::channel();
+        let handle = Platform::spawn(
+            RawThreadConfig {
+                name: Some("verification-death".to_owned()),
+                stack_size: None,
+            },
+            Box::new(move || {
+                released.recv().expect("verification death 释放栏杆");
+                match mode {
+                    0 => panic!("真实 Worker panic 消息"),
+                    1 => std::panic::panic_any(String::from("动态 payload")),
+                    2 => core::arch::wasm32::unreachable(),
+                    _ => unreachable!("未知 verification death 模式"),
+                }
+            }),
+        )
+        .map_err(|error| format!("verification death spawn 失败：{error:?}"))?;
+        drop(handle);
+        release
+            .send(())
+            .map_err(|_| "verification death 任务提前断开".to_owned())?;
+        Ok(())
+    }
+
     /// 布局信息（宿主监督者建 Int32Array 视图用；wasm32 地址 u32）。
     pub struct FacadeLayoutInfo {
         pub base_addr: u32,
@@ -470,6 +508,9 @@ pub use wasm_impl::{
     bind_tombstone_publisher, child_trampoline, facade_layout, init_tombstone_primary,
     init_wasm_facade, Builder, JoinHandle,
 };
+#[cfg(all(target_family = "wasm", feature = "verification-harness"))]
+#[doc(hidden)]
+pub use wasm_impl::{verification_pool_fault, verification_spawn_detached_death};
 
 #[cfg(test)]
 mod tests {

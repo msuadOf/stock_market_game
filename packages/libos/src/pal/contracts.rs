@@ -86,6 +86,12 @@ pub fn pal_case(case: u32) -> u32 {
             let h = spawn(|| panic!("PAL 合同注入"));
             let id = h.thread_id();
             assert!(matches!(h.join(), Err(RawJoinFailure::Panicked(f)) if f.thread_id == id));
+            #[cfg(target_family = "wasm")]
+            {
+                assert_eq!(Platform::poll(), None, "有 join owner 的 panic 不得升级为整池故障");
+                let survivor = spawn(|| {});
+                assert!(survivor.join().is_ok(), "本地 panic 后池必须继续执行任务");
+            }
         }
         4 => {
             let h = spawn(|| {});
