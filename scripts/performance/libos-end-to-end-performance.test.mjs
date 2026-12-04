@@ -8,6 +8,9 @@ import { compareLibosEndToEndPerformance } from "./libos-end-to-end-performance.
 
 const H = "a".repeat(64);
 const GATES = ["throughputLossPct", "p50RisePct", "p95RisePct", "cpuPerTickRisePct"];
+const BATCH = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+const measurementId = (target, variant, index) =>
+  `${BATCH}/${target === "native" ? "11111111" : "22222222"}-1111-4111-8111-${String(index + 1).padStart(12, "0")}`;
 
 function budget(overrides = {}) {
   return { schema: "libos-end-to-end-budget-v1", gates: { throughputLossPct: 30, p50RisePct: 30, p95RisePct: 30, cpuPerTickRisePct: 30, ...overrides } };
@@ -24,7 +27,7 @@ function receipt(target, variant, overrides = {}) {
     executionVersion: H,
     toolchain: "rustc 1.82.0",
     profile: "release",
-    features: ["production"],
+    features: browser ? [] : ["host-parity"],
     cpuSet: [1, 2, 3, 4],
     workerCount: 4,
     workloadSha256: H,
@@ -41,7 +44,7 @@ function receipt(target, variant, overrides = {}) {
     context,
     samples: Array.from({ length: 3 }, (_, i) => ({
       pairId: `pair-${i}`,
-      measurementId: `${target}-${variant}-${i}`,
+      measurementId: measurementId(target, variant, i),
       elapsedNs: 80_000_000,
       cpuNs: 100_000_000,
       memoryPeak: browser ? 360 : 16_777_216,
@@ -129,6 +132,16 @@ test("两端制品摘要必须不同且都记录，宿主版本可不同", () =>
   assert.equal(report.pass, true);
 });
 
+test("features 必须匹配各目标锁定构建，而不是跨目标伪造为同一集合", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  browser.context.features = ["host-parity"];
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget()), /features/);
+  const other = receipt("native", "native");
+  other.context.features = [];
+  assert.throws(() => compareLibosEndToEndPerformance(other, receipt("browser", "browser"), budget()), /features/);
+});
+
 test("拒绝受理轨迹不同、配对缺失或方向颠倒的样本", () => {
   const native = receipt("native", "native");
   const browser = receipt("browser", "browser");
@@ -140,6 +153,26 @@ test("拒绝受理轨迹不同、配对缺失或方向颠倒的样本", () => {
   const swapped = receipt("browser", "browser");
   swapped.context.target = "native";
   assert.throws(() => compareLibosEndToEndPerformance(native, swapped, budget()), /target/);
+});
+
+test("同侧重复 measurementId 被拒绝", () => {
+  const native = receipt("native", "native");
+  native.samples[1].measurementId = native.samples[0].measurementId;
+  assert.throws(() => compareLibosEndToEndPerformance(native, receipt("browser", "browser"), budget()), /measurementId/);
+});
+
+test("跨 Native/Browser 复用 measurementId 被拒绝", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  browser.samples[0].measurementId = native.samples[0].measurementId;
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget()), /measurementId/);
+});
+
+test("两端混用不同 batchId 被拒绝", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  browser.samples[1].measurementId = browser.samples[1].measurementId.replace(BATCH, "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb");
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget()), /batchId|批次/);
 });
 
 test("命令行缺少预算文件时以不可判定退出，不输出通过结论", () => {

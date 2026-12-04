@@ -1,0 +1,230 @@
+name: LibOS Performance
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: libos-performance
+  cancel-in-progress: false
+
+jobs:
+  performance:
+    runs-on: [self-hosted, linux, x64, libos-performance]
+    timeout-minutes: 5
+    env:
+      CPU_SET: "0-15"
+      CARGO_BUILD_JOBS: "8"
+      CARGO_TERM_COLOR: always
+      APPROVED_BUDGET_SHA256: "ecdd66dd66ade92378f89e7522b476d968b375088662e551bd41124099833631"
+    steps:
+      - name: Initialize shared performance deadline
+        run: |
+          mkdir -p "$RUNNER_TEMP/libos-performance"
+          deadline=$(( $(date +%s) + 300 ))
+          printf '%s\n' "$deadline" > "$RUNNER_TEMP/libos-performance/deadline-epoch"
+          echo "LIBOS_PERF_DEADLINE=$RUNNER_TEMP/libos-performance/deadline-epoch" >> "$GITHUB_ENV"
+
+      - name: Guard shared performance deadline before checkout
+        run: |
+          set -euo pipefail
+          deadline_file="$RUNNER_TEMP/libos-performance/deadline-epoch"
+          if test "$(date +%s)" -ge "$(cat "$deadline_file")"; then
+            echo "::error::性能验收批次的共享截止时间已耗尽，跳过 Checkout" >&2
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Freeze approved end-to-end budget
+        run: |
+          set -euo pipefail
+          node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null
+          source_budget="scripts/performance/libos-end-to-end-budget-v1.json"
+          actual_sha="$(sha256sum "$source_budget" | cut -d ' ' -f 1)"
+          test "$actual_sha" = "$APPROVED_BUDGET_SHA256"
+          cp -- scripts/performance/libos-end-to-end-budget-v1.json "$RUNNER_TEMP/libos-performance/budget.json"
+          test "$(sha256sum "$RUNNER_TEMP/libos-performance/budget.json" | cut -d ' ' -f 1)" = "$actual_sha"
+          sha256sum "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/budget.sha256"
+
+      - name: Guard shared performance deadline before Node setup
+        run: |
+          set -euo pipefail
+          node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.18.0
+
+      - name: Guard shared performance deadline before Rust setup
+        run: |
+          set -euo pipefail
+          node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null
+
+      - name: Install pinned nightly-2026-09-05
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: nightly-2026-09-05
+          components: rust-src
+          targets: wasm32-unknown-unknown
+
+      - name: Guard shared performance deadline before pnpm setup
+        run: |
+          set -euo pipefail
+          node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null
+
+      - name: Setup pinned pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.19.0
+
+      - name: Guard shared performance deadline before wasm-pack setup
+        run: |
+          set -euo pipefail
+          node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null
+
+      - name: Install pinned wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+        with:
+          version: v0.13.1
+
+      - name: Install locked Node dependencies
+        run: |
+          set -euo pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- pnpm install --frozen-lockfile
+
+      - name: Verify locked tool versions
+        run: |
+          set -euo pipefail
+          node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null
+          test "$(node --version)" = "v24.18.0"
+          test "$(pnpm --version)" = "11.19.0"
+          test "$(wasm-pack --version)" = "wasm-pack 0.13.1"
+          cargo +nightly-2026-09-05 --version
+          rustc +nightly-2026-09-05 --version
+          node --version
+          pnpm --version
+          wasm-pack --version
+
+      - name: Install Playwright Chromium
+        run: |
+          set -euo pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- pnpm --filter web exec playwright install --with-deps chromium
+
+      - name: Record runner and CPU contract
+        run: |
+          set -euo pipefail
+          node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null
+          mkdir -p .tmp/libos-perf-logs "$RUNNER_TEMP/libos-performance"
+          {
+            echo "runner=$RUNNER_NAME"
+            echo "runner_arch=$RUNNER_ARCH"
+            echo "cpu_set=$CPU_SET"
+            echo "cargo_build_jobs=$CARGO_BUILD_JOBS"
+            uname -a
+            lscpu
+            taskset -c "$CPU_SET" node -e "const fs=require('node:fs'); const line=fs.readFileSync('/proc/self/status','utf8').match(/^Cpus_allowed_list:.*$/m)?.[0]; if (!line) throw new Error('missing Cpus_allowed_list'); console.log(line);"
+          } > .tmp/libos-perf-logs/environment.txt
+          CHROMIUM="$(node -e "const {chromium}=require('./apps/web/node_modules/@playwright/test'); process.stdout.write(chromium.executablePath())")"
+          echo "CHROMIUM=$CHROMIUM" >> "$GITHUB_ENV"
+          node -e "const fs=require('node:fs'); const status=fs.readFileSync('/proc/self/status','utf8'); const line=status.match(/^Cpus_allowed_list:.*$/m)?.[0]; if (!line) throw new Error('missing Cpus_allowed_list'); console.log(line);"
+
+      - name: Test collectors and adjudicators
+        run: |
+          set -euo pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          if test "$remaining" -gt 10000; then remaining=10000; fi
+          node scripts/run-with-deadline.mjs "$remaining" -- node --test --test-timeout=10000 --test-concurrency=4 scripts/performance/libos-build-end-to-end.test.mjs scripts/performance/libos-collect-end-to-end.test.mjs scripts/performance/libos-end-to-end-performance.test.mjs scripts/performance/libos-paired-performance.test.mjs scripts/performance/libos-boundary-cost.test.mjs scripts/performance/libos-summarize-end-to-end.test.mjs scripts/performance/libos-performance-workflow.test.mjs
+
+      - name: Build Native performance artifact
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs native "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-native.log
+
+      - name: Build Browser product WASM
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs browser "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-browser.log
+
+      - name: Build Native boundary probe
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" cargo +nightly-2026-09-05 build --locked --release -p libos --example libos_boundary_cost --features verification-harness --target-dir .tmp/libos-boundary-target --jobs "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-boundary-native.log
+
+      - name: Build Browser boundary probe
+        run: |
+          set -o pipefail
+          remaining="$(node "$GITHUB_WORKSPACE/scripts/performance/libos-remaining-budget.mjs" "$LIBOS_PERF_DEADLINE")"
+          cd apps/web-wasm
+          node "$GITHUB_WORKSPACE/scripts/run-long-validation.mjs" "$remaining" -- taskset -c "$CPU_SET" cargo +nightly-2026-09-05 rustc --locked --release -p libos --example libos_boundary_cost --features verification-harness --target wasm32-unknown-unknown --target-dir "$GITHUB_WORKSPACE/.tmp/libos-boundary-target" --jobs "$CARGO_BUILD_JOBS" -- -C link-arg=--initial-memory=16777216 2>&1 | tee "$GITHUB_WORKSPACE/.tmp/libos-perf-logs/build-boundary-browser.log"
+
+      - name: Collect product Native and Browser receipts
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-collect-end-to-end.mjs --source-root "$GITHUB_WORKSPACE" --native-server "$GITHUB_WORKSPACE/.tmp/libos-perf-target/native/release/server" --browser-executable "$CHROMIUM" --output "$RUNNER_TEMP/libos-performance/end-to-end" 2>&1 | tee .tmp/libos-perf-logs/collect-end-to-end.log
+
+      - name: Summarize product receipts
+        run: |
+          set -euo pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          if test "$remaining" -gt 10000; then remaining=10000; fi
+          node scripts/run-with-deadline.mjs "$remaining" -- node scripts/performance/libos-summarize-end-to-end.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" > "$RUNNER_TEMP/libos-performance/summary.json" 2> "$RUNNER_TEMP/libos-performance/summary.txt"
+
+      - name: Collect Native boundary costs
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs native "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/release/examples/libos_boundary_cost" "$RUNNER_TEMP/libos-performance/boundary-native.json" 2>&1 | tee .tmp/libos-perf-logs/boundary-native.log
+
+      - name: Collect Browser boundary costs
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs browser "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/wasm32-unknown-unknown/release/examples/libos_boundary_cost.wasm" "$RUNNER_TEMP/libos-performance/boundary-browser.json" "$CHROMIUM" 2>&1 | tee .tmp/libos-perf-logs/boundary-browser.log
+
+      - name: Verify Browser boundary contracts
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs browser-contracts "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/wasm32-unknown-unknown/release/examples/libos_boundary_cost.wasm" "$RUNNER_TEMP/libos-performance/boundary-browser-contracts.json" "$CHROMIUM" 2>&1 | tee .tmp/libos-perf-logs/boundary-browser-contracts.log
+
+      - name: Judge product end-to-end budget
+        run: |
+          set -euo pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          if test "$remaining" -gt 10000; then remaining=10000; fi
+          node scripts/run-with-deadline.mjs "$remaining" -- node scripts/performance/libos-end-to-end-performance.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/comparison.json"
+
+      - name: Guard shared performance deadline before artifact upload
+        id: artifact-deadline
+        if: always()
+        run: |
+          set -euo pipefail
+          if node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null; then
+            echo "allowed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "allowed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload performance receipts and logs
+        if: always() && steps.artifact-deadline.outputs.allowed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: libos-performance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/libos-performance
+            .tmp/libos-perf-logs
+          if-no-files-found: error
+          retention-days: 30

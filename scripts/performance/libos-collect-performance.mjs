@@ -15,9 +15,9 @@ import { measuredAuthority } from "./libos-performance-window.mjs";
 
 const baselineRequired = "4961bd2740d4ffbed83528727cb571047c44bb3d";
 const defaultWarmupTicks = 8;
-const sha = (data) => createHash("sha256").update(data).digest("hex");
+export const sha = (data) => createHash("sha256").update(data).digest("hex");
 
-function exactJson(value) {
+export function exactJson(value) {
   if (Array.isArray(value)) return "[" + value.map(exactJson).join(",") + "]";
   if (value !== null && typeof value === "object") return "{" + Object.keys(value).sort()
     .map((key) => JSON.stringify(key) + ":" + exactJson(value[key])).join(",") + "}";
@@ -28,11 +28,11 @@ function git(root, ...args) {
   return execFileSync("git", ["-C", root, ...args], { maxBuffer: 128 * 1024 * 1024 });
 }
 
-async function identity(root) {
+export async function identity(root, paths = []) {
   const sourceSha = git(root, "rev-parse", "HEAD").toString().trim();
-  const untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z").toString().split("\0").filter(Boolean);
+  const untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", ...paths).toString().split("\0").filter(Boolean);
   const records = await Promise.all(untracked.map(async (relative) => [relative, sha(await readFile(path.join(root, relative)))]));
-  const diff = git(root, "diff", "--binary", "--no-ext-diff", "--no-renames", "HEAD");
+  const diff = git(root, "diff", "--binary", "--no-ext-diff", "--no-renames", "HEAD", "--", ...paths);
   const locks = await Promise.all(["Cargo.lock", "pnpm-lock.yaml", "rust-toolchain.toml"].map(async (relative) =>
     [relative, sha(await readFile(path.join(root, relative)))]));
   return {

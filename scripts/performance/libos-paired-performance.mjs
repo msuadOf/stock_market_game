@@ -204,8 +204,28 @@ export function compareLibosPerformance(baseline, candidate, thresholds) {
 // 避免两处口径漂移；跨目标比较在 libos-end-to-end-performance.mjs 中单独判定。
 export const PERFORMANCE_GATES = GATES;
 
-export function validateLibosReceipt(value, version) {
-  return validateReceipt(value, version, new Set());
+const MEASUREMENT_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\/([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/u;
+
+export function libosMeasurementBatchId(measurementId, label) {
+  const match = MEASUREMENT_ID.exec(measurementId);
+  if (match === null) fail(label, "measurementId 必须是 batchId/measurementId 两个 UUID v4");
+  return match[1];
+}
+
+export function validateLibosMeasurementBatch(pairs, side) {
+  let batchId;
+  for (const [pairId, sample] of pairs) {
+    const current = libosMeasurementBatchId(sample.measurementId, `${side}.samples.${pairId}.measurementId`);
+    if (batchId !== undefined && current !== batchId) {
+      fail(`${side}.batchId`, "同侧样本混用了不同 batchId");
+    }
+    batchId = current;
+  }
+  return batchId;
+}
+
+export function validateLibosReceipt(value, version, measurementIds = new Set()) {
+  return validateReceipt(value, version, measurementIds);
 }
 
 export function libosReceiptMetrics(sample) {

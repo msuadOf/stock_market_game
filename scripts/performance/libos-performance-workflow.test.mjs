@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+
+import { remainingBudget } from "./libos-remaining-budget.mjs";
+
+const workflow = readFileSync(new URL("../../.github/workflows/libos-performance.yml", import.meta.url), "utf8");
+const steps = workflow.split(/^      - name: /m).slice(1);
+const runCommands = steps.map((step) => step.match(/^        run: (.+)$/m)?.[1]).filter(Boolean);
+
+function blockRun(step) {
+  const match = step.match(/^        run: \|\n((?:^          .*\n?)*)/m);
+  assert.ok(match, "步骤必须包含可执行的 block run");
+  return match[1].replaceAll(/^          /gm, "");
+}
+
+test("剩余预算封顶 300000ms，截止时间耗尽则显式失败", () => {
+  const deadline = 1_000_000;
+  assert.equal(remainingBudget(deadline, deadline * 1000 - 300_000), 300_000);
+  assert.equal(remainingBudget(deadline, deadline * 1000 - 1234), 1234);
+  assert.throws(() => remainingBudget(deadline, deadline * 1000), /耗尽/);
+  assert.throws(() => remainingBudget(0, 0), /正整数/);
+});
+
+test("性能 workflow 仅手动触发并使用专用 Linux runner", () => {
+  assert.match(workflow, /^on:\n  workflow_dispatch:/m);
+  assert.doesNotMatch(workflow, /workflow_call:|pull_request_target:|schedule:/);
+  assert.match(workflow, /runs-on: \[self-hosted, linux, x64, libos-performance\]/);
+  assert.match(workflow, /concurrency:\n  group: libos-performance\n  cancel-in-progress: false/);
+  assert.doesNotMatch(workflow, /secrets\./);
+});
+
+test("整批只建立一个共享截止时间，所有长命令使用剩余预算", () => {
+  assert.equal((workflow.match(/date \+%s\) \+ 300/g) ?? []).length, 1);
+  assert.match(workflow, /LIBOS_PERF_DEADLINE/);
+  const longSteps = steps.filter((step) => !step.includes("node --test") &&
+    /libos-build-end-to-end|libos-collect-end-to-end|libos-boundary-cost|cargo (?:build|rustc)|playwright install|pnpm install/.test(step));
+  assert.ok(longSteps.length >= 7);
+  for (const step of longSteps) {
+    assert.match(step, /libos-remaining-budget\.mjs "\$LIBOS_PERF_DEADLINE"/);
+    assert.match(step, /run-long-validation\.mjs "\$remaining" --/);
+  }
+  assert.doesNotMatch(workflow, /run-long-validation\.mjs 300000 --/);
+});
+
+test("采集与判定串行，批准预算在采样前复制到外部且失败也上传原始收据", () => {
+  const freeze = workflow.indexOf("Freeze approved end-to-end budget");
+  const collect = workflow.indexOf("libos-collect-end-to-end.mjs");
+  const summarize = workflow.indexOf("libos-summarize-end-to-end.mjs");
+  const judge = workflow.indexOf("libos-end-to-end-performance.mjs");
+  assert.ok(freeze >= 0 && freeze < collect && summarize > collect && judge > summarize);
+  assert.match(workflow, /ecdd66dd66ade92378f89e7522b476d968b375088662e551bd41124099833631/);
+  assert.match(workflow, /cp .*libos-end-to-end-budget-v1\.json .*budget\.json/);
+  assert.match(workflow, /sha256sum .*budget\.json.* > .*budget\.sha256/);
+  assert.ok(workflow.slice(judge).includes('"$RUNNER_TEMP/libos-performance/budget.json"'));
+  assert.doesNotMatch(workflow.slice(judge), /scripts\/performance\/libos-end-to-end-budget-v1\.json/);
+  assert.match(workflow, /if: always\(\)[\s\S]*uses: actions\/upload-artifact@v4/);
+  assert.ok(workflow.includes("${{ runner.temp }}/libos-performance"), "artifact 必须上传完整收据目录");
+  for (const filename of ["budget.json", "budget.sha256", "summary.json", "comparison.json"]) {
+    assert.ok(workflow.includes(filename), `artifact 必须包含 ${filename}`);
+  }
+});
+
+test("构建使用锁定工具链并记录实际 runner 与 CPU 集", () => {
+  assert.match(workflow, /node-version: 24\.18\.0/);
+  assert.match(workflow, /toolchain: nightly-2026-09-05/);
+  assert.match(workflow, /CPU_SET: "0-15"/);
+  assert.match(workflow, /CARGO_BUILD_JOBS: "8"/);
+  assert.ok(workflow.includes("RUNNER_NAME"));
+  assert.ok(workflow.includes("Cpus_allowed_list"));
+});
+
+test("job 使用 5 分钟最外层硬上限", () => {
+  assert.match(workflow, /^    timeout-minutes: 5$/m);
+  assert.doesNotMatch(workflow, /^    timeout-minutes: (?!5$)\d+$/m);
+});
+
+test("除截止时间初始化外，每个 run 在启动子进程前检查共享预算", () => {
+  const guardedSteps = steps.slice(1).filter((step) => /^        run:/m.test(step));
+  assert.equal(guardedSteps.length, runCommands.length - 1);
+  for (const step of guardedSteps) {
+    const run = step.match(/^        run: (.+)$/m)?.[1];
+    assert.ok(run, "初始化后的每个 run 步骤都必须有 guard");
+    const body = run === "|" ? blockRun(step) : `${run}\n`;
+    const beforeFirstCommand = body.split("\n").slice(0, 3).join("\n");
+    if (step.includes("before checkout")) {
+      assert.match(beforeFirstCommand, /deadline-epoch/);
+      assert.match(beforeFirstCommand, /date \+%s/);
+    } else {
+      assert.match(beforeFirstCommand, /libos-remaining-budget\.mjs"? "\$LIBOS_PERF_DEADLINE"/);
+    }
+    assert.doesNotMatch(workflow, /continue-on-error: true/);
+  }
+});
+
+test("每个 uses 步骤均有紧邻的前置 deadline guard", () => {
+  const usesSteps = steps.filter((step) => /^        uses:/m.test(step));
+  assert.equal(usesSteps.length, 6);
+  for (const step of usesSteps) {
+    const index = steps.indexOf(step);
+    assert.ok(index > 0, "uses 步骤不能成为首个步骤");
+    const guard = steps[index - 1];
+    assert.match(guard, /^        run:/m);
+    assert.match(guard, /deadline|预算/iu);
+    assert.match(blockRun(guard), /deadline-epoch|libos-remaining-budget\.mjs/);
+  }
+});
+
+test("截止时间耗尽时前置 guard 失败且后续命令不启动", () => {
+  const testStep = steps.find((step) => step.includes("Test collectors and adjudicators"));
+  assert.ok(testStep);
+  const guard = steps[steps.indexOf(testStep) - 1];
+  const directory = mkdtempSync(path.join(tmpdir(), "libos-workflow-guard-"));
+  try {
+    const deadlineFile = path.join(directory, "deadline-epoch");
+    const marker = path.join(directory, "must-not-start");
+    writeFileSync(deadlineFile, `${Math.floor(Date.now() / 1000) - 1}\n`);
+    const result = spawnSync("bash", ["-c", `${blockRun(guard)}\ntouch "$MARKER"\n`], {
+      encoding: "utf8",
+      env: { ...process.env, LIBOS_PERF_DEADLINE: deadlineFile, MARKER: marker },
+      timeout: 2000,
+    });
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /共享截止时间已耗尽/);
+    assert.equal(existsSync(marker), false);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("artifact 上传仅在最终 guard 确认仍有预算时执行", () => {
+  const upload = steps.find((step) => step.includes("uses: actions/upload-artifact@v4"));
+  assert.ok(upload);
+  const guard = steps[steps.indexOf(upload) - 1];
+  assert.match(guard, /^        id: artifact-deadline$/m);
+  assert.match(guard, /^        if: always\(\)$/m);
+  const body = blockRun(guard);
+  assert.match(body, /libos-remaining-budget\.mjs "\$LIBOS_PERF_DEADLINE"/);
+  assert.match(body, /allowed=true/);
+  assert.match(body, /allowed=false/);
+  assert.match(upload, /if: always\(\) && steps\.artifact-deadline\.outputs\.allowed == 'true'/);
+});

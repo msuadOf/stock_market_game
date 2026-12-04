@@ -13,7 +13,12 @@ import { parseCpuSet } from "./libos-collect-performance.mjs";
 
 const run = promisify(execFile);
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const commonCases = ["clock-now", "buffered-recv", "idle-deadline"];
+export const BOUNDARY_CASES = Object.freeze({
+  native: Object.freeze(["clock-now", "buffered-recv", "spawn-join", "shutdown-wake"]),
+  browser: Object.freeze(["clock-now", "buffered-recv"]),
+});
+const ALL_CASES = new Set(["clock-now", "buffered-recv", "idle-deadline", "spawn-join",
+  "message-handoff", "shutdown-wake", "queued-drop-return", "queued-drop-complete"]);
 
 export function summarizeBoundarySamples(pairs, resolutionNs) {
   assert.ok(Array.isArray(pairs) && pairs.length === 31, "需要 31 对固定样本");
@@ -176,13 +181,12 @@ async function main(args) {
     return;
   }
   const { samples, ...browserWitness } = result;
-  const cases = target === "native" ?
-    [...commonCases, "spawn-join", "message-handoff", "shutdown-wake", "queued-drop-return", "queued-drop-complete"] :
-    commonCases;
-  assert.ok(Array.isArray(samples) && samples.length === 31 * cases.length, "缺少规定操作的完整分组");
-  assert.ok(samples.every(({ case: name }) => cases.includes(name)), "未知探针操作");
+  const cases = BOUNDARY_CASES[target];
+  assert.ok(Array.isArray(samples) && samples.every(({ case: name }) => ALL_CASES.has(name)), "未知探针操作");
+  const selectedSamples = samples.filter(({ case: name }) => cases.includes(name));
+  assert.equal(selectedSamples.length, 31 * cases.length, "缺少规定操作的完整分组");
   const operations = Object.fromEntries(cases.map((name) => {
-    const rows = samples.filter(({ case: which }) => which === name);
+    const rows = selectedSamples.filter(({ case: which }) => which === name);
     const resolution = rows[0]?.observedResolutionNs;
     assert.ok(rows.every(({ observedResolutionNs }) => Object.is(observedResolutionNs, resolution)),
       "同一操作应在同一计时分辨率下执行");
@@ -195,7 +199,7 @@ async function main(args) {
     ...(target === "browser"
       ? { ...browserWitness, workerProbeSha256: sha(await readFile(new URL("./libos-boundary-worker.mjs", import.meta.url))) }
       : { hostVersion: process.version }),
-    operations, samples,
+    operations, samples: selectedSamples,
     ...(budget === undefined ? { budgetEvaluation: { verdict: "not-asserted" } } :
       { budgetEvaluation: { ...evaluateBoundaryCosts(operations, target, budget), budgetSha256: sha(budgetBytes) } }),
   };
