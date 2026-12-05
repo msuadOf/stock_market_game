@@ -1,21 +1,13 @@
-import { prepareDocumentWasmRestoreCapability } from "../host/wasm-restore-capability-source.ts";
-import { store } from "../store/store.ts";
+import { setSpeed, store } from "../store/store.ts";
 import { useEffect, useState, type MutableRefObject } from "react";
 import { createMemoryHandoverSelection } from "./memory-handover-selection.ts";
 import type { MemoryHandoverPanelProps } from "./MemoryHandoverPanel.tsx";
-import { getDocumentWasmMemoryOwner, WasmDocumentMemoryError } from "../host/wasm-document-memory-owner.ts";
-import type { WasmDocumentMemoryOwner, WasmMemoryAdmissionTicket } from "../host/wasm-document-memory-owner.ts";
-import type { WasmMemoryHandover, WasmMemoryPendingIntent } from "../host/wasm-memory-handover.ts";
+import type { HostTransitionOutcome, MemoryHandoverUI, SessionHostAdapter, SessionReload } from "../host/session-host-adapter.ts";
 import type { DeliveryMode, EngineHost } from "../host/engine-host.ts";
 import type { HostFailure, HostUpdate } from "../host/host-update.ts";
 import { createProtocolUpdate } from "../host/host-update.ts";
-import { createTauriHost } from "../host/tauri-host.ts";
-import { createRemoteHost } from "../host/remote-host.ts";
-import { createWorkerHost, type WorkerE2EHost } from "../host/worker-host.ts";
-import { WasmHostInitializationError } from "../host/wasm-host-initialization-error.ts";
-import { WasmMemoryStorageError } from "../host/wasm-memory-storage.ts";
-import { parseWasmRuntimeOptions } from "../host/wasm-runtime-options.ts";
-import { assertWasmEnvironment, browserWasmEnvironment, fatalDesktopInitializationMessage, fatalRemoteInitializationMessage, fatalWasmInitializationMessage, type StartupTarget } from "../host/startup-policy.ts";
+import type { WorkerE2EHost } from "../host/worker-host.ts";
+import type { StartupTarget } from "../host/startup-policy.ts";
 import { DEFAULT_SEED } from "../config/defaults.ts";
 import { createNewSessionSeed } from "../config/session-seed.ts";
 import type { SessionSetup } from "../types/engine.ts";
@@ -28,18 +20,10 @@ import type { InitialSaveSource, SessionReplacementGate } from "../save/session-
 import type { DayEndPersistence } from "../save/day-end-persistence.ts";
 import type { InitialAllocation } from "../host/initial-allocation.ts";
 
-// 这里只记录宿主释放的排序事实；真实 WASM 终值由 document Memory owner 独立确认。
-export type HostTransitionOutcome = { readonly kind: "released" } | { readonly kind: "failed"; readonly error: unknown };
-
-export interface SessionHostLifecyclePorts {
+export interface SessionHostLifecyclePorts extends MemoryHandoverUI {
   hostRef: MutableRefObject<EngineHost | null>;
-  hostTransitionRef: MutableRefObject<Promise<HostTransitionOutcome>>;
-  wasmMemoryOwner?: WasmDocumentMemoryOwner;
-  prepareWasmRestoreCapability?(archive: StrictSaveEnvelope): Promise<void>;
-  confirmMemoryHandover?(handover: WasmMemoryHandover, explicitIntent?: Exclude<WasmMemoryPendingIntent, null>): Promise<WasmMemoryPendingIntent>;
-  confirmMemoryReloadRetry?(handover: WasmMemoryHandover & { kind: "frozen" }): Promise<boolean>;
+  hostSession: SessionHostAdapter;
   onMemoryHandoverCancelled?(): void | Promise<void>;
-  reloadAfterMemoryNotice?(degraded: boolean): Promise<void>;
   initialSaveSourceRef: MutableRefObject<InitialSaveSource<StrictSaveEnvelope>>;
   dayEndPersistenceRef: MutableRefObject<DayEndPersistence>;
   autoOrderMgrRef: MutableRefObject<AutoOrderManager | null>;
@@ -58,12 +42,10 @@ export interface SessionHostLifecyclePorts {
   setIndicatorCalculator(calculator: IndicatorCalculator): () => void;
   connectProtocol(host: EngineHost): void;
   disconnectProtocol(): void;
-  createHost(setup: SessionSetup, seed: bigint, target: StartupTarget, onSpawnFailure: (failure: HostFailure) => void, initialArchive: StrictSaveEnvelope | null, memoryAdmissionTicket?: WasmMemoryAdmissionTicket, onInitializationProgress?: (message: string) => void): Promise<EngineHost>;
   onSpawnFailure(failure: HostFailure): void;
   createSeed?(): bigint;
-  checkWasmEnvironment(): void;
   isDocumentHidden(): boolean;
-  getBrowserSaveRepository(): { load(): Promise<StrictSaveEnvelope | null> };
+  getQuickArchive(): { load(): Promise<StrictSaveEnvelope | null> };
   setActiveSetup(setup: SessionSetup): void;
   configureMarketTiming(setup: SessionSetup): void;
   setStartDateDraft(date: string): void;
@@ -79,6 +61,9 @@ export interface SessionHostLifecyclePorts {
   onAutoTriggered(id: string): void;
 }
 
+// 创建者的初始控制只随本次明确创建授权一次。按选择对象记忆，不保留凭据引用。
+const initializedSharedMarkets = new WeakSet<object>();
+
 /** 单次 effect 的资源 owner；hostRef 只是 AppShell 借用的当前宿主别名。 */
 export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
   const {
@@ -86,8 +71,8 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
     saveSelectionGenerationRef, playerOrderRefreshGateRef, startupTarget, sessionSetup, speed, pauseAfterClose,
     pauseBeforeOpen, TRADING_E2E_MODE, setIndicatorCalculator, setActiveSetup, configureMarketTiming, setStartDateDraft,
     setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setDeliveryModes, setDeliveryModeState, setNotice, setReady, setError,
-    hostUpdateRef, fatalHostErrorRef, connectProtocol, disconnectProtocol, createHost, checkWasmEnvironment,
-    isDocumentHidden, getBrowserSaveRepository, onRunning, onAutoTriggered, malformedProtocolFixture,
+    hostUpdateRef, fatalHostErrorRef, connectProtocol, disconnectProtocol, hostSession,
+    isDocumentHidden, getQuickArchive, onRunning, onAutoTriggered, malformedProtocolFixture,
     createSeed = createNewSessionSeed,
   } = ports;
   let cancelled = false;
@@ -100,7 +85,6 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
   let outcome: HostTransitionOutcome = { kind: "released" };
   let finishTransition: ((value: HostTransitionOutcome) => void) | undefined;
   let teardownTask: Promise<void> | undefined;
-  let memoryTicket: WasmMemoryAdmissionTicket | undefined;
   let closingTransportHost: EngineHost | null = null;
   const publishReleased = () => {
     if (!ending || !predecessorSettled || createPending || releases !== 0 || (ownedHost !== null && outcome.kind !== "failed")) return;
@@ -129,14 +113,10 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       ownedHost = null;
       try {
         if (host) {
-          if (memoryTicket !== undefined) {
-            try {
-              // protocol delta 不保证更新宿主的 baseline 缓存；先停权威推进，再读取最终已提交位置。
-              await host.stop();
-              await host.refreshBaseline();
-              ports.wasmMemoryOwner!.recordCommittedBoundary(memoryTicket, { tick: host.tick(), day: host.day() });
-            } catch (error) { recordCleanupFailure(error); }
-          }
+          try {
+            const preparing = hostSession.beforeDispose(host);
+            if (preparing !== undefined) await preparing;
+          } catch (error) { recordCleanupFailure(error); }
           releasingHost = host.dispose();
         }
         await releasingHost;
@@ -145,7 +125,10 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       }
       // 未结束的 create 仍可能晚到一个 host；该次 cleanup 不提前确认 Memory 释放。
       try {
-        if (memoryTicket !== undefined && !createPending) await ports.wasmMemoryOwner!.finish(memoryTicket);
+        if (!createPending) {
+          const finishing = hostSession.finishRelease();
+          if (finishing !== undefined) await finishing;
+        }
       } catch (error) {
         if (hostReleaseFailure !== undefined) throw new AggregateError([hostReleaseFailure.error, error], "宿主释放与 Memory 终结回执均失败");
         throw error;
@@ -159,6 +142,7 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       releases--; publishReleased();
     }
   };
+  const sharedMarket = startupTarget.kind === "remote" ? startupTarget.market : undefined;
   const stopCurrentSession = () => {
     if (teardownTask !== undefined) return teardownTask;
     ending = true;
@@ -171,7 +155,10 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
     }
     teardownTask = (async () => {
       let stopFailure: { readonly error: unknown } | null = null;
-      try { if (memoryTicket === undefined) await ownedHost?.stop(); } catch (failure) {
+      try {
+        const stopping = ownedHost === null ? undefined : hostSession.stopBeforeRelease(ownedHost);
+        if (stopping !== undefined) await stopping;
+      } catch (failure) {
         stopFailure = { error: failure };
         if (outcome.kind === "released") outcome = { kind: "failed", error: failure };
       }
@@ -190,18 +177,17 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
     await releaseOwnedHost();
     await ports.onMemoryHandoverCancelled?.();
   };
-  const reloadWithNotice = async (admitted: { degraded: boolean; diagnostics: unknown }) => {
+  const reloadWithNotice = async (reload: SessionReload) => {
     onRunning(false);
-    setNotice(admitted.degraded ? "灾备台账写入失败，当前重载交接仅由单通道保护；详情已保留，重载后请确认目标。" : "Memory 残留已达到回收阈值，已冻结本次选择；重载后请确认目标。");
-    if (ports.reloadAfterMemoryNotice === undefined) throw new WasmDocumentMemoryError("MEMORY_RESIDUAL_RELOAD_HANDOVER", "重载交接已保存；请重载后确认冻结目标。", { diagnostics: admitted.diagnostics });
-    if (!cancelled) await ports.reloadAfterMemoryNotice(admitted.degraded);
+    setNotice(reload.notice);
+    await reload.proceed(ports.reloadAfterMemoryNotice, () => cancelled);
     ending = true;
   };
   const start = async () => {
     if (started) throw new Error("同一 lifecycle 只允许 start 一次");
     started = true;
-    const predecessor = ports.hostTransitionRef.current;
-    ports.hostTransitionRef.current = new Promise((resolve) => { finishTransition = resolve; });
+    const predecessor = hostSession.hostTransitionRef.current;
+    hostSession.hostTransitionRef.current = new Promise((resolve) => { finishTransition = resolve; });
     try {
       let previous: HostTransitionOutcome;
       try { previous = await predecessor; }
@@ -214,60 +200,46 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       if (cancelled) return;
       ownerEntered = true;
       setInitialAllocation(null);
-      if (startupTarget.kind === "wasm") checkWasmEnvironment();
-      let confirmedIntent: Exclude<WasmMemoryPendingIntent, null> | undefined;
-      let confirmedHandover = false;
-      if (startupTarget.kind === "wasm" && ports.wasmMemoryOwner !== undefined) {
-        const retry = ports.wasmMemoryOwner.pendingReloadRetry();
-        if (retry !== undefined) {
-          if (ports.confirmMemoryReloadRetry === undefined) throw new WasmDocumentMemoryError("MEMORY_RELOAD_RETRY_CONFIRMATION_REQUIRED", "尚未提供原冻结交接重试确认，未分配游戏 Memory。");
-          if (!await ports.confirmMemoryReloadRetry(retry)) { if (!cancelled) await cancelMemoryHandover(); return; }
-          if (cancelled) return;
-          await reloadWithNotice(ports.wasmMemoryOwner.retryReloadHandover());
-          return;
-        }
-        const pending = ports.wasmMemoryOwner.pendingHandover();
-        if (pending !== undefined) {
-          if (ports.confirmMemoryHandover === undefined) throw new WasmDocumentMemoryError("MEMORY_HANDOVER_CONFIRMATION_REQUIRED", "请先确认冻结的存档或新局目标，未分配游戏 Memory。");
-          let explicitIntent: Exclude<WasmMemoryPendingIntent, null> | undefined;
-          if (initialSaveSourceRef.current.hasExplicitSelection()) {
-            const selected = await initialSaveSourceRef.current.read(async () => { throw new Error("明确选择不允许读取快速槽"); });
-            if (cancelled) return;
-            explicitIntent = selected === null ? { kind: "new", setup: sessionSetup, seed: createSeed().toString() } : { kind: "load", archive: selected };
-          }
-          const choice = await ports.confirmMemoryHandover(pending, explicitIntent);
-          if (cancelled) return;
-          if (choice === null) { await cancelMemoryHandover(); return; }
-          confirmedIntent = choice; confirmedHandover = true;
-          if (choice.kind === "load") initialSaveSourceRef.current.select(choice.archive);
-          else initialSaveSourceRef.current.reset();
-        }
-      }
-      let initialSlot = confirmedIntent === undefined ? await initialSaveSourceRef.current.read(async () => {
+      hostSession.checkEnvironment();
+      const confirmation = hostSession.confirmSelection?.({
+        confirmMemoryHandover: ports.confirmMemoryHandover,
+        confirmMemoryReloadRetry: ports.confirmMemoryReloadRetry,
+        isCancelled: () => cancelled,
+        readExplicitSelection() {
+          if (!initialSaveSourceRef.current.hasExplicitSelection()) return undefined;
+          return initialSaveSourceRef.current.read(async () => { throw new Error("明确选择不允许读取快速槽"); }).then((selected) => {
+            if (cancelled) return undefined;
+            return selected === null ? { kind: "new", setup: sessionSetup, seed: createSeed().toString() } : { kind: "load", archive: selected };
+          });
+        },
+      });
+      const handover = confirmation === undefined ? undefined : await confirmation;
+      if (cancelled) return;
+      if (handover?.kind === "cancelled") { await cancelMemoryHandover(); return; }
+      if (handover?.kind === "reload") { await reloadWithNotice(handover); return; }
+      const confirmedIntent = handover?.intent;
+      if (confirmedIntent?.kind === "load") initialSaveSourceRef.current.select(confirmedIntent.archive);
+      else if (confirmedIntent?.kind === "new") initialSaveSourceRef.current.reset();
+      let initialSlot = sharedMarket !== undefined ? null : confirmedIntent === undefined ? await initialSaveSourceRef.current.read(async () => {
         if (TRADING_E2E_MODE) return null;
-        const slot = await getBrowserSaveRepository().load();
+        const slot = await getQuickArchive().load();
         return slot === null ? null : validateDayEndArchive(slot);
       }) : confirmedIntent.kind === "load" ? confirmedIntent.archive : null;
       if (cancelled) return;
-      if (startupTarget.kind === "wasm" && initialSlot !== null && ports.prepareWasmRestoreCapability !== undefined) {
-        await ports.prepareWasmRestoreCapability(initialSlot);
+      if (initialSlot !== null && hostSession.prepareArchive !== undefined) {
+        await hostSession.prepareArchive(initialSlot);
         if (cancelled) return;
       }
-      let setup = initialSlot === null ? sessionSetup : initialSlot.setup;
-      let seed = confirmedIntent?.kind === "new" ? BigInt(confirmedIntent.seed)
+      let setup = sharedMarket?.context.setup ?? (initialSlot === null ? sessionSetup : initialSlot.setup);
+      let seed = sharedMarket !== undefined ? BigInt(sharedMarket.context.seed) : confirmedIntent?.kind === "new" ? BigInt(confirmedIntent.seed)
         : initialSlot === null ? (TRADING_E2E_MODE ? DEFAULT_SEED : createSeed()) : BigInt(initialSlot.seed);
       if (confirmedIntent?.kind === "new") setup = confirmedIntent.setup;
-      if (startupTarget.kind === "wasm" && ports.wasmMemoryOwner !== undefined) {
+      if (hostSession.admit !== undefined) {
         await dayEndPersistenceRef.current.idle();
         if (cancelled) return;
-        const admitted = ports.wasmMemoryOwner.admit(initialSlot === null ? { kind: "new", setup, seed: seed.toString() } : { kind: "load", archive: initialSlot }, { confirmedHandover });
-        if (admitted.kind === "reload") {
-          await reloadWithNotice(admitted);
-          return;
-        }
-        memoryTicket = admitted.ticket;
-        if (admitted.intent.kind === "load") { initialSlot = admitted.intent.archive; setup = initialSlot.setup; seed = BigInt(initialSlot.seed); }
-        else { setup = admitted.intent.setup; seed = BigInt(admitted.intent.seed); }
+        const admission = hostSession.admit({ setup, seed, archive: initialSlot }, confirmedIntent !== undefined);
+        if (admission.kind === "reload") { await reloadWithNotice(admission); return; }
+        ({ setup, seed, archive: initialSlot } = admission.selection);
       }
       // 此 sink 属于本次 lifecycle；构造期尚无 hostRef，也必须立即交付。
       createPending = true;
@@ -275,8 +247,7 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       try {
         const onSpawnFailure = (failure: HostFailure) => { if (!cancelled) ports.onSpawnFailure(failure); };
         const onInitializationProgress = (message: string) => { if (!cancelled) ports.setNotice(message); };
-        if (memoryTicket === undefined) host = await createHost(setup, seed, startupTarget, onSpawnFailure, initialSlot, undefined, onInitializationProgress);
-        else host = await createHost(setup, seed, startupTarget, onSpawnFailure, initialSlot, memoryTicket, onInitializationProgress);
+        host = await hostSession.createHost({ setup, seed, archive: initialSlot }, onSpawnFailure, onInitializationProgress);
       } finally { createPending = false; }
       ownedHost = host;
       if (cancelled) {
@@ -284,9 +255,10 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
         await releaseOwnedHost();
         return;
       }
-      if (initialSlot !== null && startupTarget.kind !== "wasm") await host.load(initialSlot);
+      if (initialSlot !== null && hostSession.loadArchive !== undefined) await hostSession.loadArchive(host, initialSlot);
       if (cancelled) return;
-      if (initialSlot === null) {
+      const existingSharedMarket = sharedMarket !== undefined && (!sharedMarket.created || initializedSharedMarkets.has(sharedMarket));
+      if (initialSlot === null && !existingSharedMarket) {
         const allocation = await host.initialAllocation();
         if (cancelled) return;
         setInitialAllocation(allocation);
@@ -321,19 +293,35 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       }, (id) => { if (!cancelled) onAutoTriggered(id); }, (_id, submitError) => {
         if (!cancelled) setNotice(`条件单提交失败：${submitError instanceof Error ? submitError.message : String(submitError)}`);
       });
-      // 同步 RTK autoOrders → Manager
-      await host.setSpeed(speed);
-      if (cancelled) return;
-      await host.setPausePreferences({ pause_after_close: pauseAfterClose, pause_before_open: pauseBeforeOpen });
-      if (cancelled) return;
-      await host.start(
-        (update) => {
-          // 关闭旧宿主时仍须 ACK 已在途的 transport；取消的 UI 不再消费任何旧消息。
-          if (closingTransportHost === host && (update.type === "baseline" || update.type === "protocol")) return true;
-          return !cancelled && host === hostRef.current ? hostUpdateRef.current(update) : false;
-        },
-        (failure) => { if (!cancelled && host === hostRef.current) fatalHostErrorRef.current(failure); },
-      );
+      // 已存在的共享市场只订阅其权威状态，不能把本地速度、暂停偏好或运行状态写回。
+      if (!existingSharedMarket) {
+        if (sharedMarket !== undefined) initializedSharedMarkets.add(sharedMarket);
+        await host.setSpeed(speed);
+        if (cancelled) return;
+        await host.setPausePreferences({ pause_after_close: pauseAfterClose, pause_before_open: pauseBeforeOpen });
+        if (cancelled) return;
+      }
+      const onUpdate = (update: HostUpdate) => {
+        // 关闭旧宿主时仍须 ACK 已在途的 transport；取消的 UI 不再消费任何旧消息。
+        if (closingTransportHost === host && (update.type === "baseline" || update.type === "protocol")) return true;
+        return !cancelled && host === hostRef.current ? hostUpdateRef.current(update) : false;
+      };
+      const onFatalError = (failure: HostFailure) => {
+        if (!cancelled && host === hostRef.current) fatalHostErrorRef.current(failure);
+      };
+      if (existingSharedMarket) {
+        if (!("subscribeUpdates" in host) || typeof host.subscribeUpdates !== "function") {
+          throw new Error("远程共享市场宿主不支持独立读取订阅");
+        }
+        await host.subscribeUpdates(onUpdate, onFatalError);
+        if (cancelled) return;
+        // 活跃市场先安装 baseline 与增量消费者，再发起额外读取。
+        const allocation = await host.initialAllocation();
+        if (cancelled) return;
+        setInitialAllocation(allocation);
+      } else {
+        await host.start(onUpdate, onFatalError);
+      }
       if (cancelled) return;
       if (TRADING_E2E_MODE) {
         const controlledHost = host as EngineHost & Partial<WorkerE2EHost>;
@@ -367,17 +355,23 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       // 初始化是异步的：页面可能已在宿主创建期间转入后台，而当时的
       // visibilitychange 监听器还拿不到 host。就绪后必须补做一次同步，
       // 避免隐藏页持续以 720x/最快占满 CPU。
-      if (isDocumentHidden()) await host.stop();
+      if (sharedMarket === undefined && isDocumentHidden()) await host.stop();
       if (cancelled) return;
       if (TRADING_E2E_MODE) {
         await host.stop();
         if (cancelled) return;
         onRunning(false);
+      } else if (existingSharedMarket) {
+        const metrics = await host.readSpeedMetrics();
+        if (cancelled) return;
+        const authoritativeSpeed = metrics.requested.mode === "fastest" ? Infinity : metrics.requested.multiplier;
+        store.dispatch(setSpeed(authoritativeSpeed));
+        onRunning(metrics.running);
       } else {
         onRunning(true);
       }
       if (!cancelled) {
-        initialSaveSourceRef.current.complete();
+        if (sharedMarket === undefined) initialSaveSourceRef.current.complete();
         if (initialSlot !== null) setNotice(`已读档（第 ${host.day() + 1} 个交易日）`);
         setReady(true);
       }
@@ -395,11 +389,7 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
           code: "HOST_PREVIOUS_RELEASE_FAILED", where: "session-host-lifecycle.predecessor",
           message: "上一宿主资源释放失败，禁止创建下一宿主；请保留详情反馈并重新打开应用。",
           cause: e, recoverable: false, recoveryActions: ["复制错误详情反馈", "重新打开应用"],
-        } : startupTarget.kind === "tauri"
-          ? fatalDesktopInitializationMessage(e)
-          : startupTarget.kind === "remote"
-            ? fatalRemoteInitializationMessage(e)
-            : e instanceof WasmHostInitializationError ? e.failure : (e instanceof WasmDocumentMemoryError || e instanceof WasmMemoryStorageError) ? e : fatalWasmInitializationMessage(e));
+        } : hostSession.describeStartupFailure(e));
       }
       ending = true;
     } finally { publishReleased(); }
@@ -421,24 +411,14 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
   };
   return { start, stopCurrentSession, releaseOwnedHost, dispose };
 }
-export function createSessionHost(setup: SessionSetup, seed: bigint, startupTarget: StartupTarget, tradingE2EMode: boolean, onSpawnFailure: (failure: HostFailure) => void, initialArchive: StrictSaveEnvelope | null, memoryAdmissionTicket?: WasmMemoryAdmissionTicket, onInitializationProgress?: (message: string) => void): Promise<EngineHost> {
-  if (startupTarget.kind === "tauri") return createTauriHost(setup, seed);
-  if (startupTarget.kind === "remote") return createRemoteHost(setup, seed, { baseUrl: startupTarget.baseUrl });
-  let wasmRuntimeOptions;
-  try { wasmRuntimeOptions = parseWasmRuntimeOptions(window.location.search); }
-  catch (error) {
-    // query 校验尚未调用 Worker 工厂，只有这里能明确证明本票据没有启动分配。
-    try { memoryAdmissionTicket?.registerRelease(Promise.resolve({ kind: "not-allocated" })); }
-    catch (registrationError) {
-      throw new AggregateError([error, registrationError], `WASM runtime query 校验失败：${error instanceof Error ? error.message : String(error)}；零分配回执登记也失败：${registrationError instanceof Error ? registrationError.message : String(registrationError)}`);
-    }
-    throw error;
-  }
-  const options = { enableE2EStepping: tradingE2EMode, onSpawnFailure, initialArchive, memoryAdmissionTicket, onInitializationProgress, ...wasmRuntimeOptions };
-  return createWorkerHost(setup, seed, options);
+export interface SessionHostPlatform {
+  createHostSession(target: StartupTarget): SessionHostAdapter;
+  isDocumentHidden(): boolean;
+  waitAndReload(): Promise<void>;
 }
 
-interface Options extends Omit<SessionHostLifecyclePorts, "createHost" | "checkWasmEnvironment" | "isDocumentHidden" | "hostTransitionRef" | "wasmMemoryOwner" | "prepareWasmRestoreCapability" | "confirmMemoryHandover" | "confirmMemoryReloadRetry" | "reloadAfterMemoryNotice"> {
+interface Options extends Omit<SessionHostLifecyclePorts, keyof MemoryHandoverUI | "hostSession" | "isDocumentHidden"> {
+  platform: SessionHostPlatform;
   stopStartupRef: MutableRefObject<() => Promise<void>>;
   returningToStartupRef: MutableRefObject<boolean>;
   pausePreferencesReady: boolean;
@@ -457,14 +437,8 @@ export function useSessionHostLifecycle(options: Options): MemoryHandoverPanelPr
       onChange: setMemoryHandoverPanel,
     });
     setMemoryHandoverPanel(null);
-    const documentOwner = getDocumentWasmMemoryOwner(document);
     const lifecycle = createSessionHostLifecycle({ ...options,
-      hostTransitionRef: documentOwner.hostTransitionRef,
-      wasmMemoryOwner: startupTarget.kind === "wasm" ? documentOwner : undefined,
-      prepareWasmRestoreCapability: async () => {
-        const runtime = parseWasmRuntimeOptions(window.location.search);
-        await prepareDocumentWasmRestoreCapability(document, { runtimeOverride: runtime.runtimeOverride });
-      },
+      hostSession: options.platform.createHostSession(startupTarget),
       confirmMemoryHandover: selection.request,
       confirmMemoryReloadRetry: async (handover) => {
         const intent = handover.pendingIntent;
@@ -473,12 +447,9 @@ export function useSessionHostLifecycle(options: Options): MemoryHandoverPanelPr
       },
       reloadAfterMemoryNotice: async (degraded) => {
         if (degraded) window.alert("灾备台账写入失败，本次交接仅由单通道保护。确认此提示后将重载，并再次确认已冻结目标。");
-        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-        window.location.reload();
+        await options.platform.waitAndReload();
       },
-      createHost: (setup, seed, target, onSpawnFailure, initialArchive, memoryAdmissionTicket, onInitializationProgress) => createSessionHost(setup, seed, target, options.TRADING_E2E_MODE, onSpawnFailure, initialArchive, memoryAdmissionTicket, onInitializationProgress),
-      checkWasmEnvironment: () => assertWasmEnvironment(browserWasmEnvironment()),
-      isDocumentHidden: () => document.hidden,
+      isDocumentHidden: options.platform.isDocumentHidden,
     });
     options.stopStartupRef.current = lifecycle.stopCurrentSession;
     if (!pausePreferencesReady || options.returningToStartupRef.current) return undefined;

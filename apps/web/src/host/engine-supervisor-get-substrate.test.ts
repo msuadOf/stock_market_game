@@ -7,7 +7,7 @@ import { CAPACITY, GEN_BITS, HEADER_WORDS, SLOT_STRIDE, JOIN_STRIDE } from "./fa
 test("W1 getSubstrate 在 configured 前/销毁后拒绝，只借用已 freeze 的唯一引用", { timeout: 10000 }, () => {
   const engine = new WorkerHandle(), clock = new Clock();
   const channels: MessageChannel[] = [];
-  const supervisor = createEngineSupervisor({ engine: engine as unknown as Worker, createChildWorker: () => { throw new Error("本测试禁止创建 child"); }, createChannel: () => { const channel = new MessageChannel(); channels.push(channel); return channel; }, onFatalFailure: (failure) => { throw new Error(failure.message); }, onSpawnFailure: (failure) => { throw new Error(failure.message); }, timers: { now: () => clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout } });
+  const supervisor = createEngineSupervisor({ primary: engine as unknown as Worker, createChildWorker: () => { throw new Error("本测试禁止创建 child"); }, createChannel: () => { const channel = new MessageChannel(); channels.push(channel); return channel; }, onFatalFailure: (failure) => { throw new Error(failure.message); }, onSpawnFailure: (failure) => { throw new Error(failure.message); }, timers: { now: () => clock.now, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout } });
   // 冻结新 API 的运行时合同；pre-host 能导入/执行，缺少行为才红，禁止靠 TypeScript 报错代替红。
   const getSubstrate = () => (supervisor as unknown as { getSubstrate(): Readonly<FacadeSubstrate> }).getSubstrate();
   try {

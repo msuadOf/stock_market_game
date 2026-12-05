@@ -11,11 +11,13 @@ export function parseStoredCredential(value: unknown, server: string): StoredCre
   } catch { throw new Error("IndexedDB 登录凭据结构或 Server 范围无效；请明确清除该 Server 凭据并重新登录，反馈 auth.credential-store"); }
 }
 
+export type CredentialStore = Pick<IndexedDbCredentialStore, "load" | "save" | "remove" | "cancelPending">;
+
 export class IndexedDbCredentialStore {
   private readonly factory: IDBFactory;
   private opening: Promise<IDBDatabase> | null = null;
   private readonly activeWrites = new Set<IDBTransaction>();
-  constructor(factory: IDBFactory | undefined = globalThis.indexedDB) {
+  constructor(factory: IDBFactory | undefined) {
     if (factory === undefined) throw new Error("IndexedDB 不可用；无法记住登录，请检查浏览器权限或取消记住登录并反馈 auth.credential-store");
     this.factory = factory;
   }

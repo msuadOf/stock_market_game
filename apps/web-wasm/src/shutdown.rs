@@ -40,14 +40,18 @@ impl SessionRegistry {
                     stage: "registry_handle".to_owned(),
                     worker: None,
                     detail: format!("未知或已消费的 session handle：{handle}"),
+                    join_failure: None,
                 },
                 secondary: Vec::new(),
                 completion: None,
             })?;
+        self.generations.remove(&handle);
+        super::market_runner::drop_drive(handle);
         let revoke_failure = revoke(handle).err().map(|error| ShutdownIssue {
             stage: "registry_ingress_revoke".to_owned(),
             worker: None,
             detail: error.to_string(),
+            join_failure: None,
         });
         let stopped = session.shutdown();
         match (revoke_failure, stopped) {

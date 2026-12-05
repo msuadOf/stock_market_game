@@ -69,7 +69,9 @@ async function createFixture(
   const capabilities = { npcDecisionDiagnostics: false, indicatorCapabilities: { intradayAverage: false, macd: false, priceKdj: false, candleKdj: false }, personalTradeHistory: false };
   let boundMemory!: WebAssembly.Memory;
   const bindings: Record<string, unknown> = {
-    wasm_tombstone_init_primary: () => ({ engine: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, death: { address: 65004, bytes: 4 } }),
+      start_wasm_reclaimer() {},
+      close_wasm_reclaimer() { return true; },
+    wasm_tombstone_init_primary: () => ({ primary: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, publisher: { workerId: 0xfffffffe, address: 60512 }, death: { address: 65004, bytes: 4 } }),
       initSync: (input: { memory: WebAssembly.Memory }) => { boundMemory = input.memory; return { memory: options.sharedMemory ? boundMemory : memory, __wbindgen_thread_destroy() {} }; },
     facade_slot_init_for_setup: () => { const words = new Int32Array(boundMemory.buffer); Atomics.store(words, CAPACITY, 4); Atomics.store(words, GEN_BITS, 29); },
     facade_slot_layout: () => ({ baseAddr: 0, headerWords: HEADER_WORDS, slotStride: SLOT_STRIDE, joinStride: JOIN_STRIDE, capacity: 4, genBits: 29 }),
@@ -83,6 +85,19 @@ async function createFixture(
     step: () => tickBatch([frame(1, 0, [0])], snapshot(1, 1)),
     tick: () => 1n,
   };
+  Object.assign(bindings, {
+    market_runner_enable: () => {},
+    market_runner_set_running: () => {},
+    market_runner_set_speed: () => {},
+    market_runner_set_pause: () => {},
+    market_runner_speed_metrics: () => ({ requested: { mode: "fixed", multiplier: 1 }, actual_multiplier: 0, sample_duration_ms: 0, sample_ticks: 0, running: false }),
+    market_runner_turn: () => ({ running: false, delayMs: null, committedTicks: 0 }),
+    market_runner_step_once: () => {},
+    market_runner_end_civil: () => {},
+    market_runner_observer_baseline: (current: number) => ({ snapshot: { handle: current }, publicationOrdinal: "0", workingOrders: [], stockCatalog: [], companyCatalog: [], civilDate: `2030-01-0${current}` }),
+    market_runner_control_signal: () => 65008,
+    market_runner_command_consumed: () => {},
+  });
   if (options.withIngressToken) bindings.ingress_token = (current: number) => current;
   replace(bindingsKey, bindings);
   replace("self", {
@@ -124,7 +139,7 @@ async function createFixture(
   }));
   await import(`./wasm-worker.ts?ingress-bridge-test=${id}`);
   assert.ok(listener);
-  transport.bindEngineTransport(listener as (event: MessageEvent<unknown>) => void, 1);
+  transport.bindPrimaryTransport(listener as (event: MessageEvent<unknown>) => void, 1);
   const workerPort = transport.channels[0]!.port2 as unknown as MessagePort;
   const ownerBusinessPort = transport.channels[0]!.port1 as unknown as MessagePort;
   const originalPost = workerPort.postMessage.bind(workerPort);
@@ -139,9 +154,9 @@ async function createFixture(
   const ownerControl = transport.channels[1]!.port1 as unknown as MessagePort;
   ownerControl.addEventListener("message", (event) => {
     const value = (event as MessageEvent<Record<string, unknown>>).data;
-    if (value.type === "facadeEngineMemory") { earlyMemory = value.memory as WebAssembly.Memory; ownerControl.postMessage({ type: "facadeEngineMemoryRegistered", allocationId: 1 }); }
-    else if (value.type === "facadeEngineDeath") ownerControl.postMessage({ type: "facadeEngineDeathRegistered", allocationId: 1 });
-    else { substrate = { ...value, memory: earlyMemory }; ownerControl.postMessage({ type: "facadeEngineConfigured" }); }
+    if (value.type === "facadePrimaryMemory") { earlyMemory = value.memory as WebAssembly.Memory; ownerControl.postMessage({ type: "facadePrimaryMemoryRegistered", allocationId: 1 }); }
+    else if (value.type === "facadePrimaryDeath") ownerControl.postMessage({ type: "facadePrimaryDeathRegistered", allocationId: 1 });
+    else { substrate = { ...value, memory: earlyMemory }; ownerControl.postMessage({ type: "facadePrimaryConfigured" }); }
   }); ownerControl.start();
   const send = async (message: Message) => {
     transport.dispatch(ownerBusinessPort, message);

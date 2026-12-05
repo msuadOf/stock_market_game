@@ -272,7 +272,7 @@ impl Drop for Completion<'_> {
         // P2③：只有进入本 payload Drop 之后新出现的 panic 才记 drop_panicked。
         // `thread::panicking()` 只能证明线程在 unwind；外层 panic 连带析构
         // （如 receiver 析构队列剩余 Job）时健康 payload 不得被误标。
-        let panicked = !self.inherited_unwind && std::thread::panicking();
+        let panicked = !self.inherited_unwind && libos::thread_facade::panicking();
         self.ticket.metrics.complete(
             self.ticket.id,
             self.started.elapsed().as_nanos() as u64,
@@ -311,7 +311,7 @@ impl<T> Drop for Tracked<'_, T> {
     fn drop(&mut self) {
         // P2③：先记录进入时是否已处于 unwind，再析构 payload；Drop 内嵌套 panic
         // 不会递归重标（Completion 只记录一次，before/after 语义保持）。
-        self.completion.inherited_unwind = std::thread::panicking();
+        self.completion.inherited_unwind = libos::thread_facade::panicking();
         self.completion.started = Instant::now();
         drop(self.value.take());
     }

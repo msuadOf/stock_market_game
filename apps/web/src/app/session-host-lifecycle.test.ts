@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSessionHostLifecycle, type SessionHostLifecyclePorts } from "./useSessionHostLifecycle.ts";
+import { createSessionHostLifecycle as createLifecycle, type SessionHostLifecyclePorts } from "./useSessionHostLifecycle.ts";
+import { createSessionHostAdapter } from "../host/session-host-adapter.ts";
 import { InitialSaveSource, SessionReplacementGate } from "../save/session-replacement.ts";
 import { DayEndPersistence } from "../save/day-end-persistence.ts";
 import { PlayerOrderRefreshGate } from "../components/player-orders.ts";
@@ -17,7 +18,24 @@ import type { MemoryHandoverPanelProps } from "./MemoryHandoverPanel.tsx";
 import { parseSaveSlot } from "../save/save-schema.ts";
 import { store } from "../store/store.ts";
 
-function fixture(overrides: Partial<SessionHostLifecyclePorts> = {}) {
+type HostAdapterOptions = Parameters<typeof createSessionHostAdapter>[0];
+type FixturePorts = Omit<SessionHostLifecyclePorts, "hostSession"> &
+  Pick<HostAdapterOptions, "hostTransitionRef" | "createHost" | "checkWasmEnvironment" | "prepareWasmRestoreCapability"> &
+  { wasmMemoryOwner?: WasmDocumentMemoryOwner };
+
+function createSessionHostLifecycle(ports: FixturePorts) {
+  const hostSession = createSessionHostAdapter({
+    target: ports.startupTarget,
+    hostTransitionRef: ports.hostTransitionRef,
+    memoryOwner: ports.wasmMemoryOwner,
+    checkWasmEnvironment: ports.checkWasmEnvironment,
+    prepareWasmRestoreCapability: ports.prepareWasmRestoreCapability,
+    createHost: (...args) => ports.createHost(...args),
+  });
+  return createLifecycle({ ...ports, hostSession });
+}
+
+function fixture(overrides: Partial<FixturePorts> = {}) {
   const calls: string[] = [];
   let update!: (value: HostUpdate) => void, failure!: (value: HostFailure) => void;
   const host = commandHostFixture({
@@ -29,7 +47,7 @@ function fixture(overrides: Partial<SessionHostLifecyclePorts> = {}) {
     initialAllocation: async () => ({ stocks: [] }),
   });
   const source = new InitialSaveSource<StrictSaveEnvelope>();
-  const ports: SessionHostLifecyclePorts = {
+  const ports: FixturePorts = {
     hostRef: { current: null }, hostTransitionRef: { current: Promise.resolve({ kind: "released" }) }, initialSaveSourceRef: { current: source }, dayEndPersistenceRef: { current: new DayEndPersistence() },
     autoOrderMgrRef: { current: null }, sessionReplacementGateRef: { current: new SessionReplacementGate() }, saveSelectionGenerationRef: { current: 0 },
     playerOrderRefreshGateRef: { current: new PlayerOrderRefreshGate() },
@@ -40,7 +58,7 @@ function fixture(overrides: Partial<SessionHostLifecyclePorts> = {}) {
     setIndicatorCalculator: () => { calls.push("register"); return () => { calls.push("unregister"); }; },
     connectProtocol: () => { calls.push("connect"); }, disconnectProtocol: () => { calls.push("disconnect"); },
     createHost: async () => { calls.push("create"); return host; }, checkWasmEnvironment: () => { calls.push("environment"); },
-    isDocumentHidden: () => true, getBrowserSaveRepository: () => ({ load: async () => { calls.push("read"); return null; } }),
+    isDocumentHidden: () => true, getQuickArchive: () => ({ load: async () => { calls.push("read"); return null; } }),
     setActiveSetup: () => { calls.push("setup"); }, configureMarketTiming: () => { calls.push("timing"); }, setStartDateDraft: () => {}, setPriceCageEnabledDraft: () => {},
     setFloatAllocationDraft: () => {}, setInitialAllocation: () => {},
     setDeliveryModes: () => {}, setDeliveryModeState: () => {}, setNotice: (value) => calls.push(value), setReady: () => { calls.push("ready"); },
@@ -72,6 +90,58 @@ test("新局在同一宿主开跑前取得真实分配，读档不查询初始�
   assert.ok(restored.calls.includes("ready"));
   await restored.runtime.dispose();
 });
+test("加入既有共享市场只订阅和离开，不改全局状态或消费本地快速档", async () => {
+  const context = { session_id: "existing", generation: "8", setup: { ...DEFAULT_SETUP, start_date: "2031-01-02" },
+    seed: "9007199254740993", resumed: false, can_control: false, member: null, needs_rejoin: true };
+  const f = fixture({ startupTarget: { kind: "remote", baseUrl: "http://localhost", market: {
+    token: "f".repeat(64), context, created: false,
+  } } });
+  const archive = commandDayEndArchiveFixture();
+  f.source.select(archive);
+  const host = Object.assign(f.host, {
+    async subscribeUpdates() { f.calls.push("subscribe"); },
+    async initialAllocation() { f.calls.push("query-allocation"); return { stocks: [] }; },
+    async readSpeedMetrics() {
+      f.calls.push("metrics");
+      return { requested: { mode: "fixed" as const, multiplier: 3 }, actual_multiplier: 0, running: false,
+        sample_duration_ms: 0, sample_ticks: 0 };
+    },
+  });
+  f.ports.createHost = async (setup, seed, _target, _onSpawnFailure, initialArchive) => {
+    assert.equal(setup, context.setup);
+    assert.equal(seed, 9007199254740993n);
+    assert.equal(initialArchive, null);
+    return host;
+  };
+  const runtime = createSessionHostLifecycle(f.ports);
+  await runtime.start();
+  await runtime.stopCurrentSession();
+  assert.deepEqual(f.calls, ["setup", "timing", "register", "connect", "subscribe", "query-allocation", "metrics", "running:false", "ready", "unregister", "disconnect", "dispose"]);
+  assert.equal(await f.source.read(async () => null), archive);
+});
+test("共享市场创建者的启动控制授权仅用一次，重新挂载只订阅", async () => {
+  const context = { session_id: "creator", generation: "1", setup: DEFAULT_SETUP, seed: "7", resumed: false,
+    can_control: true, member: { account_id: "7", admission_funding: { external_cash: "100" } }, needs_rejoin: false };
+  const f = fixture({ startupTarget: { kind: "remote", baseUrl: "http://localhost", market: {
+    token: "f".repeat(64), context, created: true,
+  } } });
+  Object.assign(f.host, {
+    async subscribeUpdates() { f.calls.push("subscribe"); },
+    async readSpeedMetrics() { return { requested: { mode: "fixed", multiplier: 1 }, actual_multiplier: null, running: true,
+      sample_duration_ms: 0, sample_ticks: 0 }; },
+  });
+  await f.runtime.start();
+  await f.runtime.stopCurrentSession();
+  const remounted = createSessionHostLifecycle(f.ports);
+  await remounted.start();
+  await remounted.stopCurrentSession();
+  assert.equal(f.calls.filter((call) => call === "speed").length, 1);
+  assert.equal(f.calls.filter((call) => call === "preferences").length, 1);
+  assert.equal(f.calls.filter((call) => call === "start").length, 1);
+  assert.equal(f.calls.filter((call) => call === "subscribe").length, 1);
+  assert.ok(!f.calls.includes("stop"));
+});
+
 test("读档成功通知等待恢复、start 与后台 stop 全部确认并完成启动源", { timeout: 10000 }, async () => {
   let confirmStart!: () => void;
   let confirmStop!: () => void;
@@ -645,7 +715,7 @@ function memoryOwnerFixture() {
   const memory = memoryFixture();
   const owner = new WasmDocumentMemoryOwner({ maximumBytes: memory.options.maximumBytes, reclaimBytes: memory.options.reclaimBytes,
     readCapacity: () => ({ kind: "enforced-capacity", initialPages: 1024, maximumPages: 4096, liveUpperBoundBytes: 256 * MiB }),
-    restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore"] }) },
+    restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "commit_session_replacement", "prepare_session_replacement", "fence_session_replacement"] }) },
     createStorage: (liveUpperBoundBytes) => new WasmMemoryStorage({ ...memory.options, liveUpperBoundBytes }),
     randomNonce: () => "1234567890abcdef1234567890abcdef" });
   return { memory, owner };
@@ -684,14 +754,14 @@ test("pending完整X先获用户确认再传同一目标，只restore不读quick
   assert.equal(m.owner.admit({ kind: "load", archive }).kind, "reload");
   const nextOwner = new WasmDocumentMemoryOwner({ maximumBytes: m.memory.options.maximumBytes, reclaimBytes: m.memory.options.reclaimBytes,
     readCapacity: () => ({ kind: "enforced-capacity", initialPages: 1024, maximumPages: 4096, liveUpperBoundBytes: 256 * MiB }),
-    restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore"] }) },
+    restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "commit_session_replacement", "prepare_session_replacement", "fence_session_replacement"] }) },
     createStorage: (liveUpperBoundBytes) => new WasmMemoryStorage({ ...m.memory.options, liveUpperBoundBytes }) });
   const confirmation = deferred<void>(); let confirms = 0, creates = 0;
   const f = fixture({ wasmMemoryOwner: nextOwner, hostTransitionRef: nextOwner.hostTransitionRef,
     confirmMemoryHandover: async (handover) => {
       confirms++; await confirmation.promise;
       assert.equal(handover.kind, "frozen"); return handover.kind === "frozen" ? handover.pendingIntent : null;
-    }, getBrowserSaveRepository: () => { throw new Error("pending确认不能重读quickslot"); } });
+    }, getQuickArchive: () => { throw new Error("pending确认不能重读quickslot"); } });
   f.host.tick = () => 6; f.host.day = () => 2;
   f.ports.createHost = async (_setup, seed, _target, sink, x, ticket) => {
     creates++; assert.equal(seed, BigInt(archive.seed)); assert.equal(typeof sink, "function");
@@ -718,7 +788,7 @@ test("reload待确认X时用户明确改选Y，先确认Y再单次消费；不�
   m.owner.admit({ kind: "load", archive });
   const next = new WasmDocumentMemoryOwner({ maximumBytes: m.memory.options.maximumBytes, reclaimBytes: m.memory.options.reclaimBytes,
     readCapacity: () => ({ kind: "enforced-capacity", initialPages: 1024, maximumPages: 4096, liveUpperBoundBytes: 256 * MiB }),
-    restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore"] }) },
+    restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "commit_session_replacement", "prepare_session_replacement", "fence_session_replacement"] }) },
     createStorage: (liveUpperBoundBytes) => new WasmMemoryStorage({ ...m.memory.options, liveUpperBoundBytes }) });
   const y = { ...archive, seed: "99" }; let confirmed = 0, created = 0;
   const f = fixture({ wasmMemoryOwner: next, hostTransitionRef: next.hostTransitionRef,
@@ -727,7 +797,7 @@ test("reload待确认X时用户明确改选Y，先确认Y再单次消费；不�
       assert.equal(explicit?.kind, "load"); if (explicit?.kind === "load") assert.equal(explicit.archive, y);
       assert.equal(JSON.parse(m.memory.session.data.get(SNAPSHOT_KEY)!).handover.pendingIntent.archive.seed, archive.seed);
       return explicit!;
-    }, getBrowserSaveRepository: () => { throw new Error("不得重读快速槽"); } });
+    }, getQuickArchive: () => { throw new Error("不得重读快速槽"); } });
   f.source.select(y); f.host.tick = () => 6; f.host.day = () => 2;
   f.ports.createHost = async (_setup, seed, _target, _sink, selected, ticket) => {
     created++; assert.equal(seed, 99n); assert.deepEqual(selected, y);
@@ -752,7 +822,7 @@ test("面板实际解析文件Y后才确认恢复，carrier仍绑定X且旧快�
   const originalCarrier = JSON.parse(m.memory.session.data.get(SNAPSHOT_KEY)!);
   const next = new WasmDocumentMemoryOwner({ maximumBytes: m.memory.options.maximumBytes, reclaimBytes: m.memory.options.reclaimBytes,
     readCapacity: () => ({ kind: "enforced-capacity", initialPages: 1024, maximumPages: 4096, liveUpperBoundBytes: 256 * MiB }),
-    restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore"] }) },
+    restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "commit_session_replacement", "prepare_session_replacement", "fence_session_replacement"] }) },
     createStorage: (liveUpperBoundBytes) => new WasmMemoryStorage({ ...m.memory.options, liveUpperBoundBytes }) });
   const y = { ...archive, seed: "99" };
   let panel: MemoryHandoverPanelProps | null = null, fileReads = 0, quickslotReads = 0, creates = 0;
@@ -764,7 +834,7 @@ test("面板实际解析文件Y后才确认恢复，carrier仍绑定X且旧快�
   });
   const f = fixture({ wasmMemoryOwner: next, hostTransitionRef: next.hostTransitionRef,
     confirmMemoryHandover: selection.request,
-    getBrowserSaveRepository: () => ({ load: async () => { quickslotReads++; return archive; } }),
+    getQuickArchive: () => ({ load: async () => { quickslotReads++; return archive; } }),
     prepareWasmRestoreCapability: async selected => { assert.deepEqual(selected, y); },
   });
   f.host.tick = () => 6; f.host.day = () => 2;
@@ -801,7 +871,7 @@ test("用户取消冻结目标确认正常返回启动选择，原carrier与明�
   const f = fixture({ wasmMemoryOwner: m.owner, hostTransitionRef: m.owner.hostTransitionRef,
     confirmMemoryHandover: async () => null, onMemoryHandoverCancelled: async () => { returned++; },
     createHost: async () => { created++; throw new Error("取消不得分配"); },
-    getBrowserSaveRepository: () => { throw new Error("取消不得读快速槽"); }, setError: error => errors.push(error) });
+    getQuickArchive: () => { throw new Error("取消不得读快速槽"); }, setError: error => errors.push(error) });
   f.source.select(y); await f.runtime.start();
   assert.equal(returned, 1); assert.equal(created, 0); assert.deepEqual(errors, []);
   assert.equal(m.memory.session.data.get(SNAPSHOT_KEY), before); assert.equal(await f.source.read(async () => null), y);
@@ -860,7 +930,7 @@ test("协议registration清理抛错仍须dispose与真实receipt终结，保原
 });
 
 test("真实factory坏runtime query在Worker前登记确定not-allocated，保原错且无残留计费", { timeout: 10000 }, async () => {
-  const module = await import("./useSessionHostLifecycle.ts");
+  const module = await import("../host/session-startup.ts");
   const s = memoryOwnerFixture(), admitted = s.owner.admit({ kind: "new", setup: DEFAULT_SETUP, seed: "42" });
   if (admitted.kind !== "admitted") throw new Error("预期admitted");
   const oldWindow = globalThis.window;
@@ -886,7 +956,7 @@ test("失败交接重试须确认原X，不读quickslot/抽新seed/受理Y，提
   m.memory.session.onCall(null);
   const confirmed = deferred<boolean>(); let prompts = 0, creates = 0, reloads = 0;
   const f = fixture({ wasmMemoryOwner: m.owner, hostTransitionRef: m.owner.hostTransitionRef,
-    createSeed: () => { throw new Error("同事件重试不得再抽seed"); }, getBrowserSaveRepository: () => { throw new Error("同事件重试不得读quickslot"); },
+    createSeed: () => { throw new Error("同事件重试不得再抽seed"); }, getQuickArchive: () => { throw new Error("同事件重试不得读quickslot"); },
     createHost: async () => { creates++; throw new Error("reload前不得分配"); },
     confirmMemoryReloadRetry: async (handover) => { prompts++; assert.equal(handover.pendingIntent?.kind, "new"); if (handover.pendingIntent?.kind === "new") assert.equal(handover.pendingIntent.seed, "42"); return confirmed.promise; },
     reloadAfterMemoryNotice: async () => { reloads++; assert.ok(f.calls.some((call) => /已冻结本次选择/.test(call))); },
@@ -901,7 +971,7 @@ test("失败交接重试须确认原X，不读quickslot/抽新seed/受理Y，提
 });
 
 test("坏query与回执登记同时失败，用户可见文本保留两个原始原因", { timeout: 10000 }, async () => {
-  const { createSessionHost } = await import("./useSessionHostLifecycle.ts");
+  const { createSessionHost } = await import("../host/session-startup.ts");
   const old = Object.getOwnPropertyDescriptor(globalThis, "window"), registration = new Error("登记端口拒绝");
   Object.defineProperty(globalThis, "window", { configurable: true, value: { location: { search: "?wasmRuntime=bad" } } });
   const admitted = memoryOwnerFixture().owner.admit({ kind: "new", setup: DEFAULT_SETUP, seed: "42" });
@@ -976,7 +1046,7 @@ test("正式 WASM 初始 X 在 metadata 准备完成之前不得 admit 或创建
   let ready!: () => void;
   const waiting = new Promise<void>((resolve) => { ready = resolve; });
   const calls: string[] = [];
-  const owner = { pendingReloadRetry: () => undefined, pendingHandover: () => undefined, admit() { calls.push("admit"); throw new Error("fixture 已确认准入排序"); } } as unknown as NonNullable<SessionHostLifecyclePorts["wasmMemoryOwner"]>;
+  const owner = { pendingReloadRetry: () => undefined, pendingHandover: () => undefined, admit() { calls.push("admit"); throw new Error("fixture 已确认准入排序"); } } as unknown as WasmDocumentMemoryOwner;
   const f = fixture({ wasmMemoryOwner: owner, prepareWasmRestoreCapability: async (archive) => { assert.deepEqual(archive, expected); calls.push("prepare"); await waiting; }, createHost: async () => { calls.push("create"); throw new Error("不可创建"); } });
   const expected = commandDayEndArchiveFixture(); f.source.select(expected);
   const starting = f.runtime.start();

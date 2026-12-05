@@ -1,3 +1,4 @@
+import { WASM_SHUTDOWN_BUDGET_MS } from "./wasm-shutdown-budget.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { drain, fixture } from "./worker-host-w1.test-support.ts";
@@ -131,7 +132,7 @@ test("shutdown 超时强制 discard 不冒成功，release 未知且新业务被
     const releaseFailure = assert.rejects(release, /quiescence|停止 grow/);
     await assert.rejects(outcome.host.civilDate!(), /关闭/);
     await assert.rejects(outcome.host.load({}), /关闭/);
-    f.clock.advance(2001); await drain();
+    f.clock.advance(WASM_SHUTDOWN_BUDGET_MS + 1); await drain();
     await businessFailure; await releaseFailure;
     assert.ok(f.workers.every((worker) => worker.terminations === 1));
   } finally { await f.cleanup(/shutdown|未知|超时/); }
@@ -241,7 +242,7 @@ test("failurePending 立即冻结业务并等待 writer 的终态", { timeout: 1
     await assert.rejects(outcome.host.submitIntent({} as never), /关闭|故障/);
     assert.equal(child.terminations, 0);
     assert.equal(f.workers[0].terminations, 0);
-    f.clock.advance(1999); await drain();
+    f.clock.advance(WASM_SHUTDOWN_BUDGET_MS - 1); await drain();
     assert.equal(child.terminations, 0, "writer 在共享 deadline 前不得被终止");
     f.clock.advance(2); await drain();
     assert.equal(failures.length, 1);

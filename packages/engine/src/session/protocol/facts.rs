@@ -39,6 +39,16 @@ pub struct SessionFactCursor {
 }
 
 impl SessionFactCursor {
+    pub(super) fn session_index(&self) -> Option<u64> {
+        self.domains.get(&(6, EntityTag::Session, EventSourceIndex::Session)).copied()
+    }
+
+    pub(super) fn restore_session_index(&mut self, tick: u64, seq: u64, index: u64) {
+        self.begin_tick(tick);
+        self.last_seq = Some(seq);
+        self.domains.insert((6, EntityTag::Session, EventSourceIndex::Session), index);
+    }
+
     /// 游标当前记录的 tick；发布流尚未开始时为 `None`。
     pub fn tick(&self) -> Option<u64> {
         self.tick

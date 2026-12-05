@@ -1,3 +1,4 @@
+import { cancelTimeout, scheduleTimeout, type TimeoutHandle } from "../../../../packages/libos/browser/browser-transport.ts";
 import { CompanyWriteRejectedError, parseCompanyWriteFailure } from "./company-write.ts";
 import { CompanyReadRejectedError, parseCompanyReadFailure } from "./company-read-failure.ts";
 
@@ -24,7 +25,7 @@ type PendingRequest = {
   readonly resolve: (response: WorkerResponse) => void;
   readonly reject: (error: Error) => void;
   listener: ((event: MessageEvent) => void) | null;
-  timeout: ReturnType<typeof setTimeout> | null;
+  timeout: TimeoutHandle | null;
   settled: boolean;
 };
 
@@ -114,7 +115,7 @@ export class WorkerRequestScope {
   private finish(resource: PendingRequest): void {
     if (resource.settled) return;
     resource.settled = true;
-    if (resource.timeout !== null) clearTimeout(resource.timeout);
+    if (resource.timeout !== null) cancelTimeout(resource.timeout);
     if (resource.listener !== null) this.port.removeEventListener("message", resource.listener);
     resource.timeout = null;
     resource.listener = null;
@@ -160,7 +161,7 @@ export class WorkerRequestScope {
       this.drainQueued();
     };
     this.port.addEventListener("message", resource.listener);
-    resource.timeout = setTimeout(() => {
+    resource.timeout = scheduleTimeout(() => {
       const error = new Error(`Worker ${request.type} 操作超时（${timeoutMs}ms）`);
       this.finish(resource);
       resource.reject(error);

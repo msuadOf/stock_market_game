@@ -17,20 +17,26 @@ simulation-diagnostics = ["engine/simulation-diagnostics"]
 # 验证专用构建（独立产物 wasm-verification-pkg，正式产物零暴露）：
 # R4a 阶段 2 真实双 Worker 槽协议闭环的入口。开关同时打开 engine 的同名
 # feature，使 thread_facade 的 wasm spawn/join 调用链不被 DCE 消除。
-verification-harness = ["engine/verification-harness"]
+verification-harness = ["engine/verification-harness", "libos/verification-harness"]
 
 [dependencies]
 engine = { path = "../../packages/engine" }
-wasm-bindgen = "=0.2.93"
+libos = { path = "../../packages/libos" }
+wasm-bindgen = "=0.2.122"
 serde-wasm-bindgen = "0.6"
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+libos = { path = "../../packages/libos", features = ["wasm-pal-host"] }
 
 [package.metadata.wasm-pack.profile.release]
-# CI/离线构建不能依赖 wasm-pack 临时下载 Binaryen；workspace release 使用 fat LTO。
-wasm-opt = false
+# The workspace lockfile pins Binaryen. Keep function names for product traces.
+wasm-opt = [
+    "-O3", "-g", "--enable-exception-handling", "--enable-threads",
+    "--enable-bulk-memory", "--enable-reference-types", "--enable-mutable-globals",
+    "--enable-sign-ext", "--enable-multivalue", "--enable-nontrapping-float-to-int", "--enable-simd",
+]
 
 [lints.rust]
 # wasm-bindgen 0.2.93 的过程宏内部使用该 cfg；向新 Rust 注册它，避免把依赖内部 cfg

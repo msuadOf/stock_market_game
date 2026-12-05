@@ -1,0 +1,232 @@
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/README.md b/agents/wasm-tombstone-followup/browser-fixture/README.md
+index 5e3576ca..f4942929 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/README.md
++++ b/agents/wasm-tombstone-followup/browser-fixture/README.md
+@@ -14,7 +14,7 @@ child 场景检查 death futex、join 死亡信号、记录和 hard trap 缺席
+ 
+ `world-stop` 用独立内存分别执行真实 World 的部分 Start、sever 后 Drop、直接 Drop、prepared 回收和 BindCalendar 失败。Rust 验证 publication 没有推进或构造主错与次生错完整；浏览器另等 supervisor 核对四个真实线程的退出，验证没有待回收 slot。 `watchdog` 跑三个真实收件入口，验证 FIFO 和排空后断连。两组都是独立验证制品的证据，不代表已覆盖生产包内的每个出错相位。
+ 
+-默认验证批与单独 `--deferred-contract` 都要求真实 WASM 专用消费者正常后台入队：固定栏杆期间返回且未析构，关闭时实际排空并消费 join，最后通过同一槽世代的 childExit 与 supervisor 零资源证据。显式 `--deferred-observation` 仅用于历史包诊断，准确识别旧 Inline 或运行严格合同；它不是默认验收。
++默认验证批与单独 `--deferred-contract` 都要求真实 WASM 专用消费者正常后台入队：固定栏杆期间返回且未析构，关闭时实际排空并消费 join，最后通过 R+C 池执行器的真实 childExit 与 supervisor 零资源证据。夹具只使用当前 `verification-harness` WASM 生成 `/assets/libos-pool.mjs` adapter，并在 primary handshake 收到含 pool 的 `facadePrimaryConfigured`、通过 `assertPoolConfigured()` 后才发送 `go`；无 pool 的 configured 回复不能发布 `poolReady`。显式 `--deferred-observation` 仅用于历史包诊断，准确识别旧 Inline 或运行严格合同；它不是默认验收。
+ 
+ ## Reclaimer 的完整生命周期合同（先写测试）
+ 
+@@ -32,7 +32,9 @@ WASM_PKG=/absolute/verification-pkg node scripts/run-long-validation.mjs 300000
+ - `arm-consumer-panic`：实际启动 Reclaimer，提交真正会 `panic!("LIBOS_RECLAIMER_PANIC_PROBE")` 的析构工作，等到真实消费者进栏杆后返回观测；`release-consumer-panic` 仅释放该栏杆，不主动从 engine 抛同名错误。由实际 supervisor 记录同 worker/slot/gen 的 panic 和 incomplete，不能伪造正常退出。
+ - `spawn-failure`：由页面在 supervisor 的实际 Worker 工厂抛受控构造失败，再检查 `start` 的失败分类、后续提交拒绝和关闭未启动；无残留 Worker、manifest 或待回收槽。这与先成立的消费者 panic 分别验收，不能互相代替。
+ 
+-正常场景的 `drained-and-joined` 只证明 Rust 的排空及 join 结果；页面另外等待同槽世代的 childExit 和 supervisor 零资源证据。入口只用于测试，不改发布包和默认观测流程。构建与运行是否通过以实际验收记录为准。Native 的隔离真队列用例位于 `packages/libos/tests/deferred_reclamation_contract.rs`，须启用 `verification-harness`。
++正常场景的 `drained-and-joined` 只证明 Rust 的排空及 join 结果；页面另外等待 R+C 执行器的 childExit 和 supervisor 零资源证据。`spawn-failure` 负控通过 adapter 关闭真实提交端，必须得到 `PoolNotInitialized`，不得回退旧槽位 Worker 工厂。`poolAdapter` URL 显式携带 `fixture`，adapter 只在 `mode=4 && fixture=deferred-lifecycle` 时关闭提交端，不根据 referer 推断；`world-stop` 的 mode 4 必须正常构造并保留原观察。入口只用于测试，不改发布包和默认观测流程。构建与运行是否通过以实际验收记录为准。Native 的隔离真队列用例位于 `packages/libos/tests/deferred_reclamation_contract.rs`，须启用 `verification-harness`。
++
++2026-12-04 收尾记录：正常、饱和与关闭场景已在当前 R+C 池通过；消费者 panic 场景仍可观察到 `deferred-fault-armed`、外部释放和执行器 childExit，但没有 `WASM_POOL_FATAL`。这说明 Rust 的 panic 捕获路径未把故障送入 JS 池终止通道，属于 PAL/池接线问题，不能用夹具伪造故障或放宽合同。该阻塞记录在 `agents/libos-closure-20261204/ws1/report.md`。
+ 
+ ## 真实 Worker 的 join 与宿主回收合同
+ 
+@@ -43,13 +45,15 @@ WASM_PKG=/absolute/verification-pkg node scripts/run-long-validation.mjs 300000
+   node agents/wasm-tombstone-followup/browser-fixture/run.mjs --join-lifecycle-contract
+ ```
+ 
+-三个场景各用独立 Shared Memory、真实 Engine Worker、真实 Child Worker 及生产 supervisor。测试专用 `verification_worker_handle_spawn` 和 `verification_worker_handle_join` 直接调用公共 `WorkerHandle::spawn/join`，不绕到底层 raw Builder。Child 走生产 bootstrap/真实 Rust trampoline，在真实 `__wbindgen_thread_destroy` 调用前停在独立 SAB 闸门；读取实际槽字的 `DONE`，取得本 case 真实子闭包的 join 值后再读 `CONSUMED`，并要求第二次消费明确拒绝。期间 child 仍由 supervisor 持有、drain 尚未完成。不开闸期间不靠 sleep 或等待超时猜测该状态。
++三个场景各用独立 Shared Memory、真实 primary Worker、R+C 池执行器及生产 supervisor。测试专用 `verification_worker_handle_spawn` 和 `verification_worker_handle_join` 直接调用公共 `WorkerHandle::spawn/join`，不绕到底层 raw Builder，也不创建旧槽位 child Worker。`WorkerHandle::join_index()` 在 R+C 下返回 `None`，因此夹具不读取旧 join slot 作为完成证明。
++
++primary 在真实共享 Memory 中分配并清零 16 字节 cleanup 闸门，通过 `BroadcastChannel` 把地址交给当前模式的池 adapter；adapter 只在 `verification-owned-worker-handle` 执行器的真实 `__wbindgen_thread_destroy` 包装器内使用该闸门。页面发起 join 后，闸门证明执行器已进入 cleanup 而 join 尚未完成；命令字依次记录 raw destroy 调用与成功返回。所有模式都要求同 worker/slot/gen 的 R+C `childSpawn` 身份。
+ 
+-- **正常关闭**：开闸，包装器计数证明 raw destroy 被调用并成功返回恰好一次；生产 supervisor 观察同 Worker / slot / gen 的真实 childExit、零资源 drain，最后只报一次成功 Memory 回执。child 没有被 owner terminate。
+-- **清理注入失败**：开闸后，由真实 child 在 cleanup 包装器内、实际 raw 调用前抛出专用错误；生产 bootstrap 必须经其 cleanup 失败通道上报原错误。没有 raw destroy 成功或正常回收证明，drain 必须拒绝并报告 unknown。
+-- **强制终止**：闸门保持关闭，由生产 supervisor 对真实 Child Worker 调用 native terminate；记录实际调用，拒绝 drain 并报告 unknown。这不证明底层已执行 TLS/stack destructor，也不等同于前一条 cleanup 抛错。
++- **正常关闭**：开闸，闸门计数证明 raw destroy 被调用并成功返回恰好一次；取得本 case 真实子闭包的 join 值并要求第二次消费明确拒绝。primary 提交真实 quiescent，生产 supervisor 观察同代执行器 childExit、池关闭、零资源 drain，最后只报一次成功 Memory 回执。
++- **清理注入失败**：开闸后，由真实执行器在 cleanup 包装器内、实际 raw 调用前抛出专用错误；R+C 池必须报告 `WASM_POOL_FATAL` 与 `incomplete:true`。没有 raw destroy 成功、正常 childExit 或内存回收证明，释放回执为 unknown。
++- **强制终止**：闸门保持关闭，由生产 supervisor discard 实际终止仍被闸门阻塞的执行器；记录故障与 incomplete，拒绝正常完成证明并报告 unknown。这不证明底层已执行 TLS/stack destructor，也不等同于前一条 cleanup 抛错。
+ 
+-通过正常验收要求确认 raw 销毁调用与回执链，不声称直接逐字节验证底层分配器或宿主 RSS。上述新增场景当前只写了代码，尚未编译或运行。
++`join-lifecycle-contract.test.mjs` 验证证据验收器会拒绝旧 child 身份、提前 join、缺失同代退出、资源泄漏、错误故障码及伪造 raw destroy。浏览器实测日志以 `agents/libos-closure-20261204/ws1c/` 为准；不声称直接逐字节验证底层分配器或宿主 RSS。
+ 
+ ## API 漂移守卫
+ 
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/main.ts b/agents/wasm-tombstone-followup/browser-fixture/main.ts
+index 80d310ea..10f3a518 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/main.ts
++++ b/agents/wasm-tombstone-followup/browser-fixture/main.ts
+@@ -1,4 +1,5 @@
+-import { createEngineSupervisor } from '../../../apps/web/src/host/engine-supervisor.ts';
++import { createPrimarySupervisor } from '../../../packages/libos/browser/primary-supervisor.ts';
++import { parseHostFailure } from '../../../apps/web/src/host/protocol-failure.ts';
+ const params = new URLSearchParams(location.search);
+ const mode = Number(params.get('mode'));
+ const pending = params.get('pending') === '1';
+@@ -6,7 +7,11 @@ const fixture = params.get('fixture') ?? 'child-death';
+ const results = { events: [] as unknown[], failure: undefined as unknown };
+ Object.assign(window, { results });
+ const engine = new Worker(new URL('./engine.ts', import.meta.url), {type:'module'});
+-const supervisor = createEngineSupervisor({
++engine.addEventListener('error', event => console.error('primary Worker 加载失败', event.message, event.filename, event.lineno, event.error));
++const supervisor = createPrimarySupervisor({
++  parseHostFailure,
++  workerNamePrefix: 'stock-game',
++  poolAdapter: () => new URL(`/assets/libos-pool.mjs?mode=${mode}&fixture=${encodeURIComponent(fixture)}`, self.location.origin).href,
+   primary: engine,
+   createChildWorker: () => {
+     if (fixture === 'deferred-lifecycle' && mode === 4) throw new Error('LIBOS_RECLAIMER_SPAWN_DENIED_PROBE');
+@@ -22,10 +27,11 @@ const supervisor = createEngineSupervisor({
+ });
+ engine.addEventListener('message', event => {
+   if (event.data.type === 'ready') {
+-    const {module,memory,layout,waitDeath} = event.data;
+-    supervisor.installSubstrate({module,memory,layout,diagnostics:false,...(pending ? {waitDeath} : {})});
++    if (event.data.poolReady !== true) throw new Error('primary 在 R+C 池 ready 前发送了 ready');
++    const {memory,waitDeath} = supervisor.getSubstrate();
++    if (waitDeath === undefined) throw new Error('primary ready 缺少 DEAD 布局');
+     if (fixture !== 'child-death') {
+-      results.events.push({type:'ready'});
++      results.events.push({type:'ready',poolReady:true});
+       engine.postMessage({type:'go'});
+       return;
+     }
+@@ -41,7 +47,8 @@ engine.addEventListener('message', event => {
+   } else if (event.data.type === 'verification-result') {
+     void (async () => {
+       try {
+-        // Worker 返回成功以后仍要从 supervisor 取得真实 child 退出证明。
++        // 合同已关闭提交端；先关闭 R+C 池，再等待执行器真实退出回执。
++        supervisor.markQuiescent(engine);
+         await supervisor.waitForChildrenExit(performance.now() + 2000);
+         const {children, protocolEntries, pendingRecovery} = supervisor.snapshot();
+         if (fixture === 'deferred-drop' || fixture === 'deferred-lifecycle') {
+diff --git a/agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs b/agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs
+index 873a0db4..4e51bc13 100644
+--- a/agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs
++++ b/agents/wasm-tombstone-followup/browser-fixture/vite.config.mjs
+@@ -1,6 +1,69 @@
+ import { defineConfig } from '../../../apps/web/node_modules/vite/dist/node/index.js';
+ import path from 'node:path';
++import { readFile } from 'node:fs/promises';
++import { productAdapter } from '../../../packages/libos/tools/pal-instance-glue.mjs';
+ export default defineConfig({
++  plugins: [{
++    name: 'verification-pool-adapter',
++    configureServer(server) {
++      server.middlewares.use('/assets/libos-pool.mjs', async (request, response) => {
++        const query = new URL(request.url, 'http://fixture.invalid').searchParams;
++        const mode = query.get('mode');
++        const fixture = query.get('fixture');
++        const deferredSpawnFailure = mode === '4' && fixture === 'deferred-lifecycle';
++        try {
++          const source = await readFile('agents/wasm-tombstone-followup/browser-fixture/pkg/web_wasm.js', 'utf8');
++          response.setHeader('Content-Type', 'text/javascript');
++          // 当前 bindings 额外导出内部 wasm；池 adapter 只需要锁定初始化入口。
++          const adapter = productAdapter(source.replace(/export \{ wasm as __wasm \};?/, ''))
++            .replace('export function instantiate({ module, memory }, imports, stack = 1024 * 1024) {',
++              `let joinGateAddress = 0;
++if (${JSON.stringify(mode?.startsWith("join-lifecycle-"))}) {
++  const gateChannel = new BroadcastChannel(${JSON.stringify(mode)});
++  gateChannel.onmessage = ({ data }) => {
++    if (data?.type === "gate-address") { joinGateAddress = data.address; gateChannel.postMessage({ type: "gate-address-ack", address: data.address }); }
++  };
++}
++export function instantiate(settings, imports, stack = 1024 * 1024, name = "") {
++  const { module, memory } = settings;
++  function retired() { throw new Error("slot protocol called from R+C executor"); }
++  // 启动失败负控关闭真实 R+C 提交入口；不得回退旧槽位 Worker 工厂。
++  if (globalThis.name === "libos-control" && ${JSON.stringify(deferredSpawnFailure)}) {
++    Atomics.or(settings.lifecycle, 0, 1 << 30);
++  }
++  const instance = createInstance({ env: { ...imports, host_clock_now: () => performance.timeOrigin + performance.now(),
++    facade_futex_wait: retired, facade_futex_notify: retired,
++    facade_worker_exit_notify: retired, facade_spawn_notify_v2: retired } }, { module, memory, thread_stack_size: stack });
++  // 只在真实 WorkerHandle 执行器的 TLS/stack cleanup 包装器内注入，不改 PAL/Rust。
++  if (name === "verification-owned-worker-handle" && ${JSON.stringify(mode?.startsWith("join-lifecycle-"))}) {
++    const address = joinGateAddress;
++    if (!Number.isSafeInteger(address) || address <= 0 || address % 4 !== 0 || address + 16 > memory.buffer.byteLength) throw new Error("join cleanup 闸门地址非法");
++    const gate = new Int32Array(memory.buffer, address, 4);
++    return { ...instance,
++      __wbindgen_thread_destroy(tls, stack, stackSize) {
++      if (Atomics.add(gate, 1, 1) !== 0) throw new Error("join cleanup 闸门只能进入一次");
++      while (Atomics.load(gate, 0) === 0) {
++        if (Atomics.wait(gate, 0, 0, 15000) === "timed-out") throw new Error("等待 join cleanup 闸门超时");
++      }
++      if (Atomics.load(gate, 0) === 2) throw new Error("JOIN_LIFECYCLE_CLEANUP_FAILURE_PROBE");
++      if (Atomics.load(gate, 0) !== 1) throw new Error("未知 join cleanup 闸门命令");
++      Atomics.add(gate, 2, 1);
++      instance.__wbindgen_thread_destroy(tls, stack, stackSize);
++      Atomics.add(gate, 3, 1);
++    } };
++  }
++  return instance;
++}
++/* 旧 adapter 尾部
++`) + "\n*/";
++          response.end(adapter);
++        } catch (error) {
++          response.statusCode = 500;
++          response.end(String(error));
++        }
++      });
++    },
++  }],
+   root: process.cwd(),
+   resolve: {alias: [{find: /^env$/, replacement: path.resolve('apps/web/src/host/engine-clock-env.ts')}]},
+   optimizeDeps: { noDiscovery: true, include: [] },
+diff --git a/packages/libos/src/wasm_tombstone.rs b/packages/libos/src/wasm_tombstone.rs
+index 2710c3f4..cfcedd5e 100644
+--- a/packages/libos/src/wasm_tombstone.rs
++++ b/packages/libos/src/wasm_tombstone.rs
+@@ -335,6 +335,17 @@ mod early {
+         &DEAD
+     }
+ 
++    /// 发布共享死亡通知；不格式化或分配，可被 PAL 的 unwind 捕获路径调用。
++    pub(crate) fn signal_death() {
++        DEAD.store(1, Ordering::SeqCst);
++        unsafe {
++            core::arch::wasm32::memory_atomic_notify(
++                (&DEAD as *const AtomicU32).cast_mut().cast::<i32>(),
++                u32::MAX,
++            );
++        }
++    }
++
+     /// 由受控 std 在 panic_count 和标准 hook 前调用；不格式化或分配。
+     /// 硬 Rust panic 随后直接 abort，不会释放共享分配器或调用方的锁；即使
+     /// 诊断记录属于辅助 Worker，也必须通知同一 Memory 的共享等待者。
+@@ -342,11 +353,10 @@ mod early {
+     pub unsafe extern "C" fn wasm_tombstone_early(ptr: *const u8, len: usize, has_message: bool) {
+         #[cfg(feature="wasm-pal-host")]
+         crate::pal::wasm_pool::early_panic();
+-        DEAD.store(1, Ordering::SeqCst);
+-        core::arch::wasm32::memory_atomic_notify(
+-            (&DEAD as *const AtomicU32).cast_mut().cast::<i32>(),
+-            u32::MAX,
+-        );
++        // PAL 由 Control 先发布池故障，再调用 libos_pal_signal_death；
++        // 此处提前唤醒会让 WASM_WORKER_DEATH 抢占首个根因。
++        #[cfg(not(feature="wasm-pal-host"))]
++        signal_death();
+         TARGET.with(|slot| {
+             if let Some(target) = slot.get() {
+                 let bytes = if has_message {
+@@ -362,6 +372,9 @@ mod early {
+                         );
+                     }),
+                     EarlyTarget::Primary { record, worker_id } => {
++                        // 独立 primary/ingress 没有 Control 接管死亡通知，保留共享唤醒。
++                        #[cfg(feature = "wasm-pal-host")]
++                        signal_death();
+                         if let Some(writer) = record.try_claim(TombstoneHeader {
+                             worker_id,
+                             phase: 0,
+@@ -380,6 +393,15 @@ mod early {
+ pub use early::{
+     auxiliary_address, bind, bind_auxiliary, bind_ingress, bind_publisher, death_word, init_primary,
+ };
++#[cfg(target_arch = "wasm32")]
++pub(crate) use early::signal_death;
++
++/// 宿主在已经交付池故障后发布共享死亡通知，避免死亡观察抢占首个根因。
++#[cfg(all(target_arch = "wasm32", feature = "wasm-pal-host"))]
++#[no_mangle]
++pub extern "C" fn libos_pal_signal_death() {
++    signal_death();
++}
+ 
+ #[cfg(test)]
+ #[path = "wasm_tombstone_tests.rs"]

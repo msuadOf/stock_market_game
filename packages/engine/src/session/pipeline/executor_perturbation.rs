@@ -60,7 +60,7 @@ struct Scope {
     records: Vec<ExecutorOrderRecord>,
 }
 
-thread_local! {
+libos::tls::declare! {
     static SCOPE: RefCell<Option<std::sync::Arc<std::sync::Mutex<Scope>>>> = const { RefCell::new(None) };
 }
 

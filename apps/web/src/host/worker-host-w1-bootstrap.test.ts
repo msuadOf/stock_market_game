@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { WASM_SHUTDOWN_BUDGET_MS } from "./wasm-shutdown-budget.ts";
 import test from "node:test";
 import { drain, fixture, setup } from "./worker-host-w1.test-support.ts";
 import { commandDayEndArchiveFixture } from "../app/command-host-test-fixture.ts";
@@ -27,7 +28,7 @@ test("W1 transport 首次传唯一控制端，业务 init 直传 setup，ACK 后
   try {
     f.launch(); await drain();
     const transport = f.workers[0].sent[0];
-    assert.equal(transport.type, "bindEngineTransport");
+    assert.equal(transport.type, "bindPrimaryTransport");
     assert.ok(transport.dataPort instanceof MessagePort);
     assert.ok(transport.controlPort instanceof MessagePort);
     assert.deepEqual(Object.keys(transport).sort(), ["controlPort", "dataPort", "instanceId", "type"]);
@@ -88,9 +89,9 @@ test("W1 fixture 控制项：真实 MessageChannel 完成 substrate/ACK 往返�
     const engine = new Worker(new URL("./wasm-worker.ts", import.meta.url));
     const ready: unknown[] = [];
     engine.addEventListener("message", (event) => { ready.push(event.data); });
-    supervisor = createEngineSupervisor({ engine, createChildWorker: () => { throw new Error("控制项禁止 child"); }, onFatalFailure: (failure) => { throw new Error(failure.message); }, onSpawnFailure: (failure) => { throw new Error(failure.message); } });
+    supervisor = createEngineSupervisor({ primary: engine, createChildWorker: () => { throw new Error("控制项禁止 child"); }, onFatalFailure: (failure) => { throw new Error(failure.message); }, onSpawnFailure: (failure) => { throw new Error(failure.message); } });
     assert.equal(f.configured, 0);
-    supervisor.bootstrapEngine({ type: "init", setup });
+    supervisor.bootstrapPrimary({ type: "init", setup });
     await drain();
     assert.equal(f.configured, 1); assert.deepEqual(ready, [{ type: "initializationProgress", phase: "engine" }, { type: "ready" }]);
     assert.doesNotThrow(() => supervisor!.assertConfigured());
@@ -132,7 +133,7 @@ for (const initial of ["create", "restoreInitial"] as const) {
         // 可信 producer 的传输 fixture，不作为真实发布包能力证据。
         const owner = new WasmDocumentMemoryOwner({ maximumBytes: storage.options.maximumBytes, reclaimBytes: storage.options.reclaimBytes,
           readCapacity: () => ({ kind: "enforced-capacity", initialPages: 1024, maximumPages: 4096, liveUpperBoundBytes: 256 * MiB }),
-          restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "wasm_tombstone_init_primary", "wasm_tombstone_bind_ingress", "set_step_runtime_override", "init_wasm_wait", "wasm_wait_abort_layout", "wasm_wait_death_layout", "shutdown_session"] }) },
+          restoreCapabilities: { forArchive: () => ({ kind: "verified-package", wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), sourceSha256: "c".repeat(64), buildManifestSha256: "d".repeat(64), exports: ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "commit_session_replacement", "prepare_session_replacement", "fence_session_replacement", "wasm_tombstone_init_primary", "wasm_tombstone_bind_ingress", "start_wasm_reclaimer", "close_wasm_reclaimer", "world_runtime_abi_version", "init_wasm_wait", "wasm_wait_abort_layout", "wasm_wait_death_layout", "shutdown_session"] }) },
           createStorage: (liveUpperBoundBytes) => new WasmMemoryStorage({ ...storage.options, liveUpperBoundBytes }) });
         const admission = owner.admit({ kind: "load", archive: commandDayEndArchiveFixture() });
         if (admission.kind !== "admitted" || admission.intent.kind !== "load") throw new Error("需要载入票");
@@ -149,7 +150,7 @@ for (const initial of ["create", "restoreInitial"] as const) {
       if (rejected.status !== "rejected") throw new Error("重复 ready 没有拒绝初始化");
       assert.match(String(rejected.error), /初始化阶段顺序无效/);
       // restoreInitial fixture 尚无 handle，清理须经过控制层的 bounded shutdown deadline。
-      f.clock.advance(2001); await drain();
+      f.clock.advance(WASM_SHUTDOWN_BUDGET_MS + 1); await drain();
       assert.equal(engine.sent.filter(message => message.type === initial).length, 1);
       assert.ok(f.workers.every(worker => worker.terminations === 1));
       assert.ok(f.workers.every(worker => worker.listenerCount() === 0));

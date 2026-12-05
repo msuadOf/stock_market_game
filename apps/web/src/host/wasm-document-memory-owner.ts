@@ -1,3 +1,4 @@
+import { fillRandomBytes } from "../../../../packages/libos/browser/browser-transport.ts";
 import { WasmMemoryStorage, WasmMemoryStorageError } from "./wasm-memory-storage.ts";
 import type { WasmMemoryStorageRecovery, WasmMemoryReloadReady } from "./wasm-memory-storage.ts";
 import { addWasmMemoryBytes, evaluateWasmMemoryBudget, WASM_MEMORY_MAXIMUM_BYTES, WASM_MEMORY_RECLAIM_BYTES } from "./wasm-memory-budget.ts";
@@ -13,13 +14,8 @@ import type { StrictSaveEnvelope } from "../save/schema/root.ts";
 import { observeJsHeap } from "./wasm-memory-observation.ts";
 import type { JsHeapObservation } from "./wasm-memory-observation.ts";
 
-/** released 只由真实终结器产生：全组终止、最后观测不可再 grow 的 Memory、清除全部强引用。 */
-export type WasmFinalRelease = Readonly<{
-  kind: "released";
-  finalBytes: number;
-  growthStopped: true;
-  referencesDropped: true;
-}> | Readonly<{ kind: "not-allocated" }>;
+import type { WasmFinalRelease } from "../../../../packages/libos/browser/wasm-final-release.ts";
+export type { WasmFinalRelease } from "../../../../packages/libos/browser/wasm-final-release.ts";
 
 /** 工厂必须在首次 Worker/init 可能分配 Memory 之前同步登记一次，构造失败也须完成该回执。 */
 export interface WasmMemoryAdmissionTicket {
@@ -109,7 +105,7 @@ function restoreCapability(value: VerifiedWasmRestoreCapability): VerifiedWasmRe
   const copy = structuredClone(value);
   if (copy.kind !== "verified-package" || !Array.isArray(copy.exports)
     || !copy.exports.includes("restore_json") || !copy.exports.includes("facade_slot_init_for_restore_json")
-    || !copy.exports.includes("restore_prepared") || !copy.exports.includes("clear_prepared_restore")) {
+    || !copy.exports.includes("restore_prepared") || !copy.exports.includes("clear_prepared_restore") || !copy.exports.includes("commit_session_replacement") || !copy.exports.includes("prepare_session_replacement") || !copy.exports.includes("fence_session_replacement")) {
     throw new WasmDocumentMemoryError("WASM_RESTORE_TOPOLOGY_NOT_READY", "真实发布包尚未证明 String restore 与 topology 导出，未消费存档或分配 Memory");
   }
   for (const field of ["wasmSha256", "glueSha256", "sourceSha256", "buildManifestSha256"] as const) {
@@ -309,7 +305,7 @@ export class WasmDocumentMemoryOwner {
   }
   private nonce(): string {
     if (this.options.randomNonce !== undefined) return this.options.randomNonce();
-    const bytes = new Uint8Array(16); globalThis.crypto.getRandomValues(bytes);
+    const bytes = fillRandomBytes(new Uint8Array(16));
     return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   }
 }

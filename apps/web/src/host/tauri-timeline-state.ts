@@ -10,6 +10,11 @@ export type TauriBaselineResponse = {
   readonly timeline_id: string;
   readonly generation: string;
   readonly civil_date: unknown;
+  readonly working_orders?: unknown;
+  readonly publication_ordinal?: string;
+  readonly observer_lease?: string;
+  readonly latest_checkpoint?: unknown;
+  readonly failure?: import("./host-update.ts").HostFailure;
 };
 
 type QueryCursor = { readonly generation: string; readonly baselineEpoch: number };
@@ -81,6 +86,14 @@ export class TauriTimelineState {
     return this.installSnapshot(response, "Tauri restore snapshot");
   }
 
+  acceptCommittedReplacement(previous: string, next: string, timelineId: string): void {
+    if (previous !== this.generation || next !== nextTauriGeneration(previous) || timelineId.length === 0) throw new Error("Tauri commit 回执属于过期或非法替换");
+    this.generation = next;
+    this.timelineId = timelineId;
+    this.cachedBaseline = null;
+    this.baselineEpoch += 1;
+  }
+
   clearForDispose(): void {
     this.timelineId = null;
     this.cachedBaseline = null;
@@ -89,7 +102,7 @@ export class TauriTimelineState {
   private installSnapshot(response: TauriBaselineResponse, where: string): Baseline {
     const candidate = prepareBaselineUpdate(response.generation, response.snapshot, response.stock_catalog, response.company_catalog, {
       civilDate: parseIsoDate(response.civil_date, `${where}.civil_date`), revision: null,
-    });
+    }, [], [], response.working_orders, response.latest_checkpoint);
     this.generation = response.generation;
     this.timelineId = response.timeline_id;
     this.cachedBaseline = candidate;

@@ -1,3 +1,4 @@
+import { cancelTimeout, scheduleTimeout } from "../../../../packages/libos/browser/browser-transport.ts";
 import { useEffect, type MutableRefObject } from "react";
 import type { EngineHost, SpeedMetrics } from "../host/engine-host.ts";
 import type { SpeedMetricsRequestGate } from "../host/speed.ts";
@@ -50,7 +51,7 @@ interface Options {
 export function useSpeedMetricsPolling(options: Options): void {
   const { ready, speed, running, pollingGeneration } = options;
   useEffect(() => {
-    const polling = createSpeedMetricsPolling({ ...options, host: options.hostRef.current, schedule: (callback, delay) => window.setTimeout(callback, delay), cancel: timer => window.clearTimeout(timer) });
+    const polling = createSpeedMetricsPolling({ ...options, host: options.hostRef.current, schedule: scheduleTimeout, cancel: cancelTimeout });
     polling.start();
     return () => polling.dispose();
     // eslint-disable-next-line react-hooks/exhaustive-deps

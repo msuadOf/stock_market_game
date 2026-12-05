@@ -14,6 +14,7 @@ import { Button, Card, HTMLSelect, Switch } from "@blueprintjs/core";
 import { useSelector } from "react-redux";
 import type { DeliveryMode, EngineHost, SpeedMetrics } from "./host/engine-host";
 import type { HostFailure, HostUpdate } from "./host/host-update.ts";
+import { isObserverOnlyFailure } from "./host/protocol-failure.ts";
 import { CompanyQueryCoordinator } from "./host/company-query-coordinator.ts";
 import { ProtocolCoordinator } from "./host/protocol-coordinator.ts";
 import { SpeedMetricsRequestGate, speedMetricsMatchesUiState } from "./host/speed";
@@ -41,7 +42,8 @@ import {
   clearTriggeredOrders,
   type RootState,
 } from "./store/store";
-import { useSessionHostLifecycle } from "./app/useSessionHostLifecycle.ts";
+import type { SessionRestorePolicy } from "./host/session-startup.ts";
+import { useSessionHostLifecycle, type SessionHostPlatform } from "./app/useSessionHostLifecycle.ts";
 import { MemoryHandoverPanel } from "./app/MemoryHandoverPanel.tsx";
 import { useSaveCommands } from "./app/useSaveCommands.ts";
 import { useTradingCommands } from "./app/useTradingCommands.ts";
@@ -49,21 +51,23 @@ import { useSpeedMetricsPolling } from "./app/useSpeedMetricsPolling.ts";
 import { useSecurityBrowser } from "./app/useSecurityBrowser.ts";
 import type { MobilePrimaryTab } from "./mobile/mobile-ui-state";
 import { usePausePreferences } from "./app/usePausePreferences.ts";
-import { AppRoot, type AppRootShellProps } from "./app/AppRoot.tsx";
+import { AppRoot, type AppRootShellProps, type StartupSelectionPort } from "./app/AppRoot.tsx";
 import { ReturnToStartupControl } from "./app/ReturnToStartupControl.tsx";
-import { TRADING_E2E_MODE } from "./app/runtime-mode.ts";
+import { malformedProtocolFixture, TRADING_E2E_MODE } from "./host/runtime-mode.ts";
 import "./App.css";
 import "./app/desktop-terminal.css";
 import "ag-grid-community/styles/ag-grid.css";
 import "ag-grid-community/styles/ag-theme-alpine.css";
 import { AUTO_ORDER_LABELS, type AutoOrderType } from "./components/auto-order-manager";
 import { useOrientation } from "./hooks/useOrientation";
-import { selectDayEndFileTarget, loadFromFile, type DayEndFileTarget } from "./save/save-file";
-import { captureCivilDayEndCandidate } from "./save/civil-day-end-capture.ts";
-import { validateDayEndCandidate } from "./save/day-end-candidate.ts";
-import { writeDayEndTargets } from "./save/day-end-targets.ts";
+import type { createSaveFileCommands, DayEndFileTarget } from "./save/save-file";
+import type { KeyValueStorage } from "./config/watchlist-preferences.ts";
+import type { CredentialStore } from "./auth/credential-store.ts";
+import type { StrictSaveEnvelope } from "./save/schema/root.ts";
+import { validateDayEndArchive, validateDayEndCandidate, type DayEndSaveReference } from "./save/day-end-candidate.ts";
+import { readQuickArchive } from "./save/quick-archive-read.ts";
+import { parseSaveSlot } from "./save/save-schema.ts";
 import { SessionReplacementGate } from "./save/session-replacement.ts";
-import { CompressedIndexedDbSaveRepository } from "./save/indexed-db-save-repository";
 import { PlayerOrderRefreshGate, playerOrderFactsRequireRefresh } from "./components/player-orders.ts";
 import { MobileSpeedSelect } from "./mobile/MobileSpeedSelect";
 import { MobileRunToggle } from "./mobile/MobileRunToggle";
@@ -97,7 +101,6 @@ const DELIVERY_MODE_LABELS: Record<DeliveryMode, string> = {
   push: "服务端推送 60Hz",
   pull: "客户端拉取 60Hz",
 };
-let browserSaveRepository: CompressedIndexedDbSaveRepository | null = null;
 
 declare global {
   interface Window {
@@ -109,19 +112,25 @@ declare global {
   }
 }
 
-function getBrowserSaveRepository(): CompressedIndexedDbSaveRepository {
-  if (typeof window === "undefined") throw new Error("浏览器存储在当前运行环境不可用");
-  browserSaveRepository ??= new CompressedIndexedDbSaveRepository(window.indexedDB, {
-    getItem: (key) => window.localStorage.getItem(key),
-  });
-  return browserSaveRepository;
+interface PersistencePorts {
+  saveFiles: ReturnType<typeof createSaveFileCommands>;
+  createCredentialStore(): CredentialStore;
+  readLegacy(): Promise<StrictSaveEnvelope | null>;
+  watchlistStorage(): KeyValueStorage;
+  pauseStorage(): KeyValueStorage | null;
 }
 
-type AppShellProps = AppRootShellProps;
+type AppStartup = StartupSelectionPort & SessionHostPlatform & {
+  restorePolicy(target: AppRootShellProps["startupTarget"]): SessionRestorePolicy;
+  startupArchiveReader(target: AppRootShellProps["startupTarget"]): (() => Promise<unknown>) | undefined;
+};
+type AppShellProps = AppRootShellProps & { persistence: PersistencePorts; startup: AppStartup };
 
 export { ReturnToStartupControl };
 
-function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, sessionSetup, setSessionSetup, returningToStartup, returningToStartupRef, startupReturnError, onSpawnFailure, onSelectHost, autoOrderMgrRef, hostRef, notice, setNotice }: AppShellProps) {
+function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, sessionSetup, setSessionSetup, returningToStartup, returningToStartupRef, startupReturnError, onSpawnFailure, onSelectHost, autoOrderMgrRef, hostRef, notice, setNotice, persistence, startup }: AppShellProps) {
+  const { loadFromFile, selectDayEndFileTarget } = persistence.saveFiles;
+  const canControlMarket = startupTarget.kind !== "remote" || startupTarget.market?.context.can_control === true;
   const hasSnapshot = useSelector((s: RootState) => s.snapshot.snapshot !== null);
   const snapshotGeneration = useSelector((state: RootState) => state.snapshot.generation);
   const playerAccount = useSelector((s: RootState) => s.snapshot.snapshot?.accounts[PLAYER_ACCOUNT_KEY] ?? null);
@@ -164,6 +173,10 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   const protocolCoordinatorRef = useRef<ProtocolCoordinator | null>(null);
   const fatalHostErrorRef = useRef<(failure: string | HostFailure) => void>(() => {});
   fatalHostErrorRef.current = (failure) => {
+    if (typeof failure !== "string" && isObserverOnlyFailure(failure)) {
+      setNotice(`行情观察未同步：${failure.message}。市场推进未因此暂停。`);
+      return;
+    }
     store.dispatch(setRunning(false));
     setError(failure);
   };
@@ -222,7 +235,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   useEffect(() => {
     if (desktopTradingOpen && orientation === "landscape") tradeSheetRef.current?.querySelector<HTMLInputElement>(`.trade-ticket[data-side="${desktopTradeSide}"] input:not(:disabled)`)?.focus();
   }, [desktopTradingOpen, desktopTradeSide, orientation, tradeSheetRef]);
-  const securityBrowser = useSecurityBrowser(setNotice);
+  const securityBrowser = useSecurityBrowser(setNotice, persistence.watchlistStorage);
   function switchMobileTab(tab: MobilePrimaryTab) {
     if (tab === "market" || tab === "watchlist") securityBrowser.setView(tab === "market" ? "all" : "watchlist");
     switchPrimaryTab(tab);
@@ -264,7 +277,45 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     finally { setCancelAllPending(false); }
   }
 
+  // 仅本地会话允许读取浏览器快速槽；共享市场的日终档由 Server 管理。
+  const getQuickArchive = () => ({
+    load: () => {
+      if (startupTarget.kind === "remote") throw new Error("共享市场不能读取浏览器快速槽");
+      const host = hostRef.current;
+      return readQuickArchive({
+        fence: host?.waitCheckpointIdle?.bind(host),
+        readAuthority: host === null ? startup.startupArchiveReader(startupTarget) : host.readQuickArchive?.bind(host),
+        readLegacy: persistence.readLegacy,
+        validate: (slot) => validateDayEndArchive(parseSaveSlot(slot)),
+      });
+    },
+  });
+
   function connectProtocol(host: EngineHost) {
+    let checkpointGeneration: string | null = null;
+    let lastWrittenCheckpoint = -1;
+    let pendingCheckpoints = new Set<number>();
+
+    function mirrorAuthorizedCheckpoint(generation: string, reference: DayEndSaveReference) {
+      const target = dayEndFileTargetRef.current;
+      const pending = pendingCheckpoints;
+      if (target === null || checkpointGeneration !== generation || reference.seq <= lastWrittenCheckpoint
+        || Array.from(pending).some(seq => seq >= reference.seq)) {
+        return;
+      }
+      pending.add(reference.seq);
+      const candidate = host.save(reference).then((slot) => validateDayEndCandidate(slot, reference));
+      void dayEndPersistenceRef.current.completed(
+        generation,
+        candidate,
+        (slot, isCurrent) => target.write(slot, () => isCurrent() && target === dayEndFileTargetRef.current),
+      ).then((saved) => {
+        if (saved && checkpointGeneration === generation) lastWrittenCheckpoint = Math.max(lastWrittenCheckpoint, reference.seq);
+        if (saved && host === hostRef.current) setNotice("已更新日终存档的授权文件副本");
+      }, (saveError: unknown) => {
+        if (host === hostRef.current) setNotice(`日终存档的授权文件副本更新失败：${saveError instanceof Error ? saveError.message : String(saveError)}`);
+      }).finally(() => { pending.delete(reference.seq); });
+    }
     companyCoordinatorRef.current = new CompanyQueryCoordinator(host, store.dispatch);
     protocolCoordinatorRef.current = new ProtocolCoordinator({
       prepareBaseline(protocolState, baseline, companyGeneration) {
@@ -273,17 +324,27 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
         return company.prepareBaseline({ civilDate: baseline.civilDate, revision: baseline.revision, seq: protocolState.snapshot.seq, catalogResolver: baseline.catalogResolver }, companyGeneration);
       },
       onBaseline(protocolState, baseline) {
+        const resync = checkpointGeneration === baseline.generation && baseline.continuation !== true;
         applyBaselineEffects(baseline.continuation === true, {
           replaceSession() {
             if (quickTrading.jobs().some(job => job.enabled)) setNotice("已重新同步游戏，定时自动下单已停止，请核对后重新开启");
             quickTrading.reset();
             saveSelectionGenerationRef.current += 1;
-            dayEndPersistenceRef.current.install(baseline.generation);
+            if (checkpointGeneration !== baseline.generation) {
+              checkpointGeneration = baseline.generation;
+              lastWrittenCheckpoint = -1;
+              pendingCheckpoints = new Set();
+              dayEndPersistenceRef.current.install(baseline.generation);
+            }
             clearPlayerOrders();
           },
           installView() { installBaselineRef.current(protocolState); setHostBaselineReady(true); },
           refreshOrders() { if (!TRADING_E2E_MODE) void refreshPlayerOrders(); },
         });
+        // 观察流补基线时可能跨过日界；如有授权文件，只从权威候选补文件副本，不负责快槽写入。
+        if (resync && baseline.latestCheckpoint !== undefined) {
+          mirrorAuthorizedCheckpoint(baseline.generation, baseline.latestCheckpoint);
+        }
       },
       onApplied(reduction, metadata) {
         const companyCoordinator = companyCoordinatorRef.current;
@@ -292,31 +353,10 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
         } else {
           companyCoordinator?.acceptCivil(reduction.update, metadata);
           clearPlayerOrders();
-          const target = dayEndFileTargetRef.current;
-          const reference = { seq: reduction.update.update.seq_to, settledDate: reduction.update.update.boundary.settled_date };
-          const candidate = captureCivilDayEndCandidate(
-            host.save(reference).then((slot) => validateDayEndCandidate(slot, reference)),
-            () => {
-              const protocolStatus = protocolCoordinatorRef.current?.status();
-              return host === hostRef.current
-                && protocolStatus?.kind === "ready"
-                && protocolStatus.state.cursor.generation === reduction.state.cursor.generation;
-            },
-            () => { void refreshPlayerOrders(); },
-          );
-          void dayEndPersistenceRef.current.completed(
-            reduction.state.cursor.generation,
-            candidate,
-            async (slot, isCurrent) => {
-              return await writeDayEndTargets(slot, isCurrent, [
-                { label: "浏览器快速槽", write: (value, current) => getBrowserSaveRepository().save(value, current) },
-                ...(target === null ? [] : [{ label: "授权文件", write: (value: unknown, current: () => boolean) => target.write(value, () => current() && target === dayEndFileTargetRef.current) }]),
-              ]);
-            },
-          ).then((saved) => {
-            if (saved && host === hostRef.current) setNotice(target === null ? "日终存档已更新（浏览器快速槽）" : "日终存档已更新（快速槽与授权文件）");
-          }, (saveError: unknown) => {
-            if (host === hostRef.current) setNotice(`日终存档更新失败：${saveError instanceof Error ? saveError.message : String(saveError)}`);
+          void refreshPlayerOrders();
+          mirrorAuthorizedCheckpoint(reduction.state.cursor.generation, {
+            seq: reduction.update.update.seq_to,
+            settledDate: reduction.update.update.boundary.settled_date,
           });
         }
         acceptReductionRef.current(reduction);
@@ -353,12 +393,12 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     });
   }
 
-  const memoryHandoverPanel = useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef, sessionReplacementGateRef,
+  const memoryHandoverPanel = useSessionHostLifecycle({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, platform: startup, autoOrderMgrRef, sessionReplacementGateRef,
     saveSelectionGenerationRef, playerOrderRefreshGateRef, hostUpdateRef, fatalHostErrorRef, stopStartupRef, returningToStartupRef,
     startupTarget, sessionSetup, speed, pauseAfterClose, pauseBeforeOpen, TRADING_E2E_MODE, pausePreferencesReady,
-    malformedProtocolFixture: () => import.meta.env.DEV && new URLSearchParams(window.location.search).get("protocolFixture") === "malformed",
+    malformedProtocolFixture,
     setIndicatorCalculator, configureMarketTiming, setActiveSetup, setStartDateDraft, setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setDeliveryModes, setDeliveryModeState,
-    setNotice, setReady, setError, onSpawnFailure, setHostBaselineReady, refreshPlayerOrders, getBrowserSaveRepository, connectProtocol,
+    setNotice, setReady, setError, onSpawnFailure, setHostBaselineReady, refreshPlayerOrders, getQuickArchive, connectProtocol,
     onMemoryHandoverCancelled: () => onSelectHost(stopStartupRef.current),
     loadMemoryHandoverFile: () => loadFromFile(() => dayEndPersistenceRef.current.beforeRead()),
     disconnectProtocol() {
@@ -370,7 +410,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     onAutoTriggered: (id) => { store.dispatch(markTriggered(id)); },
   });
 
-  const pausePreferences = usePausePreferences({ hostRef, pauseAfterClose, pauseBeforeOpen,
+  const pausePreferences = usePausePreferences({ hostRef, pauseAfterClose, pauseBeforeOpen, storage: persistence.pauseStorage,
     apply(preferences) {
       store.dispatch(setPauseAfterClose(preferences.pause_after_close));
       store.dispatch(setPauseBeforeOpen(preferences.pause_before_open));
@@ -392,29 +432,32 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   // 抢占全部 CPU，并让可见页的 K 线看似停止；隐藏时暂停宿主，重新可见时按 UI
   // 的运行状态恢复。游戏状态仍保留在各自 Worker 中，不会重建或丢失。
   useEffect(() => {
+    // 共享 Server 的运行状态不能被任一页面切到后台所改变。
+    if (startupTarget.kind === "remote") return;
     const syncHostVisibility = () => {
       if (hostRef.current) void sessionControls.syncVisibility(document.hidden);
     };
     document.addEventListener("visibilitychange", syncHostVisibility);
     return () => document.removeEventListener("visibilitychange", syncHostVisibility);
-  }, [hostRef, sessionControls]);
+  }, [hostRef, sessionControls, startupTarget]);
 
   useEffect(() => {
     refreshDailyChart();
   }, [chartCode, refreshDailyChart]);
 
-  const saveCommands = useSaveCommands({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef, startupTarget,
+  const saveCommands = useSaveCommands({ hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef,
+    isSharedMarket: startupTarget.kind === "remote", restorePolicy: startup.restorePolicy(startupTarget),
     sessionReplacementGateRef, saveSelectionGenerationRef, dayEndFileTargetRef, playerOrderRefreshGateRef,
     speedMetricsLoadInProgressRef, speedMetricsRequestGateRef, fatalHostErrorRef,
-    activeSetup, startDateDraft, priceCageEnabledDraft, floatAllocationDraft, loadFromFile, selectDayEndFileTarget, getBrowserSaveRepository,
+    activeSetup, startDateDraft, priceCageEnabledDraft, floatAllocationDraft, loadFromFile, selectDayEndFileTarget, getQuickArchive,
     resetMarketHistory, configureMarketTiming, refreshPlayerOrders, clearPlayerOrders, setNotice, setError, setReady, setSessionSetup,
     setActiveSetup, setStartDateDraft, setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setStartDateError, setSpeedMetricsPollingGeneration,
     setSpeedMetrics, setSpeedMetricsError });
   const { recoverFromFile, noticeSavePolicy: handleSave, load: handleLoad, selectFile: handleSaveFile,
     loadFile: handleLoadFile, newGame: handleNewGame } = saveCommands;
 
-  const handlePauseToggle = useCallback(() => { void sessionControls.toggleRunning(); }, [sessionControls]);
-  const handleSpeedChange = useCallback((value: number) => { void sessionControls.setSpeed(value); }, [sessionControls]);
+  const handlePauseToggle = useCallback(() => { if (canControlMarket) void sessionControls.toggleRunning(); }, [canControlMarket, sessionControls]);
+  const handleSpeedChange = useCallback((value: number) => { if (canControlMarket) void sessionControls.setSpeed(value); }, [canControlMarket, sessionControls]);
 
   const handleDeliveryModeChange = useCallback((mode: DeliveryMode) => {
     const host = hostRef.current;
@@ -463,12 +506,12 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
         <Button onClick={selectHost}>返回启动选择</Button>
         {startupReturnError !== null && <p role="alert">{startupReturnError}</p>}
       </section>
-      <section aria-label="存档错误恢复">
+      {startupTarget.kind !== "remote" && <section aria-label="存档错误恢复">
         <p>不会自动忽略坏档或改写原档；可明确创建新游戏，或选择另一份日终存档。</p>
         <Button onClick={handleNewGame}>创建新游戏</Button>
         <Button onClick={() => void recoverFromFile()}>选择其他日终存档</Button>
-        {notice !== null && <p role="status">{notice}</p>}
-      </section>
+      </section>}
+      {notice !== null && <p role="status">{notice}</p>}
     </>;
   }
   if (!ready || !hostBaselineReady || !hasSnapshot) {
@@ -507,9 +550,10 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
           <ConnectedMobileGameClock />
           <strong>{mobilePrimaryTitle(mobileTab, securityBrowser.view)}</strong>
           <span className="mobile-head-tools">
-            <MobileRunToggle running={running} onToggle={handlePauseToggle} variant="global" />
+            <MobileRunToggle running={running} disabled={!canControlMarket} onToggle={handlePauseToggle} variant="global" />
             <MobileSpeedSelect
               speed={speed}
+              disabled={!canControlMarket}
               measuredSpeed={measuredSpeedText}
               measuredSpeedTitle={measuredSpeedTitle}
               onChange={handleSpeedChange}
@@ -519,7 +563,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
         <div className="brand"><span className="desktop-brand-mark" aria-hidden="true">行情</span>股票模拟<span className="desktop-brand-caption">交易终端</span></div>
         <div className="controls">
           <span className="label">速度</span>
-          <HTMLSelect className="speed-select" value={speed === Infinity ? "Infinity" : String(speed)} onChange={(e) => {
+          <HTMLSelect className="speed-select" disabled={!canControlMarket} value={speed === Infinity ? "Infinity" : String(speed)} onChange={(e) => {
             const raw = e.target.value;
             const v = raw === "Infinity" ? Infinity : Number(raw);
             handleSpeedChange(v);
@@ -539,7 +583,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
           <output className={`speed-actual ${speedMetricsError ? "is-error" : ""}`} title={measuredSpeedTitle}>
             {measuredSpeedText}
           </output>
-          <Button className="simulation-button" intent={running ? "danger" : "success"} onClick={handlePauseToggle}>{running ? "暂停" : "继续"}</Button>
+          <Button className="simulation-button" disabled={!canControlMarket} intent={running ? "danger" : "success"} onClick={handlePauseToggle}>{running ? "暂停" : "继续"}</Button>
           <DesktopDayTag />
           <span className={`session-status ${running ? "is-running" : "is-paused"}`} aria-live="polite">
             <i aria-hidden="true" />{running ? "交易中" : "已暂停"}
@@ -655,15 +699,19 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
         <Card className="panel user-panel" id="section-user">
           <h3 className="panel-title">我的</h3>
           <ReturnToStartupControl onSelectHost={onSelectHost} stopSession={stopStartupRef.current} error={startupReturnError} />
-          <section className="new-game-panel" aria-label="新游戏">
+          {startupTarget.kind === "remote" ? <section className="new-game-panel" aria-label="共享市场管理">
+            <h4>共享市场</h4>
+            <p>新建共享市场请返回启动选择，在 Server 上登录后显式创建。这里不会重开本地游戏。</p>
+            <InitialAllocationSummary allocation={initialAllocation} />
+          </section> : <section className="new-game-panel" aria-label="新游戏">
             <h4>新游戏</h4>
             <StartDateInput value={startDateDraft} error={startDateError} onChange={(value) => { setStartDateDraft(value); setStartDateError(null); }} />
             <PriceCageInput enabled={priceCageEnabledDraft} onChange={setPriceCageEnabledDraft} />
             <FloatAllocationInput value={floatAllocationDraft} onChange={setFloatAllocationDraft} />
             <InitialAllocationSummary allocation={initialAllocation} />
             <Button onClick={handleNewGame}>创建新游戏</Button>
-          </section>
-          <UserPanel running={running} pauseAfterClose={pauseAfterClose} pauseBeforeOpen={pauseBeforeOpen} pausePreferencesPending={pausePreferences.pending} deliveryMode={deliveryMode} deliveryModes={deliveryModes} deliveryLabels={DELIVERY_MODE_LABELS} onPauseAfterCloseChange={(value) => void pausePreferences.changePreferences({ pause_after_close: value, pause_before_open: pauseBeforeOpen })} onPauseBeforeOpenChange={(value) => void pausePreferences.changePreferences({ pause_after_close: pauseAfterClose, pause_before_open: value })} onDeliveryModeChange={handleDeliveryModeChange} onSave={() => void handleSave()} onLoad={() => void handleLoad()} onSaveFile={() => void handleSaveFile()} onLoadFile={() => void handleLoadFile()} />
+          </section>}
+          <UserPanel running={running} pauseAfterClose={pauseAfterClose} pauseBeforeOpen={pauseBeforeOpen} pausePreferencesPending={!canControlMarket || pausePreferences.pending} deliveryMode={deliveryMode} deliveryModes={deliveryModes} deliveryLabels={DELIVERY_MODE_LABELS} onPauseAfterCloseChange={(value) => { if (canControlMarket) void pausePreferences.changePreferences({ pause_after_close: value, pause_before_open: pauseBeforeOpen }); }} onPauseBeforeOpenChange={(value) => { if (canControlMarket) void pausePreferences.changePreferences({ pause_after_close: pauseAfterClose, pause_before_open: value }); }} onDeliveryModeChange={handleDeliveryModeChange} onSave={() => void handleSave()} loadDisabled={!canControlMarket} onLoad={startupTarget.kind === "remote" ? undefined : () => void handleLoad()} onSaveFile={() => void handleSaveFile()} onLoadFile={() => { if (canControlMarket) void handleLoadFile(); }} />
         </Card>
       </WorkspaceGrid>
       {orientation === "landscape" && <footer className="desktop-account-bar" aria-label="模拟账户摘要">
@@ -685,7 +733,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
       {orientation === "portrait" && (
         <>
         <MobileDetailLayer ui={mobileUi}>
-            <ConnectedMobileDetail browser={securityBrowser} klineDays={klineDays} setKlineDays={setKlineDays} period={mobileUi.chartPeriod} infoTab={mobileUi.infoTab} speed={speed} measuredSpeed={measuredSpeedText} measuredSpeedTitle={measuredSpeedTitle} running={running} initialCivilDate={activeSetup.start_date} onCompanyQuery={queryCompanyReports} onAdvanceCivilDay={advanceCivilDay} contractReadHost={hostRef.current} onPeriodChange={(period) => dispatchMobileUi({ type: "select-period", period })} onInfoTabChange={showDetailInfo} onSpeedChange={handleSpeedChange} onPauseToggle={handlePauseToggle} onBack={() => dispatchMobileUi({ type: "back" })} onSelect={selectStock} />
+            <ConnectedMobileDetail marketControlsDisabled={!canControlMarket} browser={securityBrowser} klineDays={klineDays} setKlineDays={setKlineDays} period={mobileUi.chartPeriod} infoTab={mobileUi.infoTab} speed={speed} measuredSpeed={measuredSpeedText} measuredSpeedTitle={measuredSpeedTitle} running={running} initialCivilDate={activeSetup.start_date} onCompanyQuery={queryCompanyReports} onAdvanceCivilDay={advanceCivilDay} contractReadHost={hostRef.current} onPeriodChange={(period) => dispatchMobileUi({ type: "select-period", period })} onInfoTabChange={showDetailInfo} onSpeedChange={handleSpeedChange} onPauseToggle={handlePauseToggle} onBack={() => dispatchMobileUi({ type: "back" })} onSelect={selectStock} />
         </MobileDetailLayer>
         <nav className="mobile-tabbar mobile-main-tabbar" aria-label="主导航">
           {MOBILE_PRIMARY_NAV.map(([tab, label]) => (
@@ -709,12 +757,12 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   );
 }
 
-function App() {
+function App({ persistence, startup }: { persistence: PersistencePorts; startup: AppStartup }) {
   return <AppRoot renderShell={(props) => (
     <MarketRuntimeProvider autoOrderManagerRef={props.autoOrderMgrRef} setNotice={props.setNotice} hostRef={props.hostRef}>
-      <AppShell {...props} />
+      <AppShell {...props} persistence={persistence} startup={startup} />
     </MarketRuntimeProvider>
-  )} />;
+  )} createCredentialStore={persistence.createCredentialStore} startup={startup} />;
 }
 
 export default App;

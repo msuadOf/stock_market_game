@@ -14,7 +14,7 @@ const flush = async () => { for (let count = 0; count < 8; count++) await new Pr
 test("allocation 数字观察只在真实 Memory 登记、configuration 和 child ready 控制事件后产生", { timeout: 10000 }, async () => {
   const engine = new OwnedWorker(), children: OwnedWorker[] = [], channels: MessageChannel[] = [];
   const events: WasmLifecycleObservation[] = [];
-  const supervisor = createEngineSupervisor({ engine: engine as unknown as Worker,
+  const supervisor = createEngineSupervisor({ primary: engine as unknown as Worker,
     createChildWorker: () => { const child = new OwnedWorker(); children.push(child); return child as unknown as Worker; },
     createChannel: () => { const channel = new MessageChannel(); channels.push(channel); return channel; },
     timers: { now: () => performance.now(), setTimeout: (callback, delay) => setTimeout(callback, delay) as unknown as number, clearTimeout: (id) => clearTimeout(id) },
@@ -24,13 +24,13 @@ test("allocation 数字观察只在真实 Memory 登记、configuration 和 chil
   const layout = { baseAddr: 0, headerWords: HEADER_WORDS, slotStride: SLOT_STRIDE, joinStride: JOIN_STRIDE, capacity: 4, genBits: 29 };
   const words = new Int32Array(memory.buffer); Atomics.store(words, CAPACITY, 4); Atomics.store(words, GEN_BITS, 29);
   try {
-    supervisor.bootstrapEngine({ type: "init", setup: {} });
+    supervisor.bootstrapPrimary({ type: "init", setup: {} });
     const control = engine.input!.controlPort as MessagePort;
     control.start(); assert.deepEqual([...events], []);
-    control.postMessage({ type: "facadeEngineMemory", allocationId: 1, memory }); await flush();
-    assert.deepEqual(events, [{ type: "memoryRegistered", allocationId: 1, role: "engine" }]);
-    control.postMessage({ type: "facadeEngineConfiguration", allocationId: 1, module: new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0])), diagnostics: false, layout }); await flush();
-    assert.deepEqual(events[1], { type: "allocationConfigured", allocationId: 1, role: "engine", workerId: null, slot: null, gen: null });
+    control.postMessage({ type: "facadePrimaryMemory", allocationId: 1, memory }); await flush();
+    assert.deepEqual(events, [{ type: "memoryRegistered", allocationId: 1, role: "primary" }]);
+    control.postMessage({ type: "facadePrimaryConfiguration", allocationId: 1, module: new WebAssembly.Module(new Uint8Array([0,97,115,109,1,0,0,0])), diagnostics: false, layout }); await flush();
+    assert.deepEqual(events[1], { type: "allocationConfigured", allocationId: 1, role: "primary", workerId: null, slot: null, gen: null });
     Atomics.store(words, slotFieldOffset(0, SLOT_JOIN_INDEX), 0); Atomics.store(words, joinWordOffset(0,4), encodeJoin(0, JoinState.Waiting,29)); Atomics.store(words, slotWordOffset(0), encodeW(0, SlotState.Req,29));
     control.postMessage({ type: "facadeSpawn", slot: 0, gen: 0, name: "group-0" }); await flush();
     assert.deepEqual(events[2], { type: "childSpawn", workerId: 1, slot: 0, gen: 0, name: "stock-game:0:child:1:0:0", runtimeName: "group-0" });

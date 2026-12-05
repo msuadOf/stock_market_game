@@ -12,12 +12,13 @@ import { preparePinnedSysroot } from "./wasm-panic/prepare-sysroot.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifySharedMemoryArtifact, verifyWebReleaseWasm } from "./check-web-release-wasm.mjs";
+import { LOCKED_WASM_BINDGEN } from "./wasm-pack-build.mjs";
 import { runBoundedCommand } from "./run-with-deadline.mjs";
 
 const rootDirectory = path.resolve(fileURLToPath(import.meta.url), "..", "..");
 export const LOCKED_TOOLCHAIN = "nightly-2026-09-05";
 export const LOCKED_WASM_PACK = "wasm-pack 0.13.1";
-export const LOCKED_WASM_BINDGEN = "0.2.93";
+export { LOCKED_WASM_BINDGEN };
 const wasmPackage = path.join(rootDirectory, "apps/web-wasm/wasm-pack-output/frontend/wasm/pkg-combo");
 
 export function parseWasmBindgenPin(cargoToml) {

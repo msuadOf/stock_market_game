@@ -6,6 +6,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+/// 仅为显式读档提供少量历史候选；持久化使用独立、有界的归档队列。
+const LEGACY_SAVE_CANDIDATE_WINDOW: usize = 4;
+
 /// 一个未发布宿主批次的共同回滚集合；GameSession 保留自身 tick authority。
 struct ProtocolState {
     game: GameSession,
@@ -19,6 +22,13 @@ struct ProtocolState {
 }
 
 impl ProtocolState {
+    fn install_fact_cursor(&mut self, cursor: crate::session::protocol::SessionFactCursor) {
+        self.game.published_session_index = cursor
+            .session_index()
+            .map(|index| (self.game.tick(), index));
+        self.fact_cursor = cursor;
+    }
+
     fn try_clone_for_checkpoint(&self) -> Result<Self, StepFatal> {
         self.game.require_healthy()?;
         Ok(Self {
@@ -179,7 +189,7 @@ impl ProtocolSession {
     }
 
     /// serial checkpoint、候选重试与旧管线决策合同使用原 exact case 验证；沿父 case 的外部十秒进程树预算。
-    #[cfg(all(test, not(target_family = "wasm")))]
+    #[cfg(all(test, libos_native))]
     pub(in crate::session) fn run_serial_checkpoint_probe_for_test() {
         assert!(
             crate::runtime::step_runtime_enabled(),
@@ -189,7 +199,7 @@ impl ProtocolSession {
         let name = thread.name().expect("libtest case 必须有完整名字");
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", name, "--nocapture", "--test-threads=1"])
-            .env("ENGINE_STEP_RUNTIME", "0")
+            .env("SMG_VERIFY_LEGACY_STEP", "1")
             .output()
             .expect("启动原 checkpoint 合同的 serial exact probe");
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -235,9 +245,16 @@ impl ProtocolSession {
     }
 
     pub fn restore(slot: &crate::SaveSlot) -> Result<Self, SessionError> {
+        Self::restore_with_topology(slot, crate::session::HostRuntimeTopology::Standard)
+    }
+
+    pub fn restore_with_topology(
+        slot: &crate::SaveSlot,
+        topology: crate::session::HostRuntimeTopology,
+    ) -> Result<Self, SessionError> {
         // 批 9 A5（with_compute 注入面退役）：wasm 与生产统一走
         // shared_default 内部构造。
-        let game =
+        let mut game =
             GameSession::restore_with_compute(slot, crate::ComputeContext::shared_default()?)?;
         let sessions_through_current_date =
             game.civil_clock().completed_trading_sessions_expected()?;
@@ -275,15 +292,24 @@ impl ProtocolSession {
             // fault3014: 公共日级档不能包含日内活动委托或待处理输入。
             return Err(SessionError::InvalidSave(ValidationFault::bare(3014)));
         }
+        // 读档继续使用当前宿主选择，不将执行拓扑写入存档。
+        game.runtime_group_count = topology.group_count();
         Ok(Self::from_game(game, Some(Arc::new(slot.clone()))))
     }
 
     pub fn new(setup: SessionSetup, seed: u64) -> Result<Self, SessionError> {
-        // 批 9 A5：同 restore——注入面退役，内部 shared_default。
-        Ok(Self::from_game(
-            GameSession::new_with_compute(setup, seed, crate::ComputeContext::shared_default()?)?,
-            None,
-        ))
+        Self::new_with_topology(setup, seed, crate::session::HostRuntimeTopology::Standard)
+    }
+
+    pub fn new_with_topology(
+        setup: SessionSetup,
+        seed: u64,
+        topology: crate::session::HostRuntimeTopology,
+    ) -> Result<Self, SessionError> {
+        let mut game =
+            GameSession::new_with_compute(setup, seed, crate::ComputeContext::shared_default()?)?;
+        game.runtime_group_count = topology.group_count();
+        Ok(Self::from_game(game, None))
     }
 
     /// Restore a validated in-memory verification checkpoint, without making
@@ -335,11 +361,15 @@ impl ProtocolSession {
 
     fn from_game(mut game: GameSession, day_end_save: Option<Arc<crate::SaveSlot>>) -> Self {
         game.shared_ingress();
+        let mut fact_cursor = crate::session::protocol::SessionFactCursor::default();
+        if let Some(index) = game.current_session_event_index() {
+            fact_cursor.restore_session_index(game.tick(), game.seq(), index);
+        }
         Self {
             state: ProtocolState {
                 game,
                 intraday: AppendOnlyHistory::default(),
-                fact_cursor: crate::session::protocol::SessionFactCursor::default(),
+                fact_cursor,
                 day_end_save,
                 committed_runtime: None,
                 published_runtime: RefCell::new(None),
@@ -399,6 +429,16 @@ impl ProtocolSession {
         Ok(snapshot)
     }
 
+    /// 从同一已冻结存档配对序列号和已结算自然日；不读取正在推进的状态，
+    /// 不复制存档，也不消费 pending 候选。
+    pub fn latest_day_end_key(&self) -> Option<super::super::SaveCandidateKey> {
+        let slot = self.state.day_end_save.as_ref()?;
+        Some(super::super::SaveCandidateKey {
+            seq: slot.snapshot.seq,
+            settled_date: slot.civil_clock.settled_through?,
+        })
+    }
+
     /// 只读选择指定自然日已经成功生成的日终候选。
     pub fn save_current_day(
         &self,
@@ -417,10 +457,36 @@ impl ProtocolSession {
             })
     }
 
+    /// 只供旧客户端读取最新档或最近未消费候选。归档 durability 不依赖此缓存。
     pub fn save_candidate(
         &self,
         key: &super::super::SaveCandidateKey,
     ) -> Result<crate::SaveSlot, SessionError> {
+        self.take_save_candidate(key)
+            .map(|slot| slot.as_ref().clone())
+    }
+
+    /// 在后续日界或恢复前移出已冻结的候选，不在权威循环中深拷贝或写盘。
+    pub fn take_save_candidate(
+        &self,
+        key: &super::super::SaveCandidateKey,
+    ) -> Result<std::sync::Arc<crate::SaveSlot>, SessionError> {
+        self.take_save_candidate_from_window(key, true)
+    }
+
+    /// 只有归档交接消费新候选；显式读取最新档仍可复用不可变 Arc。
+    pub(crate) fn take_unstaged_save_candidate(
+        &self,
+        key: &super::super::SaveCandidateKey,
+    ) -> Result<std::sync::Arc<crate::SaveSlot>, SessionError> {
+        self.take_save_candidate_from_window(key, false)
+    }
+
+    fn take_save_candidate_from_window(
+        &self,
+        key: &super::super::SaveCandidateKey,
+        allow_latest: bool,
+    ) -> Result<std::sync::Arc<crate::SaveSlot>, SessionError> {
         self.state.game.require_healthy()?;
         let mut pending = self.state.pending_save_candidates.borrow_mut();
         let candidate = pending
@@ -429,7 +495,7 @@ impl ProtocolSession {
                 self.state
                     .day_end_save
                     .as_ref()
-                    .filter(|slot| slot.snapshot.seq == key.seq)
+                    .filter(|slot| allow_latest && slot.snapshot.seq == key.seq)
             })
             .ok_or_else(|| {
                 // fault3016: 日终候选已失效或不存在；ctx[0]=请求的自然日 yyyymmdd，ctx[1]=请求的 seq
@@ -444,13 +510,18 @@ impl ProtocolSession {
             // fault3017: 日终候选自然日与请求不一致（候选档 settled_through ≠ SaveCandidateKey.settled_date）。
             return Err(SessionError::InvalidSave(ValidationFault::bare(3017)));
         }
-        let captured = candidate.as_ref().clone();
+        let captured = std::sync::Arc::clone(candidate);
         pending.remove(&key.seq);
         Ok(captured)
     }
 
     pub fn discard_pending_save_candidates(&self) {
         self.state.pending_save_candidates.borrow_mut().clear();
+    }
+
+    /// 在同一 authority turn 收集观察者基线，而不清理权威存档候选或影响别人的增量。
+    pub fn observer_baseline(&self) -> (crate::Snapshot, Vec<super::super::PlayerWorkingOrder>) {
+        (self.snapshot(), self.player_working_orders())
     }
 
     pub fn prepare_public_baseline(&self) {
@@ -488,14 +559,14 @@ impl ProtocolSession {
                     Ok((frame, retained))
                 },
             )?;
-        self.state.fact_cursor = cursor;
+        self.state.install_fact_cursor(cursor);
         self.state.intraday.push(retained);
         // committed_runtime 不写（tick_batch 是 publication 面——契约
         // 测试不消费）。
         Ok(frame)
     }
 
-    /// 证据与 frame 来自同一 prepared candidate；提交前不外发任何事实。
+    /// Escrow 验证专用入口：证据与 frame 来自同一旧管线 candidate；不供产品宿主调用。
     pub fn step_frame_with_commit_evidence(
         &mut self,
     ) -> Result<(TickFrame, crate::session::pipeline::TickCommitEvidence), StepFatal> {
@@ -537,7 +608,7 @@ impl ProtocolSession {
             },
         )?;
         // 全部可失败工作已结束：只安装已验证记录与同版 runtime。
-        self.state.fact_cursor = cursor;
+        self.state.install_fact_cursor(cursor);
         self.state.intraday.push(retained);
         self.state.committed_runtime = Some(runtime);
         Ok((frame, evidence))
@@ -589,25 +660,39 @@ impl ProtocolSession {
                     cursor
                         .record_committed_facts(&update.facts)
                         .map_err(protocol_fatal)?;
-                    let save = Arc::new(candidate.save_committed_projection()?);
+                    let mut projection = candidate.save_committed_projection()?;
+                    projection.session_event_index = cursor.session_index();
+                    let save = Arc::new(projection);
                     Ok((update, save))
                 })?;
         // authority 已一次安装；此后仅移交同版已验证输出，不再有可失败投影。
-        self.state.fact_cursor = cursor;
+        self.state.install_fact_cursor(cursor);
         self.state.intraday = AppendOnlyHistory::default();
         self.state.committed_runtime = None;
-        self.state
-            .pending_save_candidates
-            .borrow_mut()
-            .insert(save.snapshot.seq, Arc::clone(&save));
+        {
+            let mut pending = self.state.pending_save_candidates.borrow_mut();
+            pending.insert(save.snapshot.seq, Arc::clone(&save));
+            if pending.len() > LEGACY_SAVE_CANDIDATE_WINDOW {
+                let _ = pending.pop_first();
+            }
+        }
         self.state.day_end_save = Some(save);
         *self.state.published_runtime.borrow_mut() = None;
         Ok(update)
     }
 
     pub fn tick_batch(&self, frames: Vec<TickFrame>) -> Result<TickBatch, StepFatal> {
-        let mut previous = self.state.published_runtime.borrow_mut();
         self.state.game.require_healthy()?;
+        self.freeze_committed_frames(frames)
+    }
+
+    /// 只能整理本轮已经提交且验证过的成功前缀。即使本轮后续 step 已 poison，
+    /// 也不读取 live game、不合成新状态，只复用最近一次已冻结的 runtime 和帧。
+    pub(in crate::session) fn freeze_committed_frames(
+        &self,
+        frames: Vec<TickFrame>,
+    ) -> Result<TickBatch, StepFatal> {
+        let mut previous = self.state.published_runtime.borrow_mut();
         let current = self
             .state
             .committed_runtime
@@ -715,7 +800,7 @@ mod rollback_tests {
     use super::*;
 
     /// native callback 失败已经越过 World 提交；只核对未安装镜像，不公开绕过健康门的存档。
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(test, libos_native))]
     struct NativePublicationBaseline {
         save: crate::SaveSlot,
         business_hash: crate::session::StateHash,
@@ -727,7 +812,7 @@ mod rollback_tests {
         pending_saves: serde_json::Value,
     }
 
-    #[cfg(not(target_family = "wasm"))]
+    #[cfg(all(test, libos_native))]
     impl NativePublicationBaseline {
         fn capture(session: &ProtocolSession) -> Self {
             Self {
@@ -920,7 +1005,7 @@ mod rollback_tests {
 
     #[test]
     fn checkpoint_restores_prior_candidates_and_frozen_save_after_two_civil_updates() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -1345,6 +1430,37 @@ mod rollback_tests {
     }
 
     #[test]
+    fn legacy_unconsumed_save_candidates_remain_bounded_across_trading_dates() {
+        let mut setup = crate::session::protocol::civil::publication_tests::setup();
+        setup.start_date = crate::CivilDate::from_iso("2030-01-05").unwrap();
+        let mut session = ProtocolSession::new(setup, 77).unwrap();
+        let first = session.end_civil_day_update().unwrap();
+        for _ in 0..LEGACY_SAVE_CANDIDATE_WINDOW {
+            while !session.civil_day_ready().unwrap() {
+                session.step_frame().unwrap();
+            }
+            session.end_civil_day_update().unwrap();
+        }
+        let first_key = super::super::super::SaveCandidateKey {
+            seq: first.seq_to,
+            settled_date: first.boundary.settled_date,
+        };
+        assert!(
+            session.save_candidate(&first_key).is_err(),
+            "已离开兼容窗口"
+        );
+        assert_eq!(
+            session.state.pending_save_candidates.borrow().len(),
+            LEGACY_SAVE_CANDIDATE_WINDOW
+        );
+        let latest = session.latest_day_end_key().unwrap();
+        assert_eq!(
+            session.save_candidate(&latest).unwrap().snapshot.seq,
+            latest.seq
+        );
+    }
+
+    #[test]
     fn day_end_save_candidate_keeps_two_completed_days_until_capture() {
         let mut setup = crate::session::protocol::civil::publication_tests::setup();
         setup.start_date = crate::CivilDate::from_iso("2030-01-05").unwrap();
@@ -1447,11 +1563,12 @@ mod rollback_tests {
         let setup = crate::session::protocol::civil::publication_tests::setup();
         let session = ProtocolSession::new(setup, 72).unwrap();
         assert!(session.save().is_err());
+        assert!(session.latest_day_end_key().is_none());
     }
 
     #[test]
     fn day_end_save_is_frozen_during_intraday_and_after_failed_day_end() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // 原完整回滚/重试合同仍由 serial exact 子进程执行；native 下继续核对终态零安装。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -1464,7 +1581,14 @@ mod rollback_tests {
             session.step_frame().unwrap();
         }
         session.end_civil_day_update().unwrap();
-        let saved = serde_json::to_value(session.save().unwrap()).unwrap();
+        let slot = session.save().unwrap();
+        let latest_key = session.latest_day_end_key().unwrap();
+        assert_eq!(latest_key.seq, slot.snapshot.seq);
+        assert_eq!(
+            Some(latest_key.settled_date),
+            slot.civil_clock.settled_through
+        );
+        let saved = serde_json::to_value(slot).unwrap();
         for _ in 0..steps {
             session.step_frame().unwrap();
         }
@@ -1472,13 +1596,16 @@ mod rollback_tests {
             serde_json::to_value(session.save().unwrap()).unwrap(),
             saved
         );
-        #[cfg(not(target_family = "wasm"))]
+        let later_key = session.latest_day_end_key().unwrap();
+        assert_eq!(later_key.seq, latest_key.seq);
+        assert_eq!(later_key.settled_date, latest_key.settled_date);
+        #[cfg(all(test, libos_native))]
         let native_baseline = crate::runtime::step_runtime_enabled()
             .then(|| NativePublicationBaseline::capture(&session));
         session.malformed_civil = true;
         let error = session.end_civil_day_update().unwrap_err();
         assert!(matches!(error, SessionError::Step(_)));
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if let Some(baseline) = native_baseline {
             let SessionError::Step(fatal) = error else {
                 panic!("预期 publication 首错：{error:?}")
@@ -1570,7 +1697,7 @@ mod rollback_tests {
 
     #[test]
     fn protocol_closed_january_first_freezes_exact_day_end_candidate() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -1626,7 +1753,7 @@ mod rollback_tests {
 
     #[test]
     fn protocol_consecutive_closed_days_keep_each_candidate_immutable_and_ordered() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -1708,7 +1835,7 @@ mod rollback_tests {
 
     #[test]
     fn protocol_rejected_malformed_civil_update_preserves_state_for_single_retry() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -1838,7 +1965,7 @@ mod rollback_tests {
 
     #[test]
     fn protocol_does_not_freeze_unfinished_trading_day_as_closed() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -2069,7 +2196,7 @@ mod rollback_tests {
 
     #[test]
     fn closed_day_archive_defers_active_npc_requests_and_restores_exactly() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // fixture 使用旧管线 attention/ledger seam，整段保持同一 serial authority。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2081,7 +2208,7 @@ mod rollback_tests {
 
     #[test]
     fn trading_day_archive_defers_active_npc_requests_and_restores_exactly() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // fixture 使用旧管线 attention/ledger seam，整段保持同一 serial authority。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2211,7 +2338,7 @@ mod rollback_tests {
 
     #[test]
     fn outer_rollback_across_close_and_weekend_restores_history_and_can_repeat() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             ProtocolSession::run_serial_checkpoint_probe_for_test();
             return;
@@ -2368,7 +2495,7 @@ mod rollback_tests {
 
     #[test]
     fn malformed_civil_after_mutation_rolls_back_and_can_retry() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // 原完整回滚/重试合同仍由 serial exact 子进程执行；native 下继续核对终态零安装。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2381,7 +2508,7 @@ mod rollback_tests {
         }
         let before = serde_json::to_value(session.state.game.save().unwrap()).unwrap();
         let history = serde_json::to_value(&session.state.intraday).unwrap();
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         let native_baseline = crate::runtime::step_runtime_enabled()
             .then(|| NativePublicationBaseline::capture(&session));
         session.malformed_civil = true;
@@ -2389,7 +2516,7 @@ mod rollback_tests {
         let error = session.end_civil_day_update().unwrap_err();
 
         assert!(matches!(error, SessionError::Step(_)));
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if let Some(baseline) = native_baseline {
             let SessionError::Step(fatal) = error else {
                 panic!("预期 publication 首错：{error:?}")
@@ -2419,7 +2546,7 @@ mod rollback_tests {
     /// 泄漏及重试契约）。红态：失败后 day==day_before+1。
     #[test]
     fn solfinal1a_day_end_projection_failure_rolls_back_day() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // 原完整回滚/重试合同仍由 serial exact 子进程执行；native 下继续核对终态零安装。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2434,13 +2561,13 @@ mod rollback_tests {
         }
         let day_before = session.game().day();
         let before = serde_json::to_value(session.state.game.save().unwrap()).unwrap();
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         let native_baseline = crate::runtime::step_runtime_enabled()
             .then(|| NativePublicationBaseline::capture(&session));
         session.malformed_frame = true;
         let error = session.step_frame().unwrap_err();
         assert!(matches!(error, StepFatal::InvariantViolation { .. }));
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if let Some(baseline) = native_baseline {
             baseline.assert_terminal(&mut session, error);
             return;
@@ -2467,7 +2594,7 @@ mod rollback_tests {
 
     #[test]
     fn malformed_frame_after_mutation_rolls_back_game_history_and_fact_cursor() {
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             // 原完整回滚/重试合同仍由 serial exact 子进程执行；native 下继续核对终态零安装。
             ProtocolSession::run_serial_checkpoint_probe_for_test();
@@ -2476,7 +2603,7 @@ mod rollback_tests {
         // 本用例验证市场候选提交及回滚，首拍须为开市日。
         setup.start_date = crate::CivilDate::from_iso("2030-01-02").unwrap();
         let mut session = ProtocolSession::new(setup, 40).unwrap();
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if crate::runtime::step_runtime_enabled() {
             session
                 .state
@@ -2508,7 +2635,7 @@ mod rollback_tests {
         let history = serde_json::to_value(&session.state.intraday).unwrap();
         let fact_tick = session.state.fact_cursor.tick();
         let cursor_before = session.state.fact_cursor.clone();
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         let native_baseline = crate::runtime::step_runtime_enabled()
             .then(|| NativePublicationBaseline::capture(&session));
         session.malformed_frame = true;
@@ -2516,7 +2643,7 @@ mod rollback_tests {
         let error = session.step_frame().unwrap_err();
 
         assert!(matches!(error, StepFatal::InvariantViolation { .. }));
-        #[cfg(not(target_family = "wasm"))]
+        #[cfg(all(test, libos_native))]
         if let Some(baseline) = native_baseline {
             baseline.assert_terminal(&mut session, error);
             return;
@@ -2535,51 +2662,42 @@ mod rollback_tests {
     }
 
     #[test]
-    fn adjacent_civil_updates_continue_but_restore_starts_a_fresh_publication_stream() {
+    fn raw_save_preserves_only_the_published_index_for_its_tick() {
         let mut setup = crate::session::protocol::civil::publication_tests::setup();
-        setup.start_date = crate::CivilDate::from_iso("2030-01-04").unwrap();
-        let mut uninterrupted = ProtocolSession::new(setup, 43).unwrap();
-        while !uninterrupted.civil_day_ready().unwrap() {
-            uninterrupted.step_frame().unwrap();
+        setup.start_date = crate::CivilDate::from_iso("2030-01-07").unwrap();
+        let mut live = ProtocolSession::new(setup, 43).unwrap();
+        while !live.civil_day_ready().unwrap() {
+            live.step_frame().unwrap();
         }
-        let first = uninterrupted.end_civil_day_update().unwrap();
-        assert_eq!(first.civil_date, "2030-01-05");
-        let saved = uninterrupted.state.game.save().unwrap();
-        let mut restored = ProtocolSession::restore(&saved).unwrap();
+        live.end_civil_day_update().unwrap();
+        let mut slot = live.save().unwrap();
+        assert!(slot.session_event_index.is_some());
+        assert_eq!(live.game().save().unwrap().session_event_index, slot.session_event_index);
 
-        let continued = uninterrupted.end_civil_day_update().unwrap();
-        let fresh = restored.end_civil_day_update().unwrap();
+        let mut raw = GameSession::restore(&slot).unwrap();
+        assert_eq!(raw.save().unwrap().session_event_index, slot.session_event_index);
+        raw.step().unwrap();
+        assert!(raw.tick() > slot.snapshot.tick);
+        assert_eq!(raw.save().unwrap().session_event_index, None);
 
-        assert_eq!(
-            continued.events().collect::<Vec<_>>(),
-            fresh.events().collect::<Vec<_>>()
-        );
-        let continued_indices = continued
-            .facts
-            .iter()
-            .filter(|fact| is_session_lifecycle_fact(fact))
-            .map(|fact| fact.key.local_event_index())
-            .collect::<Vec<_>>();
-        let fresh_indices = fresh
-            .facts
-            .iter()
-            .filter(|fact| is_session_lifecycle_fact(fact))
-            .map(|fact| fact.key.local_event_index())
-            .collect::<Vec<_>>();
-        assert!(!continued_indices.is_empty());
-        assert_eq!(fresh_indices.first(), Some(&0));
-        let preceding_count = first
-            .facts
-            .iter()
-            .filter(|fact| is_session_lifecycle_fact(fact))
-            .count() as u64;
-        assert_eq!(continued_indices.first(), Some(&preceding_count));
+        slot.session_event_index = None;
+        let legacy = GameSession::restore(&slot).unwrap();
+        assert_eq!(legacy.save().unwrap().session_event_index, None);
     }
 
-    fn is_session_lifecycle_fact(fact: &crate::session::protocol::EventFact) -> bool {
-        fact.key.phase_rank() == 6
-            && fact.key.entity() == &crate::session::pipeline::EntityTag::Session
-            && fact.key.source() == crate::session::pipeline::EventSourceIndex::Session
+    #[test]
+    fn restored_weekend_publications_keep_the_continuous_fact_ids() {
+        let mut setup = crate::session::protocol::civil::publication_tests::setup();
+        setup.start_date = crate::CivilDate::from_iso("2030-01-04").unwrap();
+        let mut live = ProtocolSession::new(setup, 43).unwrap();
+        while !live.civil_day_ready().unwrap() {
+            live.step_frame().unwrap();
+        }
+        assert_eq!(live.end_civil_day_update().unwrap().civil_date, "2030-01-05");
+        let mut restored = ProtocolSession::restore(&live.save().unwrap()).unwrap();
+        for _ in 0..2 {
+            assert_eq!(live.end_civil_day_update().unwrap().facts, restored.end_civil_day_update().unwrap().facts);
+        }
     }
 }
 

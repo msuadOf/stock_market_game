@@ -76,7 +76,17 @@ test("远程地址可输入且错误显式展示，只有提交才发起启动",
 
 test("生产 App 即使有旧编译环境变量，也先显示选择而不读取浏览器存档", async () => {
   const app = await vite.ssrLoadModule("/src/App.tsx") as typeof import("../App.tsx");
-  const html = renderToStaticMarkup(createElement(app.default));
+  const unused = () => { throw new Error("选择宿主前不得访问启动能力"); };
+  const html = renderToStaticMarkup(createElement(app.default, {
+    persistence: {
+      saveFiles: { saveToFile: unused, selectDayEndFileTarget: unused, loadFromFile: unused },
+      createCredentialStore: unused, readLegacy: unused,
+      watchlistStorage: unused, pauseStorage: unused,
+    },
+    startup: {
+      selectTarget: unused, restorePolicy: unused, startupArchiveReader: unused, createHostSession: unused, isDocumentHidden: unused, waitAndReload: unused,
+    },
+  }));
   assert.match(html, /股票模拟游戏 · 启动选择/);
   assert.match(html, /尚未连接游戏引擎/);
   assert.doesNotMatch(html, /compiled\.example|正在加载行情引擎|开发环境变量/);

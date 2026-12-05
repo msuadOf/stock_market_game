@@ -25,7 +25,7 @@ use engine::{
     AccountId, Intent, NpcDecisionDiagnostics, SaveSlot, SessionError, SessionSetup, Snapshot,
 };
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Runtime, State};
+use tauri::{AppHandle, Manager, Runtime, State};
 
 /// 前端监听的事件名（`@tauri-apps/api/event` 的 `listen("engine-event", ...)`）。
 pub const ENGINE_EVENT_NAME: &str = "engine-event";
@@ -105,7 +105,10 @@ async fn create_session<R: Runtime>(
     let session_id = manager
         .new_session(setup, seed, app)
         .await
-        .map_err(map_session_error)?;
+        .map_err(|error| match error {
+            actor::DesktopSessionInitError::Session(source) => map_session_error(source),
+            actor::DesktopSessionInitError::Archive(source) => source.to_string(),
+        })?;
     Ok(session_id)
 }
 
@@ -134,6 +137,11 @@ async fn snapshot(state: State<'_, DesktopState>, session_id: String) -> Result<
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
 enum BaselineIpcError {
+    Committed {
+        failure: actor::HostFailure,
+        replacement: engine::session::replacement::CommitReceipt,
+        timeline_id: String,
+    },
     Catalog(actor::HostFailure),
     Existing(String),
 }
@@ -150,6 +158,15 @@ fn map_baseline_error(
     location: &'static str,
 ) -> BaselineIpcError {
     match error {
+        actor::BaselineRequestError::Baseline(actor::BaselineError::Committed {
+            failure,
+            replacement,
+            timeline_id,
+        }) => BaselineIpcError::Committed {
+            failure: *failure,
+            replacement,
+            timeline_id,
+        },
         actor::BaselineRequestError::Baseline(actor::BaselineError::Catalog(error)) => {
             BaselineIpcError::Catalog(actor::HostFailure::catalog(&error, operation, location))
         }
@@ -157,6 +174,9 @@ fn map_baseline_error(
             BaselineIpcError::Existing(map_send_error(SendCommandError::Rejected(
                 error.to_string(),
             )))
+        }
+        actor::BaselineRequestError::Baseline(actor::BaselineError::Archive(error)) => {
+            BaselineIpcError::Existing(error.to_string())
         }
         actor::BaselineRequestError::Command(error) => {
             BaselineIpcError::Existing(map_send_error(error))
@@ -179,6 +199,60 @@ async fn engine_baseline(
         .map_err(|error| {
             map_baseline_error(error, "query_baseline", "desktop.actor.query_baseline")
         })
+}
+
+#[tauri::command]
+async fn engine_ack_observer(
+    state: State<'_, DesktopState>,
+    session_id: String,
+    generation: String,
+    observer_lease: String,
+    ordinal: String,
+) -> Result<(), String> {
+    let handles = lookup_handles(&state, &session_id).await?;
+    handles
+        .acknowledge_observer(
+            parse_generation(generation)?,
+            parse_generation(observer_lease)?,
+            parse_generation(ordinal)?,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn engine_hold_observer(
+    state: State<'_, DesktopState>,
+    session_id: String,
+    generation: String,
+    observer_lease: String,
+    held: bool,
+) -> Result<(), String> {
+    lookup_handles(&state, &session_id)
+        .await?
+        .set_observer_held(
+            parse_generation(generation)?,
+            parse_generation(observer_lease)?,
+            held,
+        )
+        .await
+}
+
+#[tauri::command]
+async fn engine_resume_observer(
+    state: State<'_, DesktopState>,
+    session_id: String,
+    generation: String,
+    observer_lease: String,
+    ordinal: String,
+) -> Result<(), String> {
+    let handles = lookup_handles(&state, &session_id).await?;
+    handles
+        .resume_observer(
+            parse_generation(generation)?,
+            parse_generation(observer_lease)?,
+            parse_generation(ordinal)?,
+        )
+        .await
 }
 
 #[tauri::command]
@@ -457,6 +531,26 @@ async fn save_session(
         .map_err(map_send_error)
 }
 
+/// 无会话时读取已落盘的快速槽；运行中在该会话的归档 FIFO 后读取。
+#[tauri::command]
+async fn load_desktop_archive(
+    state: State<'_, DesktopState>,
+    session_id: Option<String>,
+) -> Result<Option<SaveSlot>, String> {
+    match session_id {
+        Some(session_id) => lookup_handles(&state, &session_id)
+            .await?
+            .read_quick_archive()
+            .await
+            .map_err(map_send_error),
+        None => state
+            .manager
+            .read_startup_archive()
+            .await
+            .map_err(|error| error.to_string()),
+    }
+}
+
 /// 原子恢复存档；校验失败时 actor 保留原会话，前端可继续运行或修正文件。
 #[tauri::command]
 async fn restore_session(
@@ -472,6 +566,39 @@ async fn restore_session(
         .restore(parse_generation(generation)?, slot)
         .await
         .map_err(|error| map_baseline_error(error, "restore", "desktop.actor.restore"))
+}
+
+#[cfg(feature = "host-parity")]
+#[tauri::command]
+fn authority_contract_setup() -> serde_json::Value {
+    actor::authority_contract_capabilities()
+}
+#[cfg(feature = "host-parity")]
+#[tauri::command]
+async fn authority_contract_step(
+    state: State<'_, DesktopState>,
+    session_id: String,
+    generation: String,
+    id: String,
+    checkpoint: Option<serde_json::Value>,
+) -> Result<serde_json::Value, String> {
+    lookup_handles(&state, &session_id)
+        .await?
+        .authority_contract_step(parse_generation(generation)?, id, checkpoint)
+        .await
+}
+#[cfg(feature = "host-parity")]
+#[tauri::command]
+async fn authority_contract_snapshot(
+    state: State<'_, DesktopState>,
+    session_id: String,
+    generation: String,
+    id: String,
+) -> Result<serde_json::Value, String> {
+    lookup_handles(&state, &session_id)
+        .await?
+        .authority_contract_snapshot(parse_generation(generation)?, id)
+        .await
 }
 
 #[cfg(feature = "host-parity")]
@@ -640,6 +767,9 @@ fn command_builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
             enqueue,
             snapshot,
             engine_baseline,
+            engine_hold_observer,
+            engine_resume_observer,
+            engine_ack_observer,
             host_capabilities,
             calculate_indicators,
             calculate_intraday_average,
@@ -660,6 +790,7 @@ fn command_builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
             npc_decision_diagnostics,
             speed_metrics,
             save_session,
+            load_desktop_archive,
             restore_session,
             set_speed,
             pause_session,
@@ -680,6 +811,9 @@ fn command_builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
             enqueue,
             snapshot,
             engine_baseline,
+            engine_hold_observer,
+            engine_resume_observer,
+            engine_ack_observer,
             host_capabilities,
             calculate_indicators,
             calculate_intraday_average,
@@ -700,7 +834,11 @@ fn command_builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
             npc_decision_diagnostics,
             speed_metrics,
             save_session,
+            load_desktop_archive,
             restore_session,
+            authority_contract_setup,
+            authority_contract_step,
+            authority_contract_snapshot,
             host_parity_advance_civil_day,
             host_parity_step,
             set_speed,
@@ -716,8 +854,15 @@ fn command_builder<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> 
 /// 注册命令 + 注入状态。失败时 panic（防御式：Tauri 启动失败属不可恢复，应显式崩溃而非静默）。
 pub fn run() {
     command_builder(tauri::Builder::default())
-        .setup(|_app| {
-            // 预留：可在此读取 CLI 参数 / 初始化单例资源。当前无额外初始化。
+        .setup(|app| {
+            engine::runtime::validate_production_step_runtime(
+                std::env::var_os("ENGINE_STEP_RUNTIME").as_deref(),
+            )?;
+            let path = app.path().app_data_dir()?.join("archive.sqlite3");
+            let database = native_store::NativeDatabase::open(&path)?;
+            app.state::<DesktopState>()
+                .manager
+                .initialize_archive(database)?;
             Ok(())
         })
         .run(tauri::generate_context!())

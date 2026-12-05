@@ -6,6 +6,7 @@ import { catalogWorkerFixture } from "../host/catalog-test-fixture.ts";
 import { createSessionHostLifecycle } from "./useSessionHostLifecycle.ts";
 import type { SessionHostLifecyclePorts } from "./useSessionHostLifecycle.ts";
 import type { HostUpdate } from "../host/host-update.ts";
+import { createSessionHostAdapter } from "../host/session-host-adapter.ts";
 import { WasmDocumentMemoryOwner } from "../host/wasm-document-memory-owner.ts";
 import { WasmMemoryStorage } from "../host/wasm-memory-storage.ts";
 import { fixture as memoryFixture, MiB } from "../host/wasm-memory-storage.test-support.ts";
@@ -33,9 +34,9 @@ test("真实WorkerHost关闭时drain在途TickBatch且内部ACK最终baseline，
       if (reply === undefined) return;
       order.push(String(value.type));
       queueMicrotask(() => {
-        if (value.type === "stop") engine.emit({ type: "protocol", generation: 1, deliveryId: 2, update: tickBatch([frame(2, 0, [0])], snapshot(2, 2)) });
+        if (value.type === "stop") f.publisherWorker!.emit({ type: "protocol", generation: 1, publicationOrdinal: "2", update: tickBatch([frame(2, 0, [0])], snapshot(2, 2)) });
         engine.emit({ type: reply, generation: 1, requestId: value.requestId,
-          ...(value.type === "refreshBaseline" ? { ...catalogWorkerFixture(snapshot(2, 2)), snapshot: snapshot(2, 2), civilDate: "2030-01-02" } : {}) });
+          ...(value.type === "refreshBaseline" ? { ...catalogWorkerFixture(snapshot(2, 2)), snapshot: snapshot(2, 2), civilDate: "2030-01-02", publicationOrdinal: "2" } : {}) });
       });
     };
     const owner = new WasmDocumentMemoryOwner({ maximumBytes: memory.options.maximumBytes, reclaimBytes: memory.options.reclaimBytes,
@@ -44,24 +45,29 @@ test("真实WorkerHost关闭时drain在途TickBatch且内部ACK最终baseline，
     const positions: { tick: number; day: number }[] = [], record = owner.recordCommittedBoundary.bind(owner);
     owner.recordCommittedBoundary = (ticket, position) => { positions.push(position); record(ticket, position); };
     const no = () => {};
-    const ports: SessionHostLifecyclePorts = {
-      hostRef: { current: null }, hostTransitionRef: owner.hostTransitionRef, wasmMemoryOwner: owner,
-      initialSaveSourceRef: { current: new InitialSaveSource() }, dayEndPersistenceRef: { current: new DayEndPersistence() },
-      autoOrderMgrRef: { current: null }, sessionReplacementGateRef: { current: new SessionReplacementGate() }, saveSelectionGenerationRef: { current: 0 },
-      playerOrderRefreshGateRef: { current: new PlayerOrderRefreshGate() }, hostUpdateRef: { current: (update) => { delivered.push(update); return true; } }, fatalHostErrorRef: { current: no },
-      startupTarget: { kind: "wasm" }, sessionSetup: DEFAULT_SETUP, speed: 1, pauseAfterClose: true, pauseBeforeOpen: false, TRADING_E2E_MODE: false,
-      malformedProtocolFixture: () => false, setIndicatorCalculator: () => no, connectProtocol: no, disconnectProtocol: no,
+    const startupTarget = { kind: "wasm" } as const;
+    const hostSession = createSessionHostAdapter({
+      target: startupTarget, hostTransitionRef: owner.hostTransitionRef, memoryOwner: owner, checkWasmEnvironment: no,
       createHost: async (_setup, _seed, _target, _sink, _archive, ticket) => {
         ticket!.registerRelease(Promise.resolve({ kind: "released", finalBytes: 64 * MiB, growthStopped: true, referencesDropped: true }));
         return { ...host, initialAllocation: async () => ({ stocks: [] }) };
-      }, onSpawnFailure: no, createSeed: () => 42n, checkWasmEnvironment: no, isDocumentHidden: () => false,
-      getBrowserSaveRepository: () => ({ load: async () => null }), setActiveSetup: no, configureMarketTiming: no, setStartDateDraft: no,
+      },
+    });
+    const ports: SessionHostLifecyclePorts = {
+      hostRef: { current: null }, hostSession,
+      initialSaveSourceRef: { current: new InitialSaveSource() }, dayEndPersistenceRef: { current: new DayEndPersistence() },
+      autoOrderMgrRef: { current: null }, sessionReplacementGateRef: { current: new SessionReplacementGate() }, saveSelectionGenerationRef: { current: 0 },
+      playerOrderRefreshGateRef: { current: new PlayerOrderRefreshGate() }, hostUpdateRef: { current: (update) => { delivered.push(update); return true; } }, fatalHostErrorRef: { current: no },
+      startupTarget, sessionSetup: DEFAULT_SETUP, speed: 1, pauseAfterClose: true, pauseBeforeOpen: false, TRADING_E2E_MODE: false,
+      malformedProtocolFixture: () => false, setIndicatorCalculator: () => no, connectProtocol: no, disconnectProtocol: no,
+      onSpawnFailure: no, createSeed: () => 42n, isDocumentHidden: () => false,
+      getQuickArchive: () => ({ load: async () => null }), setActiveSetup: no, configureMarketTiming: no, setStartDateDraft: no,
       setPriceCageEnabledDraft: no, setFloatAllocationDraft: no, setInitialAllocation: no, setDeliveryModes: no, setDeliveryModeState: no,
       setNotice: no, setReady: no, setError: no, onRunning: no, onAutoTriggered: no,
     };
     lifecycle = createSessionHostLifecycle(ports); await lifecycle.start();
     assert.deepEqual(delivered.map(update => update.type), ["baseline"], "启动应向UI交付缓存baseline");
-    engine.emit({ type: "protocol", generation: 1, deliveryId: 1, update: tickBatch([frame(1, 0, [0])], snapshot(1, 1)) });
+    f.publisherWorker!.emit({ type: "protocol", generation: 1, publicationOrdinal: "1", update: tickBatch([frame(1, 0, [0])], snapshot(1, 1)) });
     await drain();
     assert.deepEqual(delivered.map(update => update.type), ["baseline", "protocol"]);
     assert.equal(host.tick(), 0, "运行protocol不会更新baseline缓存，不能直接当最终位置");

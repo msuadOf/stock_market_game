@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
+    "packages/libos",
     "packages/engine",
     "packages/engine-gpu",
     "apps/web-wasm",
     "apps/server",
     "apps/desktop/src-tauri",
-    "packages/std-thread-proto",
     "packages/native-store",
 ]
 

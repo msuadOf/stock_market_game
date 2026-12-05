@@ -1,3 +1,4 @@
+import { poolAdapterPlugin } from "./config/pool-adapter.ts"
 import { defineConfig, type PluginOption } from 'vite'
 import react from '@vitejs/plugin-react'
 import { createRequire } from 'node:module'
@@ -10,7 +11,7 @@ const blueprintRequire = createRequire(createRequire(import.meta.url).resolve('@
 // engine 门面 bootstrap（R4a 阶段 1/2）：wasm-bindgen 胶水对裸 extern 生成
 // `import * as ... from 'env'`——精确匹配该裸模块名并指向仓库内 bootstrap
 // （apps/web/src/host/engine-clock-env.ts）。该模块提供唯一的
-// `env.engine_clock_now` 时间 import（§7.3.2），以及阶段 2 槽协议的
+// `env.host_clock_now` 时间 import（§7.3.2），以及阶段 2 槽协议的
 // `env.facade_*` 面（§12-14；当前产物链下显式抛错，但必须是可解析的
 // 导出，否则实例化期 link error）。不匹配任何其他含 "env" 的说明符。
 // SharedArrayBuffer 支持（wasm 线程链需要）：
@@ -37,7 +38,7 @@ function crossOriginIsolation(): PluginOption {
 }
 
 export default defineConfig({
-  plugins: [react(), crossOriginIsolation(), diagnosticsGluePlugin({ packageDirectory: process.env.STOCK_GAME_DIAGNOSTICS_PKG }), wasmPackageCapabilityPlugin()],
+  plugins: [poolAdapterPlugin(), react(), crossOriginIsolation(), diagnosticsGluePlugin({ packageDirectory: process.env.STOCK_GAME_DIAGNOSTICS_PKG }), wasmPackageCapabilityPlugin()],
   assetsInclude: ['**/*.wasm'],
   resolve: {
     alias: [

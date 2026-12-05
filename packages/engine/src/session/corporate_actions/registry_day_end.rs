@@ -467,5 +467,5 @@ pub(in crate::session) fn reconcile_registry(
 #[cfg(test)]
 mod tests;
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 mod closing_reconciliation_tests;

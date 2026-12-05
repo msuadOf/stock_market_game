@@ -8,7 +8,7 @@ import { parseSaveJson, parseSaveSlot } from "./save-schema.ts"
 import { parseInformationStates } from "./schema/personal/information.ts"
 import { parseBeliefBooks, type BeliefBook } from "./schema/personal/beliefs.ts"
 import { parseRawSaveJson } from "./schema/raw-json.ts"
-import { finite, integer, materializeSaveValue, RawSaveNumber, SaveSchemaError } from "./schema/primitives.ts"
+import { finite, integer, materializeSaveValue, RawSaveNumber, record, SaveSchemaError } from "./schema/primitives.ts"
 
 // 从真实 Rust producer 原档提取，字段和值均未投影；来源与原档哈希见工作记录。
 const fragments = JSON.parse(readFileSync(new URL("./fixtures/current-producer-fragments.json", import.meta.url), "utf8")) as Record<string, unknown>
@@ -42,6 +42,14 @@ test("parseSaveJson 保留原始 JSON 约束并将数值完整物化", { timeout
     assert.notEqual(text, fixtureText)
     assert.throws(() => parseSaveJson(text), /receipt_watermark/)
   }
+})
+
+test("日终档可选的 Session 事实序号受快照上限约束", () => {
+  const slot = currentSaveFixture()
+  const read = (session_event_index: number) => parseSaveJson(JSON.stringify({ ...slot, session_event_index }))
+  assert.equal(read(0).session_event_index, 0)
+  const snapshotSeq = integer(record(slot.snapshot, "snapshot").seq, "snapshot.seq", 0)
+  assert.throws(() => read(snapshotSeq + 1), /session_event_index/)
 })
 
 test("materializeSaveValue 保留新对象树、键契约、数值 codec 与稀疏数组语义", { timeout: 10_000 }, () => {

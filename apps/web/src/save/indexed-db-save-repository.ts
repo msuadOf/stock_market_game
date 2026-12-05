@@ -1,4 +1,4 @@
-import { CompressedSaveRepository, gzipSaveCodec, type AsyncSaveStorage, type SaveCompressionCodec } from "./save-repository.ts";
+import { CompressedSaveRepository, type AsyncSaveStorage, type SaveCompressionCodec } from "./save-repository.ts";
 
 import { SAVE_DATABASE, SAVE_OBJECT_STORE, QUICK_SAVE_KEY } from "./save-storage-keys.ts";
 export { SAVE_DATABASE, SAVE_OBJECT_STORE, QUICK_SAVE_KEY } from "./save-storage-keys.ts";
@@ -51,6 +51,8 @@ export class IndexedDbSaveStorage implements AsyncSaveStorage {
   }
 
   async getItem(key: string): Promise<string | null> {
+    // 首次读档检查不创建数据库；正常首日只在日结时写盘。
+    if (this.connection === null && !(await this.factory.databases()).some(database => database.name === this.database)) return null;
     const database = await this.open();
     return new Promise((resolve, reject) => {
       const transaction = database.transaction(SAVE_OBJECT_STORE, "readonly");
@@ -105,7 +107,7 @@ export class IndexedDbSaveStorage implements AsyncSaveStorage {
 
 export class CompressedIndexedDbSaveRepository extends CompressedSaveRepository {
   constructor(factory: IDBFactory, priorStorage: Pick<Storage, "getItem">,
-    codec: SaveCompressionCodec = gzipSaveCodec, database = SAVE_DATABASE) {
+    codec: SaveCompressionCodec, database = SAVE_DATABASE) {
     const storage = new IndexedDbSaveStorage(factory, database);
     super({
       async getItem(key) {
@@ -114,6 +116,6 @@ export class CompressedIndexedDbSaveRepository extends CompressedSaveRepository 
         return current === null ? priorStorage.getItem(key) : current;
       },
       setItem: (key, value, isCurrent) => storage.setItem(key, value, isCurrent),
-    }, QUICK_SAVE_KEY, codec);
+    }, codec, QUICK_SAVE_KEY);
   }
 }

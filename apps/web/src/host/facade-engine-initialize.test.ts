@@ -11,12 +11,12 @@ test("engine bind→实例化→Rust setup arena/clock→layout→main配置确�
   const initializer = createFacadeEngineInitializer({
     isolated: () => true, createMemory: () => memory,
     environment: {
-      bindFacadeThreadEnvironment: (input) => { assert.equal(input.memory, memory); assert.equal(input.role, "engine"); calls.push("bind"); },
+      bindFacadeThreadEnvironment: (input) => { assert.equal(input.memory, memory); assert.equal(input.role, "primary"); calls.push("bind"); },
       installFacadeSlotLayout: () => { calls.push("install"); },
       getArenaView: () => ({ words: new Int32Array(memory.buffer), capacity: 8, genBits: 29 }),
     },
     load: async () => { calls.push("load"); return { module, diagnostics: false, glue: {
-      wasm_tombstone_init_primary: () => ({ engine: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, death: { address: 65004, bytes: 4 } }),
+      wasm_tombstone_init_primary: () => ({ primary: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, publisher: { workerId: 0xfffffffe, address: 60512 }, death: { address: 65004, bytes: 4 } }),
       initSync: (input) => { calls.push("instantiate"); assert.equal(input.memory, memory); return { memory, __wbindgen_thread_destroy() {} }; },
       facade_slot_init_for_setup: (input) => { calls.push("clock+arena"); assert.deepEqual(input, setup); },
       facade_slot_layout: () => { calls.push("layout"); return layout; },
@@ -26,17 +26,17 @@ test("engine bind→实例化→Rust setup arena/clock→layout→main配置确�
   try {
     assert.throws(() => initializer.requireConfigured(), /configured/);
     const received = new Promise<Record<string, unknown>>((resolve) => channel.port1.addEventListener("message", (event) => {
-      if (event.data.type === "facadeEngineMemory") channel.port1.postMessage({ type: "facadeEngineMemoryRegistered", allocationId: 1 });
-      else if (event.data.type === "facadeEngineDeath") channel.port1.postMessage({ type: "facadeEngineDeathRegistered", allocationId: 1 });
+      if (event.data.type === "facadePrimaryMemory") channel.port1.postMessage({ type: "facadePrimaryMemoryRegistered", allocationId: 1 });
+      else if (event.data.type === "facadePrimaryDeath") channel.port1.postMessage({ type: "facadePrimaryDeathRegistered", allocationId: 1 });
       else resolve(event.data);
     }));
     channel.port1.start();
     const initializing = initializer.initialize({ type: "init", controlPort: channel.port2, setup });
     const substrate = await received;
-    assert.equal(substrate.type, "facadeEngineConfiguration"); assert.deepEqual(substrate.layout, layout);
+    assert.equal(substrate.type, "facadePrimaryConfiguration"); assert.deepEqual(substrate.layout, layout);
     assert.deepEqual(calls, ["bind", "load", "instantiate", "clock+arena", "layout", "install"]);
     assert.throws(() => initializer.requireConfigured(), /configured/);
-    channel.port1.postMessage({ type: "facadeEngineConfigured" });
+    channel.port1.postMessage({ type: "facadePrimaryConfigured" });
     const actual = await initializing; assert.equal(actual.memory, memory);
     assert.deepEqual(initializer.requireConfigured().setup, setup);
     const duplicate = new MessageChannel();
@@ -68,7 +68,7 @@ test("加载中重复 init 关闭新收到端与原端各一次，原初始化�
   let markLoaded!: () => void;
   const loaded = new Promise<void>((resolve) => { markLoaded = resolve; });
   original.port1.addEventListener("message", (event) => {
-    if (event.data.type === "facadeEngineMemory") original.port1.postMessage({ type: "facadeEngineMemoryRegistered", allocationId: 1 });
+    if (event.data.type === "facadePrimaryMemory") original.port1.postMessage({ type: "facadePrimaryMemoryRegistered", allocationId: 1 });
   });
   original.port1.start();
   const initializer = createFacadeEngineInitializer({ isolated: () => true,
@@ -90,7 +90,7 @@ test("engine 在 DEAD 登记 ACK 前不执行 setup，重复 ACK 显式失败", 
   const channel = new MessageChannel();
   const memory = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
   const module = new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]));
-  const primary = { engine: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, death: { address: 65004, bytes: 4 } };
+  const primary = { primary: { workerId: 0, address: 60000 }, ingress: { workerId: 0xffffffff, address: 60256 }, publisher: { workerId: 0xfffffffe, address: 60512 }, death: { address: 65004, bytes: 4 } };
   let setup = false, failure: unknown;
   const initializer = createFacadeEngineInitializer({ isolated: () => true, createMemory: () => memory,
     environment: { bindFacadeThreadEnvironment() {}, installFacadeSlotLayout() {}, getArenaView: () => ({ words: new Int32Array(memory.buffer), capacity: 8, genBits: 29 }) },
@@ -103,16 +103,16 @@ test("engine 在 DEAD 登记 ACK 前不执行 setup，重复 ACK 显式失败", 
   let deathReceived!: () => void;
   const death = new Promise<void>((resolve) => { deathReceived = resolve; });
   channel.port1.addEventListener("message", (event) => {
-    if (event.data.type === "facadeEngineMemory") channel.port1.postMessage({ type: "facadeEngineMemoryRegistered", allocationId: 1 });
-    if (event.data.type === "facadeEngineDeath") { assert.deepEqual(event.data.primary, primary); deathReceived(); }
+    if (event.data.type === "facadePrimaryMemory") channel.port1.postMessage({ type: "facadePrimaryMemoryRegistered", allocationId: 1 });
+    if (event.data.type === "facadePrimaryDeath") { assert.deepEqual(event.data.primary, primary); deathReceived(); }
   });
   channel.port1.start();
   try {
     const pending = initializer.initialize({ type: "init", setup: {}, controlPort: channel.port2 });
     await death;
     assert.equal(setup, false);
-    channel.port1.postMessage({ type: "facadeEngineDeathRegistered", allocationId: 1 });
-    channel.port1.postMessage({ type: "facadeEngineDeathRegistered", allocationId: 1 });
+    channel.port1.postMessage({ type: "facadePrimaryDeathRegistered", allocationId: 1 });
+    channel.port1.postMessage({ type: "facadePrimaryDeathRegistered", allocationId: 1 });
     await assert.rejects(pending, /确认|dispose/);
     assert.ok(failure === undefined || failure instanceof Error);
   } finally { initializer.dispose(); channel.port1.close(); channel.port2.close(); }

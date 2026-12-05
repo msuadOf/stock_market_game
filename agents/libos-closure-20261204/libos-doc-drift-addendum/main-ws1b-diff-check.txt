@@ -1,0 +1,2 @@
+$ git diff --check -- agents/libos-closure-20261204/ws1b-brief.md
+exit=0

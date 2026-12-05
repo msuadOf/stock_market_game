@@ -893,6 +893,6 @@ impl GameSession {
     }
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 #[path = "administrative_mirror_tests.rs"]
 mod tests;

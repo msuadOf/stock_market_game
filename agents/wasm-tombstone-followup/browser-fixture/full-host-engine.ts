@@ -9,7 +9,7 @@ self.onmessage = async ({data}) => {
   const handshake = createFacadeEngineHandshake({port:data.controlPort,onFailure(error) { throw error; }});
   const memory = createFacadeSharedMemory({isolated:self.crossOriginIsolated});
   await handshake.registerMemory(memory); trace.postMessage({type:"memoryAck"});
-  bindFacadeThreadEnvironment({memory,role:'engine',postControl:message => handshake.postControl(message)});
+  bindFacadeThreadEnvironment({memory,role:'primary',postControl:message => handshake.postControl(message)});
   const module = await WebAssembly.compileStreaming(fetch(new URL('./pkg/web_wasm_bg.wasm', import.meta.url)));
   instantiateFacadeModule(glue,module,memory); trace.postMessage({type:"instantiated"});
   const primary = glue.wasm_tombstone_init_primary();

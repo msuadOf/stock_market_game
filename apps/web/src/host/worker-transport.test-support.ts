@@ -29,14 +29,14 @@ export class WorkerTransportFixture {
     port.dispatchEvent(new MessageEvent("message", { data: message }));
   }
 
-  bindEngineTransport(
+  bindPrimaryTransport(
     listener: (event: MessageEvent<unknown>) => void,
     instanceId: number,
   ): { readonly business: MessagePort; readonly control: MessagePort } {
     const business = this.createChannel();
     const control = this.createChannel();
     listener(new MessageEvent("message", { data: {
-      type: "bindEngineTransport", instanceId,
+      type: "bindPrimaryTransport", instanceId,
       dataPort: business.port2, controlPort: control.port2,
     } }));
     return { business: business.port1 as unknown as MessagePort, control: control.port1 as unknown as MessagePort };

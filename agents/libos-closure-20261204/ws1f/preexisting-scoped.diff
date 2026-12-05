@@ -1,0 +1,157 @@
+diff --git a/packages/libos/src/pal/wasm_pool/thread.rs b/packages/libos/src/pal/wasm_pool/thread.rs
+index f4daab40..99163ac3 100644
+--- a/packages/libos/src/pal/wasm_pool/thread.rs
++++ b/packages/libos/src/pal/wasm_pool/thread.rs
+@@ -9,11 +9,14 @@ const PENDING: u32 = 1;
+ const STAMPING: u32 = 2;
+ const COMPLETE: u32 = 3;
+ const ABORTED: u32 = 4;
+-const BEFORE_FAULT: u32 = 7;
+ const PANICKED: u32 = 5;
+ const TRAPPED: u32 = 6;
++const BEFORE_FAULT: u32 = 7;
+ const AWAITING_READY: u32 = 8;
++// 物理退出已确认的本地失败终态；不能复用 COMPLETE，否则 join 会报告成功。
++const PANICKED_FINISHED: u32 = 9;
+ const CANCELLED_BEFORE_ENTRY: u32 = 10;
++const TRAPPED_FINISHED: u32 = 11;
+ // READY 一旦获胜，后续退出或故障也必须保留已启动的证据。
+ const STARTED: u32 = 1 << 30;
+ const SIGNAL: u32 = 1 << 31;
+@@ -222,6 +225,8 @@ impl WasmJoin {
+             let observed = word.load(Acquire);
+             match observed & !FLAGS {
+                 COMPLETE => return Ok(()),
++                PANICKED_FINISHED => return Err(local_failure(&self.0, true)),
++                TRAPPED_FINISHED => return Err(local_failure(&self.0, false)),
+                 PANICKED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, true)),
+                 TRAPPED if !WasmPoolPal::is_healthy() => return Err(local_failure(&self.0, false)),
+                 PANICKED | TRAPPED => {}
+@@ -334,17 +339,17 @@ pub(crate) fn early_panic() {
+         let task = unsafe { &*token };
+         task.set_failure(PANICKED);
+         task.returned.store(true, Release);
+-        WasmPoolPal::report(FaultRecord {
+-            code: FaultCode::PANIC,
+-            thread_id: task.id,
+-            cascade: 0,
+-        });
++        // 执行器只发布本地失败；Control 在最终回执确认 owner 是否仍接收。
++        WasmPoolPal::wake_one(task.word);
+     }
+ }
+ 
+ #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
+-unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) {
++unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) -> u32 {
+     let task = unsafe { Arc::from_raw(token) };
++    // token 是执行方引用；另有强引用即表示 join owner 尚未 drop。
++    let has_owner = Arc::strong_count(&task) > 1;
++    let mut pool_fatal = 0;
+     task.returned.store(true, Release);
+     if failed == 2 {
+         task.set_failure(ABORTED);
+@@ -364,11 +369,47 @@ unsafe extern "C" fn libos_pal_complete(token: *const Task, failed: u32) {
+         }
+     } else {
+         let observed = task.word.load(Acquire);
+-        if observed & !FLAGS == BEFORE_FAULT {
+-            task.word.store(COMPLETE | (observed & STARTED), Release);
++        match observed & !FLAGS {
++            BEFORE_FAULT => {
++                task.word.store(COMPLETE | (observed & STARTED), Release);
++            }
++            PANICKED => {
++                if has_owner {
++                    task.set_failure(PANICKED_FINISHED);
++                    // 已处于故障域时保留后到 panic 的 cascade 语义。
++                    if !WasmPoolPal::is_healthy() {
++                        WasmPoolPal::report(FaultRecord {
++                            code: FaultCode::PANIC,
++                            thread_id: task.id,
++                            cascade: 0,
++                        });
++                    }
++                } else {
++                    WasmPoolPal::report(FaultRecord {
++                        code: FaultCode::PANIC,
++                        thread_id: task.id,
++                        cascade: 0,
++                    });
++                    pool_fatal = 1;
++                }
++            }
++            TRAPPED => {
++                if has_owner {
++                    task.set_failure(TRAPPED_FINISHED);
++                } else {
++                    WasmPoolPal::report(FaultRecord {
++                        code: FaultCode(4),
++                        thread_id: task.id,
++                        cascade: 0,
++                    });
++                    pool_fatal = 1;
++                }
++            }
++            _ => {}
+         }
+     }
+     WasmPoolPal::wake_one(task.word);
++    pool_fatal
+ }
+ 
+ // 本实例的 std TLS 析构完成；在任务字上发布退出标记，之后再回收栈。
+diff --git a/packages/libos/src/wasm_tombstone.rs b/packages/libos/src/wasm_tombstone.rs
+index 2710c3f4..b450b0fd 100644
+--- a/packages/libos/src/wasm_tombstone.rs
++++ b/packages/libos/src/wasm_tombstone.rs
+@@ -335,6 +335,17 @@ mod early {
+         &DEAD
+     }
+ 
++    /// 发布共享死亡通知；不格式化或分配，可被 PAL 的 unwind 捕获路径调用。
++    pub(crate) fn signal_death() {
++        DEAD.store(1, Ordering::SeqCst);
++        unsafe {
++            core::arch::wasm32::memory_atomic_notify(
++                (&DEAD as *const AtomicU32).cast_mut().cast::<i32>(),
++                u32::MAX,
++            );
++        }
++    }
++
+     /// 由受控 std 在 panic_count 和标准 hook 前调用；不格式化或分配。
+     /// 硬 Rust panic 随后直接 abort，不会释放共享分配器或调用方的锁；即使
+     /// 诊断记录属于辅助 Worker，也必须通知同一 Memory 的共享等待者。
+@@ -342,11 +353,10 @@ mod early {
+     pub unsafe extern "C" fn wasm_tombstone_early(ptr: *const u8, len: usize, has_message: bool) {
+         #[cfg(feature="wasm-pal-host")]
+         crate::pal::wasm_pool::early_panic();
+-        DEAD.store(1, Ordering::SeqCst);
+-        core::arch::wasm32::memory_atomic_notify(
+-            (&DEAD as *const AtomicU32).cast_mut().cast::<i32>(),
+-            u32::MAX,
+-        );
++        // PAL 由 Control 先发布池故障，再调用 libos_pal_signal_death；
++        // 此处提前唤醒会让 WASM_WORKER_DEATH 抢占首个根因。
++        #[cfg(not(feature="wasm-pal-host"))]
++        signal_death();
+         TARGET.with(|slot| {
+             if let Some(target) = slot.get() {
+                 let bytes = if has_message {
+@@ -380,6 +390,15 @@ mod early {
+ pub use early::{
+     auxiliary_address, bind, bind_auxiliary, bind_ingress, bind_publisher, death_word, init_primary,
+ };
++#[cfg(target_arch = "wasm32")]
++pub(crate) use early::signal_death;
++
++/// 宿主在已经交付池故障后发布共享死亡通知，避免死亡观察抢占首个根因。
++#[cfg(all(target_arch = "wasm32", feature = "wasm-pal-host"))]
++#[no_mangle]
++pub extern "C" fn libos_pal_signal_death() {
++    signal_death();
++}
+ 
+ #[cfg(test)]
+ #[path = "wasm_tombstone_tests.rs"]

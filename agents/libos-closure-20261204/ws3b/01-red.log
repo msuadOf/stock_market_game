@@ -1,0 +1,217 @@
+✔ 只保留有判定价值的边界操作 (1.643297ms)
+✔ 给出配对中位数区间与显式计时量化裕量 (0.711144ms)
+✔ 拒绝同向测量、次数不均以及接近分辨率的样本 (1.892336ms)
+✔ 多段计时累计每一段量化裕量 (0.495507ms)
+✔ p95 只描述批均值分布，不宣称单次耗时的 p95 (0.372323ms)
+✔ 绝对和相对预算须同时满足，量化调整后的区间须完整落在预算内 (0.508508ms)
+✔ 错误平台、缺项、额外预算或无效门槛不产生通过结论 (1.262704ms)
+✔ T0 构建计划锁定 nightly、release、locked 与目标 features (4.803777ms)
+✔ T1 planPairs 返回三对交错顺序且 pairId 唯一 (0.393664ms)
+✔ T2 CPU 校验要求恰好 16 个升序且无重复的逻辑 CPU (2.226217ms)
+✔ T3 参数校验：相对路径、未知、重复、缺失参数均拒绝 (1.263613ms)
+✔ T3b 源码根必须是 git 仓库根；输出目录已存在则拒绝且不启动任何运行 (24.299522ms)
+✔ T4 假运行器注入下完整走 3 对并写出两份通过校验的收据 (38.316597ms)
+✔ T5 同一假数据经判定器通过；浏览器耗时放大 1.5 倍则吞吐门失败 (46.146549ms)
+✔ T6 两端使用同一锁定工具链，features 按目标真实构建记录 (22.639924ms)
+✔ T6b 工具链不一致时在启动产品前拒绝 (4.097491ms)
+✔ T7 两侧 artifactSha256 相同则拒绝写收据 (24.105315ms)
+✔ T8 测量中源码树摘要变化则拒绝写收据 (20.829641ms)
+✔ T9 某次运行失败：停止后续运行、退出码 2、保留已写 evidence、不写收据 (8.034009ms)
+✔ T10 采集器复用的 identity、sha、exactJson 已导出且可调用 (0.257479ms)
+✔ T11 两侧同一 toolchain 原文、构建参数与负载记录写入批次收据 (17.744965ms)
+✔ 缺少预算时拒绝给出任何通过结论 (2.29558ms)
+✔ 同源码树两端按 30% 线判定，等价实现全部门通过 (2.489766ms)
+✔ 任一门越线即失败，并按中位数逐门报告 (1.934387ms)
+✔ 拒绝把内存、启动或收尾门槛混入端到端预算 (0.470966ms)
+✔ 拒绝不同源码树、锁文件、机器、CPU 集、线程数、工作负载或执行版本 (2.31897ms)
+✔ 两端制品摘要必须不同且都记录，宿主版本可不同 (0.747456ms)
+✔ features 必须匹配各目标锁定构建，而不是跨目标伪造为同一集合 (0.713594ms)
+✔ 拒绝受理轨迹不同、配对缺失或方向颠倒的样本 (0.963424ms)
+✔ 同侧重复 measurementId 被拒绝 (0.449295ms)
+✖ 跨 Native/Browser 复用 measurementId 被拒绝 (1.552844ms)
+✖ 两端混用不同 batchId 被拒绝 (0.685564ms)
+✔ 命令行缺少预算文件时以不可判定退出，不输出通过结论 (53.340688ms)
+✔ 按同目标配对并分别计算真实 tick、CPU 与内存口径 (5.886764ms)
+✔ 拒绝跨目标、换机器、换线程配置和事实不同的样本 (2.697194ms)
+✔ 拒绝缺测、复用采样和用零 NPC 伪造市场负载 (0.86844ms)
+✔ 每项阈值必须先明确，p95 退化独立阻断 (0.908892ms)
+✔ 拒绝无对应样本的 pairId 或超出亲和集预算的 CPU 数据 (0.681854ms)
+✔ 性能 workflow 仅手动触发并使用专用 Linux runner (1.956118ms)
+✖ 整批只建立一个共享截止时间，所有长命令使用剩余预算 (3.117448ms)
+✖ 采集与判定串行，批准预算在采样前复制到外部且失败也上传原始收据 (6.993662ms)
+✔ 构建使用锁定工具链并记录实际 runner 与 CPU 集 (0.386653ms)
+✔ 用最近秩计算每次运行，再比较每侧三对中位数 (4.522916ms)
+✔ 拒绝缺失配对、错侧和无效测量 (3.364567ms)
+✔ 相同 pairId 来自不同批次时拒绝汇总 (0.59671ms)
+✔ 同侧混入另一批次的样本时拒绝汇总 (0.407534ms)
+✖ 跨侧复用 measurementId 时拒绝汇总且不计算跨端差值 (1.049496ms)
+✖ 摘要拒绝 toolchain、目标 features 或制品身份漂移 (0.563069ms)
+✖ 摘要要求逐对完整 authority 深等 (0.692984ms)
+✔ 同一批次的两侧 context.workloadSha256 不一致时拒绝汇总 (0.492007ms)
+✔ 同一批次的两侧 sourceTreeSha256 不一致时拒绝汇总 (0.5943ms)
+✔ 同一批次的两侧 context.machineId 不一致时拒绝汇总 (0.663033ms)
+✔ 同一批次的两侧 context.warmupTicks 不一致时拒绝汇总 (0.554579ms)
+✔ 同一批次的两侧 samples.pair-1.authority.firstCommittedTick 不一致时拒绝汇总 (0.451025ms)
+✖ CLI 的 stdout 可解析为 JSON，stderr 输出带单位的中文报告 (235.807948ms)
+✔ CLI 拒绝从 .receipts-Pr0be1 读取 native 收据 (135.773384ms)
+✔ CLI 拒绝从 .rolledback-00000000-0000-4000-8000-000000000000 读取 browser 收据 (130.538332ms)
+ℹ tests 57
+ℹ suites 0
+ℹ pass 49
+ℹ fail 8
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 768.18557
+
+✖ failing tests:
+
+test at scripts/performance/libos-end-to-end-performance.test.mjs:164:1
+✖ 跨 Native/Browser 复用 measurementId 被拒绝 (1.552844ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-end-to-end-performance.test.mjs:168:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /measurementId/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-end-to-end-performance.test.mjs:171:1
+✖ 两端混用不同 batchId 被拒绝 (0.685564ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-end-to-end-performance.test.mjs:175:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /batchId|批次/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-performance-workflow.test.mjs:17:1
+✖ 整批只建立一个共享截止时间，所有长命令使用剩余预算 (3.117448ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-performance-workflow.test.mjs:18:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-performance-workflow.test.mjs:30:1
+✖ 采集与判定串行，批准预算在采样前复制到外部且失败也上传原始收据 (6.993662ms)
+  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+  
+    assert.ok(freeze >= 0 && freeze < collect && summarize > collect && judge > summarize)
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-performance-workflow.test.mjs:35:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: false,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-summarize-end-to-end.test.mjs:107:1
+✖ 跨侧复用 measurementId 时拒绝汇总且不计算跨端差值 (1.049496ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-summarize-end-to-end.test.mjs:111:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /measurementId|复用/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-summarize-end-to-end.test.mjs:114:1
+✖ 摘要拒绝 toolchain、目标 features 或制品身份漂移 (0.563069ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-summarize-end-to-end.test.mjs:124:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /toolchain/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-summarize-end-to-end.test.mjs:128:1
+✖ 摘要要求逐对完整 authority 深等 (0.692984ms)
+  AssertionError [ERR_ASSERTION]: Missing expected exception.
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-summarize-end-to-end.test.mjs:135:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /authority\.lastCommittedSeq/,
+    operator: 'throws',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-summarize-end-to-end.test.mjs:158:1
+✖ CLI 的 stdout 可解析为 JSON，stderr 输出带单位的中文报告 (235.807948ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+  
+  0 !== 2
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-summarize-end-to-end.test.mjs:190:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 2,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+bounded command exited with 1

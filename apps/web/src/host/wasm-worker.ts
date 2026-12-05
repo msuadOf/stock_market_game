@@ -1,10 +1,14 @@
+import { closeCheckpointAndCleanup } from "./wasm-checkpoint-shutdown.ts";
+import { shutdownClock, WASM_SHUTDOWN_BUDGET_MS } from "./wasm-shutdown-budget.ts";
+import { authorityContractCleanupLease } from "./authority-contract-result.ts";
 import { parseVerifiedRestoreCapability } from "./wasm-restore-package-capability.ts";
 import { WasmRestartGate } from "./wasm-restart-gate.ts";
 import { prepareBaselineUpdate } from "./host-update.ts";
 import { parseSaveSlot } from "../save/save-schema.ts";
 import { normalizePublicReportById, normalizePublicReportPage, normalizeSerdeMaps } from "./serde-normalize.ts";
-import { WasmSessionSlot } from "./wasm-session-slot.ts";
-import { WasmTickLoop } from "./wasm-tick-loop.ts";
+import { WASM_CREATE_ONCE_ERROR, WasmSessionSlot } from "./wasm-session-slot.ts";
+import { WasmAuthorityRuntime, type MarketBindings } from "./wasm-authority-runtime.ts";
+import { CheckpointCloseError, WasmCheckpointClient } from "./wasm-checkpoint-client.ts";
 import { WorkerTaskScheduler } from "./worker-task-scheduler.ts";
 import { classifyWasmFailure, describeWasmFailure, describeReadFailureFields, type WasmFailureClassification } from "./wasm-failure.ts";
 import { parseHostFailure } from "./protocol-failure.ts";
@@ -25,6 +29,8 @@ type WasmNpcDecisionTrace = (handle: number, account: bigint) => readonly NpcDec
 type WasmTransportExtensions = Omit<typeof import("../../wasm-pkg/web_wasm.js"), "query_stock_history"> & {
   readonly flush_runtime_sync?: (handle: number) => unknown;
   readonly shutdown_session?: (handle: number) => unknown;
+  readonly start_wasm_reclaimer?: () => void;
+  readonly close_wasm_reclaimer?: () => boolean;
   readonly ingress_token?: (handle: number) => number;
   readonly prepare_public_baseline?: (handle: number) => void;
   readonly stock_catalog_view: (handle: number) => unknown;
@@ -89,29 +95,75 @@ let wasmModule: typeof import("../../wasm-pkg/web_wasm.js") | null = null;
 // shutdown export 是可选扩展；保留其余真实 generated 签名，运行期由 consuming slot 探测。
 const slot = new WasmSessionSlot(() => wasmModule as (typeof import("../../wasm-pkg/web_wasm.js") & Pick<WasmTransportExtensions, "shutdown_session">) | null);
 const taskScheduler = new WorkerTaskScheduler();
-const loop = new WasmTickLoop({
-  slot,
-  now: () => performance.now(),
-  schedule: (callback, delay) => taskScheduler.schedule(callback, delay),
-  cancel: (timer) => taskScheduler.cancel(timer),
-  post: (message) => ctx.postMessage(message),
-  failure: postFailure,
-});
+const loop = new WasmAuthorityRuntime(taskScheduler, postFailure);
+const checkpoint = new WasmCheckpointClient();
+
+function marketBindings(wasm: typeof import("../../wasm-pkg/web_wasm.js")): MarketBindings {
+  const checked = wasm as unknown as Partial<MarketBindings>;
+  for (const name of [
+    "market_runner_enable", "market_runner_set_running", "market_runner_set_speed",
+    "market_runner_set_pause", "market_runner_speed_metrics", "market_runner_turn", "market_runner_step_once",
+    "market_runner_end_civil", "market_runner_observer_baseline",
+    "market_runner_control_signal", "market_runner_command_consumed",
+  ] as const) if (typeof checked[name] !== "function") throw new Error(`WASM 缺少市场调度 ABI ${name}`);
+  return checked as MarketBindings;
+}
+
+function attachMarketRuntime(): Promise<void> | undefined {
+  const [handle, wasm] = slot.requireHandle();
+  loop.bind(handle, marketBindings(wasm));
+  return attachCheckpoint();
+}
+
+function attachCheckpoint(): Promise<void> | undefined {
+  const [handle, wasm] = slot.requireHandle();
+  const generation = slot.readGeneration();
+  return checkpoint.attach(handle, wasm, generation, engineInitializer.requireConfigured().substrate, (_error, _scope) => {
+    if (closingSession || generation !== slot.readGeneration()) return;
+    // 归档客户端已将故障交回 Rust authority，并按发布序列交付；这里只取消 JS 唤醒。
+    loop.suspend();
+  });
+}
+
+function marketBaseline(snapshotOverride?: unknown) {
+  const [handle, wasm] = slot.requireHandle();
+  const bindings = marketBindings(wasm);
+  const value = requireRecord(bindings.market_runner_observer_baseline(handle), "Rust 市场观察基线");
+  if (typeof value.publicationOrdinal !== "string" || !/^(0|[1-9][0-9]*)$/.test(value.publicationOrdinal)) {
+    throw new Error("观察基线发布序号无效");
+  }
+  if (typeof value.civilDate !== "string" && value.civilDate !== null) throw new Error("观察基线自然日无效");
+  const controlAddress = bindings.market_runner_control_signal(handle);
+  if (!Number.isInteger(controlAddress) || controlAddress <= 0 || controlAddress % 4 !== 0) {
+    throw new Error("共享控制通知地址无效");
+  }
+  return {
+    publisherToken: handle, publicationOrdinal: value.publicationOrdinal, controlAddress,
+    snapshot: snapshotOverride === undefined ? value.snapshot : snapshotOverride,
+    workingOrders: value.workingOrders,
+    ...(Object.hasOwn(value, "failure") ? { failure: value.failure } : {}),
+    ...(Object.hasOwn(value, "latestCheckpoint") ? { latestCheckpoint: value.latestCheckpoint } : {}),
+    stockCatalog: value.stockCatalog,
+    companyCatalog: value.companyCatalog,
+    civilDate: value.civilDate,
+  };
+}
 const engineInitializer = createFacadeEngineInitializer({
   ownsIncomingArchive: true,
+  allowE2ERuntimeTopology: E2E_STEP_ENABLED,
   isolated: () => self.crossOriginIsolated === true,
   environment: { bindFacadeThreadEnvironment, installFacadeSlotLayout, getArenaView },
   load: loadEngineModule,
-  onFailure(error) { loop.stop(); postFailure("wasm-worker.facade-control", error); },
+  onFailure(error) { loop.suspend(); postFailure("wasm-worker.facade-control", error); },
 });
 
-function bindEngineTransport(value: unknown): void {
-  if (initializedTransport) throw new Error("engine transport 只允许绑定一次");
-  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("engine transport 必须是对象");
+function bindPrimaryTransport(value: unknown): void {
+  if (initializedTransport) throw new Error("primary transport 只允许绑定一次");
+  if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("primary transport 必须是对象");
   const source = value as Record<string, unknown>;
-  if (Object.keys(source).sort().join(",") !== "controlPort,dataPort,instanceId,type" || source.type !== "bindEngineTransport"
+  if (Object.keys(source).sort().join(",") !== "controlPort,dataPort,instanceId,type" || source.type !== "bindPrimaryTransport"
     || !Number.isSafeInteger(source.instanceId) || Number(source.instanceId) < 1
-    || !(source.controlPort instanceof MessagePort) || !(source.dataPort instanceof MessagePort)) throw new Error("engine transport 字段无效");
+    || !(source.controlPort instanceof MessagePort) || !(source.dataPort instanceof MessagePort)) throw new Error("primary transport 字段无效");
   initializedTransport = true;
   businessPort = source.dataPort;
   engineControlPort = source.controlPort;
@@ -226,16 +278,7 @@ let fatalSession = false;
 let closingSession = false;
 
 function postBaseline(): void {
-  const [session, wasm] = slot.requireHandle();
-  slot.prepareBaseline();
-  ctx.postMessage({
-    type: "baseline",
-    generation: slot.readGeneration(),
-    snapshot: wasm.snapshot(session),
-    stockCatalog: wasm.stock_catalog_view(session),
-    companyCatalog: wasm.company_catalog_view(session),
-    civilDate: wasm.civil_date(session),
-  });
+  ctx.postMessage({ type: "baseline", generation: slot.readGeneration(), ...marketBaseline() });
 }
 
 function postIngressBridge(): void {
@@ -337,11 +380,229 @@ async function loadEngineModule(expected?: VerifiedWasmRestoreCapability): Promi
   return { module, diagnostics: diagnosticsWasm, glue: wasmModule as unknown as FacadeEngineGlue };
 }
 
+let reclaimerStarted = false;
+let closedAfterCreateFailure = false;
+
+function startReclaimer(): void {
+  if (wasmModule === null) throw new Error("WASM bindings 尚未完成装配");
+  const { start_wasm_reclaimer: start, close_wasm_reclaimer: close } = transportExtensions(wasmModule);
+  if (typeof start !== "function") throw new Error("WASM 缺少 start_wasm_reclaimer，请重建 bindings");
+  if (typeof close !== "function") throw new Error("WASM 缺少 close_wasm_reclaimer，请重建 bindings");
+  start();
+  reclaimerStarted = true;
+}
+
+function closeReclaimer(): void {
+  if (!reclaimerStarted) return;
+  const close = wasmModule === null ? undefined : transportExtensions(wasmModule).close_wasm_reclaimer;
+  // 消费关闭权，不得 duplicate join；错误时宿主不能宣称 quiescence。
+  reclaimerStarted = false;
+  if (typeof close !== "function" || close() !== true) throw new Error("未取得 WASM 析构队列的排空和 join 证明");
+}
+
+/** 两个清理权都至多消费一次；原会话错误不能被次生 close 错误覆盖。 */
+function dropSessionAndReclaimer(): void {
+  let dropped: { error: unknown } | undefined;
+  try { slot.drop(); }
+  catch (error) { dropped = { error }; }
+  try { closeReclaimer(); }
+  catch (cleanup) {
+    if (dropped === undefined) throw cleanup;
+    const primary = describeWasmFailure(dropped.error);
+    const reclaimer = describeWasmFailure(cleanup);
+    throw Object.assign(new Error(`会话与析构队列均未完成清理：${primary}；${reclaimer}`, {
+      cause: { primary, reclaimer },
+    }), { code: "WASM_SESSION_DROP_CLEANUP_FAILED", where: "wasm-worker.drop" });
+  }
+  if (dropped !== undefined) throw dropped.error;
+}
+
+function shutdownSessionAndReclaimer() {
+  let report;
+  let sessionThrown: { error: unknown } | undefined;
+  try { report = slot.shutdown(); }
+  catch (error) { sessionThrown = { error }; }
+  try { closeReclaimer(); }
+  catch (error) {
+    const primary = sessionThrown === undefined
+      ? report?.kind === "failure" ? report : undefined
+      : describeWasmFailure(sessionThrown.error);
+    throw Object.assign(new Error(`析构队列关闭失败：${describeWasmFailure(error)}`, {
+      cause: { primary, cleanup: describeWasmFailure(error) },
+    }), { code: "WASM_RECLAIMER_SHUTDOWN_FAILED", where: "wasm-worker.shutdown" });
+  }
+  if (sessionThrown !== undefined) throw sessionThrown.error;
+  if (report === undefined) throw new Error("WASM 退出缺少会话报告");
+  return report;
+}
+
 function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
-  const message = event.data;
+  let message = event.data;
+  let controlForActiveHandle: number | undefined;
   void (async () => {
-    let restoreAttempt: { handle: number; generation: number; token: number; restartWanted: boolean } | null = null;
+    let initialCreateAttempt = false;
+    let restoreAttempt: { handle: number; generation: number; token: number; restartWanted: boolean; sinkRetired: boolean } | null = null;
     try {
+      const verificationRequest = message as unknown as { type: string; requestId?: number; generation?: number };
+      if (verificationRequest.type === "authorityContractExtension") {
+        if (!import.meta.env.DEV || !E2E_STEP_ENABLED || !engineInitializer.requireConfigured().substrate.diagnostics) throw new Error("authority扩展仅允许diagnostics E2E构建");
+        slot.requireGeneration(verificationRequest.generation);
+        loop.stop();
+        const { runBrowserAuthorityExtension } = await import("./wasm-authority-extensions.ts");
+        const id = message.id;
+        if (typeof id !== "string") throw new Error("authority扩展缺少场景id");
+        const current = () => {
+          const [handle, bindings] = slot.requireHandle();
+          const wasm = bindings as unknown as ReturnType<import("./wasm-authority-extensions.ts").BrowserExtensionRuntime["current"]>["wasm"];
+          if (typeof wasm.market_runner_contract_snapshot !== "function") throw new Error("扩展需要verification-harness产物");
+          return { handle, generation: slot.readGeneration(), wasm };
+        };
+        const extensionObservers = new Map<number, { lease: bigint; wasm: ReturnType<typeof current>["wasm"] }>();
+        const releaseExtensionObservers = () => {
+          for (const [handle, observer] of extensionObservers) {
+            observer.wasm.market_publisher_release(handle, observer.lease);
+            extensionObservers.delete(handle);
+          }
+        };
+        let extensionUnsafe = false;
+        let result: unknown;
+        let extensionError: string | undefined;
+        let extensionOwner: import("./authority-extension-result.ts").AuthorityExtensionOwner = { kind: "live" };
+        try {
+          result = await runBrowserAuthorityExtension({
+            current, checkpoint,
+            trackObserver(handle, lease) { extensionObservers.set(handle, { lease, wasm: current().wasm }); },
+            prepareInvalid(raw) {
+              const prepared = slot.prepareRestore(raw);
+              slot.discardPreparedRestore(prepared);
+              // 意外成功必须正常返回，由合同 driver 判失败，不能伪造预检拒绝。
+            },
+            async restore(raw, fault) {
+              const parsed = parseSaveSlot(normalizeSerdeMaps(raw));
+              const prepared = slot.prepareRestore(parsed);
+              slot.fencePreparedRestore(prepared);
+              try { await checkpoint.close(true); }
+              catch (error) {
+                if (error instanceof CheckpointCloseError && error.quiescence === "unknown") {
+                  extensionUnsafe = true;
+                  extensionOwner = { kind: "quiescence-unknown", message: describeWasmFailure(error) };
+                }
+                throw error;
+              }
+              releaseExtensionObservers();
+              let replacementError: unknown;
+              try { slot.restore(parsed, { wasRunning: false, stop: () => loop.stop(), restart: () => { throw new Error("验证替换不自动重启"); } }, prepared); }
+              catch (error) { replacementError = error; }
+              if (slot.readGeneration() !== prepared.generation) {
+                try {
+                  const next = current();
+                  extensionObservers.set(next.handle, { lease: next.wasm.market_publisher_bind(next.handle, BigInt(next.generation)), wasm: next.wasm });
+                } catch (cleanup) {
+                  if (replacementError !== undefined) throw new AggregateError([replacementError, cleanup], "替换失败且新观察流所有权登记失败", { cause: replacementError });
+                  throw cleanup;
+                }
+              }
+              if (replacementError !== undefined) throw replacementError;
+              if (fault === "postcommit-archive-attach") throw new Error("验证注入：commit成功后归档端点attach失败");
+              await attachMarketRuntime();
+              postIngressBridge();
+            },
+            forceArchiveWorkerExit: () => { checkpoint.forceUnknownExitForVerification(); extensionUnsafe = true; },
+            async tryReuseAfterUnknownExit() { await attachCheckpoint(); },
+            async shutdown() {
+              loop.suspend(); closingSession = true;
+              try {
+                const closed = await closeCheckpointAndCleanup(() => checkpoint.close(), () => { releaseExtensionObservers(); return shutdownSessionAndReclaimer(); });
+                extensionOwner = { kind: "consumed", report: closed.value, ...(closed.archiveFailure === undefined ? {} : { archiveFailure: closed.archiveFailure }) };
+                reportEngineQuiescence();
+                return { report: closed.value, ...(closed.archiveFailure === undefined ? {} : { archiveFailure: closed.archiveFailure }) };
+              } catch (error) {
+                extensionUnsafe = true;
+                extensionOwner = { kind: "quiescence-unknown", message: describeWasmFailure(error) };
+                throw error;
+              }
+            },
+          }, id);
+        } catch (error) { extensionError = describeWasmFailure(error); }
+        if (!extensionUnsafe) {
+          try { releaseExtensionObservers(); }
+          catch (error) {
+            const cleanup = `扩展真实观察租约清理失败：${describeWasmFailure(error)}`;
+            extensionError = extensionError === undefined ? cleanup : `${extensionError}；${cleanup}`;
+            extensionUnsafe = true;
+            extensionOwner = { kind: "quiescence-unknown", message: extensionError };
+          }
+        }
+        ctx.postMessage({ type: "authorityContractExtensionCompleted", requestId: verificationRequest.requestId, generation: verificationRequest.generation,
+          nextGeneration: slot.readGeneration(), id, result, owner: extensionOwner, ...(extensionError === undefined ? {} : { error: extensionError }) });
+        return;
+      }
+      if (verificationRequest.type === "authorityContract") {
+        if (!import.meta.env.DEV || !E2E_STEP_ENABLED || !engineInitializer.requireConfigured().substrate.diagnostics) throw new Error("authority合同仅允许diagnostics E2E构建");
+        slot.requireGeneration(verificationRequest.generation);
+        loop.stop();
+        const { runBrowserAuthorityContract, readAuthorityContractSnapshot } = await import("./wasm-authority-contract.ts");
+        const current = () => {
+          const [handle, bindings] = slot.requireHandle();
+          const wasm = bindings as unknown as import("./wasm-authority-contract.ts").ContractBindings;
+          if (typeof wasm.market_runner_contract_snapshot !== "function") throw new Error("需要verification-harness WASM产物");
+          return { handle, generation: slot.readGeneration(), wasm };
+        };
+        let rows: unknown[] = [];
+        let contractError: string | undefined;
+        try {
+        rows = await runBrowserAuthorityContract({
+          current, checkpoint,
+          rejectRestore: () => { slot.requireGeneration(slot.readGeneration() - 1); },
+          rejectGeneration: generation => { slot.requireGeneration(generation); },
+          async restore(raw) {
+            const parsed = parseSaveSlot(normalizeSerdeMaps(raw));
+            const prepared = slot.prepareRestore(parsed);
+            const retiring = current();
+            const retiringState = readAuthorityContractSnapshot(retiring.wasm, retiring.handle, "retire");
+            slot.fencePreparedRestore(prepared);
+            await checkpoint.close(true);
+            retiring.wasm.market_publisher_release(retiring.handle, BigInt(retiringState.observer.lease));
+            slot.restore(parsed, { wasRunning: false, stop: () => loop.stop(), restart: () => { throw new Error("暂停合同不能自动重启"); } }, prepared);
+            await attachMarketRuntime();
+            postIngressBridge();
+          },
+        });
+        } catch (error) { contractError = describeWasmFailure(error); }
+        try {
+          const final = current();
+          const finalLease = authorityContractCleanupLease(rows, contractError,
+            () => readAuthorityContractSnapshot(final.wasm, final.handle, "contract-cleanup").observer.lease);
+          final.wasm.market_publisher_release(final.handle, finalLease);
+        } catch (error) {
+          const cleanup = `合同发布器清理失败：${describeWasmFailure(error)}`;
+          contractError = contractError === undefined ? cleanup : `${contractError}；${cleanup}`;
+        }
+        ctx.postMessage({ type: "authorityContractCompleted", requestId: verificationRequest.requestId, generation: verificationRequest.generation,
+          nextGeneration: slot.readGeneration(), rows, ...(contractError === undefined ? {} : { error: contractError }) });
+        return;
+      }
+      // 普通请求保留原对象；只在受保护的入口移除传输层的控制标记。
+      if (Object.hasOwn(message, "controlHandle")) {
+        const { controlHandle, ...request } = message;
+        message = request;
+        if (controlHandle !== undefined) {
+          const [active] = slot.requireHandle();
+          if (typeof controlHandle !== "number" || controlHandle !== active) {
+            throw new Error("收到来自过期 generation 的市场控制标记");
+          }
+          controlForActiveHandle = controlHandle;
+        }
+      }
+      // 真正的首次 create 失败已退休 owner；协议拒绝仍保持 create-once 与 stale-generation 语义。
+      if (closedAfterCreateFailure) {
+        if (message.type === "create") {
+          exact({ ...message }, ["type", "seed"], "Worker create");
+          if (typeof message.seed !== "bigint") throw new Error("seed 必须是 bigint");
+          throw new Error(WASM_CREATE_ONCE_ERROR);
+        }
+        if (Object.hasOwn(message, "generation")) slot.requireGeneration(message.generation);
+      }
       if (closingSession && message.type !== "shutdown") throw new Error("Worker 会话正在关闭，拒绝新请求");
       if (fatalSession && message.type !== "drop" && message.type !== "shutdown") throw new Error("Worker 会话已停止，必须重建有效会话");
       switch (message.type) {
@@ -359,6 +620,12 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           ctx.postMessage({ type: "initializationProgress", phase: "engine" });
           if (engineControlPort === undefined) throw new Error("engine transport controlPort 尚未绑定");
           await engineInitializer.initialize({ ...initializerMessage, controlPort: engineControlPort });
+          if (closingSession) throw new Error("WASM 装配完成时实例已经关闭");
+          if (import.meta.env.DEV && E2E_STEP_ENABLED && import.meta.env.VITE_LIBOS_THREAD_CONTRACT === "1") {
+            const contract = wasmModule as unknown as { verification_product_thread_contract(): void };
+            contract.verification_product_thread_contract();
+          }
+          startReclaimer();
           ctx.postMessage({ type: "ready" });
           return;
         }
@@ -367,6 +634,8 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           const configured = engineInitializer.requireConfigured();
           if (configured.initialArchive === null) throw new Error("restoreInitial 需要唯一完整初始档");
           slot.restoreInitial();
+          const archiveReady = attachMarketRuntime();
+          if (archiveReady !== undefined) await archiveReady;
           const [, wasm] = slot.requireHandle();
           const capabilities = readWasmCapabilities(wasm);
           postIngressBridge();
@@ -381,7 +650,18 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           if (configured.initialArchive !== null) throw new Error("初始完整 X 只能 restoreInitial，禁止先建空局");
           // setup 已由首次 init 的唯一配置持有；create 只携带一次性种子，未知字段显式拒绝。
           exact({ ...message }, ["type", "seed"], "Worker create");
-          slot.create(configured.setup, message.seed);
+          // 只在通过 JS 校验并锁存创建权后、实际进入 Rust FFI 时标记退休责任。
+          let createSetup: unknown = configured.setup;
+          if (import.meta.env.DEV && E2E_STEP_ENABLED && import.meta.env.VITE_SESSION_AUTHORITY_CONTRACT === "1") {
+            if (!configured.substrate.diagnostics) throw new Error("authority合同必须装载独立验证产物");
+            const contract = wasmModule as unknown as { market_runner_contract_setup?: () => unknown };
+            if (typeof contract.market_runner_contract_setup !== "function") throw new Error("验证产物缺少共享setup导出");
+            createSetup = contract.market_runner_contract_setup();
+          }
+          slot.create(createSetup, message.seed, () => { initialCreateAttempt = true; });
+          const archiveReady = attachMarketRuntime();
+          if (archiveReady !== undefined) await archiveReady;
+          initialCreateAttempt = false;
           const [, wasm] = slot.requireHandle();
           const capabilities = readWasmCapabilities(wasm);
           postIngressBridge();
@@ -404,15 +684,10 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           ctx.postMessage({ type: "stopped", requestId: message.requestId, generation: requestedGeneration });
           return;
         }
-        case "uiFrame":
-          if (!Number.isSafeInteger(message.deliveryId) || Number(message.deliveryId) <= 0) throw new Error("Worker uiFrame deliveryId 无效");
-          loop.acknowledge(Number(message.generation), Number(message.deliveryId));
-          return;
         case "stepOnce": {
           if (!E2E_STEP_ENABLED) throw new Error("Worker 受控单步只允许在 E2E 构建中调用");
           const requestedGeneration = slot.requireGeneration(message.generation);
-          if (loop.isRunning()) throw new Error("Worker 受控单步只允许在暂停状态执行");
-          if (!loop.stepOnce()) throw new Error("Worker 受控单步失败");
+          loop.stepOnce();
           const [session, wasm] = slot.requireHandle();
           const committedTick = wasm.tick(session);
           if (committedTick > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Worker 单步 tick 超出安全整数范围");
@@ -425,9 +700,6 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           ctx.postMessage({ type: "speedSet", requestId: message.requestId, generation: requestedGeneration });
           return;
         }
-        case "setFrameRate":
-          loop.setFrameRate(message.fps);
-          return;
         case "setPausePreferences": {
           const requestedGeneration = slot.requireGeneration(message.generation);
           const preferences = requireRecord(message.preferences, "暂停偏好");
@@ -453,6 +725,20 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           ctx.postMessage({ type: "enqueued", requestId: message.requestId, generation: requestedGeneration });
           return;
         }
+        case "archiveFence": {
+          const requestedGeneration = slot.requireGeneration(message.generation);
+          const [handle, wasm] = slot.requireHandle();
+          // 本轮已读取归档水位；持久化收据是异步读围栏，不应占住市场控制字。
+          if (controlForActiveHandle !== undefined) {
+            const control = controlForActiveHandle;
+            controlForActiveHandle = undefined;
+            loop.confirmControl(control);
+          }
+          await checkpoint.waitIdle(handle, wasm);
+          slot.requireGeneration(requestedGeneration);
+          ctx.postMessage({ type: "archiveFenced", requestId: message.requestId, generation: requestedGeneration });
+          return;
+        }
         case "save": {
           const requestedGeneration = slot.requireGeneration(message.generation);
           const [session, wasm] = slot.requireHandle();
@@ -472,28 +758,19 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           const requestedGeneration = slot.requireGeneration(message.generation);
           if (!Number.isSafeInteger(message.requestId) || Number(message.requestId) < 1) throw new Error("Worker runtime 刷新 requestId 必须是正安全整数");
           exact({ ...message }, ["type", "requestId", "generation"], "Worker runtime 刷新");
-          loop.flushForControl();
           const [session, wasm] = slot.requireHandle();
           const flush = transportExtensions(wasm).flush_runtime_sync;
           if (typeof flush !== "function") throw new Error("WASM 缺少 flush_runtime_sync，请重新构建 bindings");
           const snapshot = flush(session);
-          ctx.postMessage({ type: "runtimeSyncFlushed", requestId: message.requestId, generation: requestedGeneration, snapshot,
-            stockCatalog: wasm.stock_catalog_view(session), companyCatalog: wasm.company_catalog_view(session), civilDate: wasm.civil_date(session) });
+          ctx.postMessage({ type: "runtimeSyncFlushed", requestId: message.requestId, generation: requestedGeneration, ...marketBaseline(snapshot) });
           return;
         }
+        case "recoverPublisher":
         case "refreshBaseline": {
           const requestedGeneration = slot.requireGeneration(message.generation);
-          loop.flushForControl();
-          const [session, wasm] = slot.requireHandle();
-          slot.prepareBaseline();
           ctx.postMessage({
-            type: "refreshed",
-            requestId: message.requestId,
-            generation: requestedGeneration,
-            snapshot: wasm.snapshot(session),
-    stockCatalog: wasm.stock_catalog_view(session),
-    companyCatalog: wasm.company_catalog_view(session),
-            civilDate: wasm.civil_date(session),
+            type: message.type === "recoverPublisher" ? "publisherRecovered" : "refreshed",
+            requestId: message.requestId, generation: requestedGeneration, ...marketBaseline(),
           });
           return;
         }
@@ -501,19 +778,44 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           const requestedGeneration = slot.requireGeneration(message.generation);
           const parsed = parseSaveSlot(message.slot);
           const restartToken = restoreRestart.begin();
-          restoreAttempt = { handle: slot.requireHandle()[0], generation: slot.readGeneration(), token: restartToken, restartWanted: false };
-          const restoredSnapshot = slot.restore(parsed, {
-            wasRunning: loop.isRunning(), stop: () => loop.stop(), restart: () => { if (restoreAttempt !== null) restoreAttempt.restartWanted = true; },
-          });
-          const [session, wasm] = slot.requireHandle();
-          const civilDate = wasm.civil_date(session);
-          const stockCatalog = wasm.stock_catalog_view(session);
-          const companyCatalog = wasm.company_catalog_view(session);
+          restoreAttempt = { handle: slot.requireHandle()[0], generation: slot.readGeneration(), token: restartToken, restartWanted: false, sinkRetired: false };
+          const wasRunning = loop.isRunning();
+          loop.suspend();
+          // 先验证 candidate，再撤销旧 writer；CONSUMER 只有一个，不能在 prepare 装第二份。
+          let prepared: ReturnType<typeof slot.prepareRestore>;
+          try { prepared = slot.prepareRestore(parsed); }
+          catch (error) { restoreAttempt.restartWanted = wasRunning; throw error; }
+          let restoredSnapshot: unknown;
+          try {
+            // 替换显式放弃旧时间线未耐久候选，不把它们冒充写入成功。
+            restoreAttempt.sinkRetired = true;
+            slot.fencePreparedRestore(prepared);
+            const archived = checkpoint.close(true);
+            if (archived !== undefined) await archived;
+            restoredSnapshot = slot.restore(parsed, {
+              wasRunning, stop: () => loop.suspend(), restart: () => { if (restoreAttempt !== null) restoreAttempt.restartWanted = true; },
+            }, prepared);
+          } catch (error) {
+            restoreAttempt.restartWanted = false;
+            fatalSession = true;
+            // 未知物理退出时，不在同一 Memory 上调用 candidate/drop/reclaimer。
+            if (error instanceof CheckpointCloseError && error.quiescence === "unknown") throw error;
+            try { slot.discardPreparedRestore(prepared); }
+            catch (cleanup) { throw new AggregateError([error, cleanup], "恢复失败并且候选清理失败", { cause: error }); }
+            // 撤销旧 sink 是不可逆 fence；失败后不可重挂以伪装旧会话可运行。
+            restoreAttempt.restartWanted = false;
+            fatalSession = true;
+            throw error;
+          }
+          const archiveReady = attachMarketRuntime();
+          if (archiveReady !== undefined) await archiveReady;
+          const [session] = slot.requireHandle();
           const restoredGeneration = slot.readGeneration();
-          prepareBaselineUpdate(String(restoredGeneration), restoredSnapshot, stockCatalog, companyCatalog, { civilDate, revision: null });
+          const baseline = marketBaseline(restoredSnapshot);
+          prepareBaselineUpdate(String(restoredGeneration), baseline.snapshot, baseline.stockCatalog, baseline.companyCatalog, { civilDate: baseline.civilDate, revision: null });
           postIngressBridge();
           ctx.postMessage({ type: "restored", requestId: message.requestId, generation: requestedGeneration,
-            nextGeneration: restoredGeneration, snapshot: restoredSnapshot, stockCatalog, companyCatalog, civilDate });
+            nextGeneration: restoredGeneration, ...baseline });
           if (restoreAttempt.restartWanted) restoreRestart.schedule(restartToken,
             () => slot.readGeneration() === restoredGeneration && slot.requireHandle()[0] === session,
             () => loop.start());
@@ -527,9 +829,7 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
         }
         case "endCivilDay": {
           const requestedGeneration = slot.requireGeneration(message.generation);
-          loop.requireDeliveryCapacity();
-          const [session, wasm] = slot.requireHandle();
-          loop.publish(wasm.end_civil_day(session));
+          loop.endCivil();
           ctx.postMessage({ type: "civilDayEnded", requestId: message.requestId, generation: requestedGeneration });
           return;
         }
@@ -723,21 +1023,32 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           return;
         }
         case "shutdown": {
-          if (Object.keys(message).sort().join(",") !== "generation,requestId,type" || !Number.isSafeInteger(message.requestId) || Number(message.requestId) < 1) throw new Error("Worker shutdown 需要唯一正 safe requestId 与 exact 字段");
+          if (!["generation,requestId,type", "generation,requestId,shutdownDeadline,type"].includes(Object.keys(message).sort().join(",")) || !Number.isSafeInteger(message.requestId) || Number(message.requestId) < 1) throw new Error("Worker shutdown 需要唯一正 safe requestId 与 exact 字段");
           const requestedGeneration = slot.requireGeneration(message.generation);
           if (closingSession) throw new Error("Worker shutdown 不能重复消费会话");
           closingSession = true;
           restoreRestart.invalidate();
-          loop.stop();
-          const report = slot.shutdown();
-          ctx.postMessage({ type: "shutdownCompleted", requestId: message.requestId, generation: requestedGeneration, report });
+          loop.suspend();
+          // 已入队日终先提交存储；观察者和 ingress 的关闭不承担这个围栏。
+          const suppliedDeadline = (message as unknown as { shutdownDeadline?: unknown }).shutdownDeadline;
+          if (suppliedDeadline !== undefined && (typeof suppliedDeadline !== "number" || !Number.isFinite(suppliedDeadline))) throw new Error("shutdown deadline 无效");
+          const until = Math.min(typeof suppliedDeadline === "number" ? suppliedDeadline : Infinity, shutdownClock() + WASM_SHUTDOWN_BUDGET_MS);
+          const archived = checkpoint.close(false, until);
+          const { value: report, archiveFailure } = archived === undefined
+            ? { value: shutdownSessionAndReclaimer(), archiveFailure: undefined }
+            : await closeCheckpointAndCleanup(() => archived, shutdownSessionAndReclaimer);
+          ctx.postMessage({ type: "shutdownCompleted", requestId: message.requestId, generation: requestedGeneration, report, ...(archiveFailure === undefined ? {} : { archiveFailure }) });
           reportEngineQuiescence();
           return;
         }
         case "drop": {
           restoreRestart.invalidate();
-          loop.stop();
-          slot.drop();
+          loop.suspend();
+          closingSession = true;
+          const archived = checkpoint.close();
+          const closed = archived === undefined ? { value: dropSessionAndReclaimer(), archiveFailure: undefined } : await closeCheckpointAndCleanup(() => archived, dropSessionAndReclaimer);
+          reportEngineQuiescence();
+          if (closed.archiveFailure !== undefined) throw new Error(closed.archiveFailure.message, { cause: closed.archiveFailure });
           return;
         }
         default:
@@ -746,44 +1057,77 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
     } catch (error) {
       let failureError = error;
       let initializationClosed = false;
-      if (message.type === "init" || message.type === "restoreInitial") {
+      if (message.type === "init" || message.type === "restoreInitial" || initialCreateAttempt) {
+        if (initialCreateAttempt) closedAfterCreateFailure = true;
         closingSession = true;
-        restoreRestart.invalidate(); loop.stop();
+        restoreRestart.invalidate(); loop.suspend();
         try {
-          slot.drop(); engineInitializer.dispose(); verifiedRestoreModule = undefined;
+          const archived = checkpoint.close();
+          const closed = archived === undefined ? { value: dropSessionAndReclaimer(), archiveFailure: undefined } : await closeCheckpointAndCleanup(() => archived, dropSessionAndReclaimer);
+          if (closed.archiveFailure !== undefined) failureError = new AggregateError([error, new Error(closed.archiveFailure.message)], "初始化失败且归档未耐久，清理已完成", { cause: error });
+          engineInitializer.dispose(); verifiedRestoreModule = undefined;
           initializationClosed = true;
         } catch (cleanupError) {
           failureError = new AggregateError([error, cleanupError], "初始会话失败且清理失败，quiescence 未证明", { cause: { primary: error, cleanup: cleanupError } });
         }
       }
       const attempt = restoreAttempt;
-      const committed = attempt !== null && (slot.readGeneration() !== attempt.generation || slot.requireHandle()[0] !== attempt.handle);
+      const replacementCommitted = attempt !== null && (slot.readGeneration() !== attempt.generation || slot.requireHandle()[0] !== attempt.handle);
+      const committed = attempt !== null && (attempt.sinkRetired || replacementCommitted);
       const classified = classifyWasmFailure(failureError);
-      if (attempt !== null && !committed && classified.kind === "unstructured" && attempt.restartWanted) {
+      const failureDescription = classified.kind === "structured" ? classified.message
+        : classified.kind === "access-error" ? `读取错误字段 ${classified.field} 失败：${classified.reason}${describeReadFailureFields(classified.cause)}`
+        : classified.description;
+      const failureCause = classified.kind === "structured" ? { code: classified.code, message: classified.message } : classified.cause;
+      if (attempt !== null && !committed && attempt.restartWanted) {
         restoreRestart.schedule(attempt.token,
           () => !fatalSession && slot.readGeneration() === attempt.generation && slot.requireHandle()[0] === attempt.handle,
           () => loop.start());
       } else restoreRestart.invalidate();
-      if (committed || classified.kind !== "unstructured") {
-        const closeAuthority = committed || (classified.kind === "structured" && classified.code === "CATALOG_BASELINE_FAILED");
+      if (!committed && !initializationClosed && !initialCreateAttempt && message.type !== "restoreInitial" && attempt === null && classified.kind === "structured" && classified.code === "CATALOG_BASELINE_FAILED" && typeof message.requestId === "number") {
+        // Rust 已锁存并有序发布此业务故障；取消剩余唤醒并结束请求，保留查询/恢复 owner。
+        loop.suspend();
+        respondOperationError(message, failureDescription);
+        return;
+      }
+      if (committed || (attempt === null && classified.kind !== "unstructured")) {
+        const closeAuthority = committed;
+        let retiredQuiescent = false;
         if (closeAuthority) fatalSession = true;
-        loop.stop();
+        loop.suspend();
         let failure: WorkerFailureDetails = classified.kind === "unstructured"
-          ? { code: "WASM_RESTORE_COMMITTED_FAILED", where: "wasm-worker.restore",
-              message: "恢复已替换实际会话，后续准备或清理失败，必须重建有效会话", context: { operation: "restore", generation: String(slot.readGeneration()) }, recoverable: false,
-              recoveryActions: ["重新加载有效日终档或新建会话", "复制错误详情反馈"], cause: { message: classified.description } }
+          ? { code: replacementCommitted ? "WASM_RESTORE_COMMITTED_FAILED" : "WASM_RESTORE_RETIREMENT_FAILED", where: "wasm-worker.restore",
+              message: "恢复已撤销旧存档端点或替换会话，失败后不可回滚，必须重建有效会话", context: { operation: "restore", generation: String(slot.readGeneration()) }, recoverable: false,
+              recoveryActions: ["重新加载有效日终档或新建会话", "复制错误详情反馈"], cause: { message: classified.description, replacement: { kind: replacementCommitted ? "committed" : "retirement-fenced", previousGeneration: attempt?.generation, currentGeneration: slot.readGeneration() } } }
           : structuredHostFailure(failureError, `wasm-worker.${message.type}`, classified);
+        if (closeAuthority) failure = {
+          ...failure, code: replacementCommitted ? "WASM_RESTORE_COMMITTED_FAILED" : "WASM_RESTORE_RETIREMENT_FAILED", recoverable: false,
+          cause: { primary: failure.cause, replacement: { kind: replacementCommitted ? "committed" : "retirement-fenced", previousGeneration: attempt?.generation, currentGeneration: slot.readGeneration() } },
+        };
         // drop_session 同时撤销 SessionRegistry 的 ingress token，阻止独立 intake 继续入队。
-        if (closeAuthority) {
-          try { slot.drop(); }
+        if (closeAuthority && !(failureError instanceof CheckpointCloseError && failureError.quiescence === "unknown")) {
+          try {
+            const archived = checkpoint.close();
+            const closed = archived === undefined ? { value: dropSessionAndReclaimer(), archiveFailure: undefined } : await closeCheckpointAndCleanup(() => archived, dropSessionAndReclaimer);
+            retiredQuiescent = true;
+            if (closed.archiveFailure !== undefined) throw new Error(closed.archiveFailure.message, { cause: closed.archiveFailure });
+          }
           catch (cleanupError) { failure = { ...failure, cause: { primary: failure.cause, cleanup: describeWasmFailure(cleanupError) } }; }
         }
-        postFailureDetails(`wasm-worker.${message.type}`, failure, initializationClosed ? message.type === "init" ? "initialization-failed" : "initial-session-failed" : false, initializationClosed && message.type === "init" && !memoryInitializationStarted);
-        if (initializationClosed) reportEngineQuiescence(message.type === "init" && !memoryInitializationStarted ? "unallocated" : "quiescent");
-      } else if (typeof message.requestId === "number") respondOperationError(message, classified.description);
+        postFailureDetails(`wasm-worker.${message.type}`, failure, initializationClosed ? message.type === "restoreInitial" ? "initial-session-failed" : "initialization-failed" : false, initializationClosed && message.type === "init" && !memoryInitializationStarted);
+        if (retiredQuiescent) reportEngineQuiescence();
+        else if (initializationClosed) reportEngineQuiescence(message.type === "init" && !memoryInitializationStarted ? "unallocated" : "quiescent");
+      } else if (typeof message.requestId === "number") respondOperationError(message, failureDescription);
       else {
-        postFailureDetails("wasm-worker.message", unstructuredFailureDetails(classified.description, "wasm-worker.message", classified.cause), initializationClosed ? message.type === "init" ? "initialization-failed" : "initial-session-failed" : false, initializationClosed && message.type === "init" && !memoryInitializationStarted);
+        postFailureDetails("wasm-worker.message", unstructuredFailureDetails(failureDescription, "wasm-worker.message", failureCause), initializationClosed ? message.type === "restoreInitial" ? "initial-session-failed" : "initialization-failed" : false, initializationClosed && message.type === "init" && !memoryInitializationStarted);
         if (initializationClosed) reportEngineQuiescence(message.type === "init" && !memoryInitializationStarted ? "unallocated" : "quiescent");
+      }
+    } finally {
+      // 只有真正属于该 owner 的标记才在消费后推进；restore 已废弃旧 owner。
+      if (controlForActiveHandle !== undefined && !closingSession && !fatalSession &&
+          (restoreAttempt === null || slot.readGeneration() === restoreAttempt.generation)) {
+        try { loop.confirmControl(controlForActiveHandle); }
+        catch (error) { postFailure("wasm-worker.control-fence", error); }
       }
     }
   })();
@@ -800,9 +1144,9 @@ self.addEventListener("message", (event: MessageEvent<unknown>) => {
     postFailure("wasm-worker.global-message", new Error("engine 不接受 transport 绑定后的全局消息"));
     return;
   }
-  try { bindEngineTransport(event.data); }
+  try { bindPrimaryTransport(event.data); }
   catch (error) {
-    const detail = error instanceof Error ? error : new Error("engine transport 失败", { cause: error });
+    const detail = error instanceof Error ? error : new Error("primary transport 失败", { cause: error });
     if (typeof self.reportError === "function") self.reportError(detail);
     else queueMicrotask(() => { throw detail; });
   }

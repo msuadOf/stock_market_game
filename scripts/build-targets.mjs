@@ -9,6 +9,7 @@ import { runBoundedCommand } from "./run-with-deadline.mjs";
 import { verifyWebReleaseWasm } from "./check-web-release-wasm.mjs";
 import { createFrontendCommands } from "./frontend-build-plan.mjs";
 import { executeWasmPackBuild } from "./wasm-pack-build.mjs";
+import { wasmOptBin } from "./wasm-opt-bin.mjs";
 import { withFrontendWasmSysroot } from "./frontend-wasm-sysroot.mjs";
 
 const rootDirectory = path.resolve(import.meta.dirname, "..");
@@ -69,7 +70,7 @@ export function createBuildPlan(options, { root = rootDirectory, host = hostName
   const target = options.target;
   const work = path.join(root, "target/build-work", `${target}-${buildId}`);
   const cargoDirectory = path.join(root, "target/build-cache", target);
-  const frontend = path.join(work, "web");
+  const frontend = path.join(work, "apps/web");
   const frontendDist = options.frontendDist === undefined ? path.join(frontend, "dist") : path.resolve(root, options.frontendDist);
   if (options.frontendDist !== undefined) {
     const relative = path.relative(root, frontendDist);
@@ -307,7 +308,14 @@ class BuildRun {
 
 export async function stageFrontend(plan) {
   const source = path.join(plan.root, "apps/web");
-  await mkdir(plan.frontend);
+  await mkdir(plan.frontend, { recursive: true });
+  const stagedLibos = path.join(plan.work, "packages/libos");
+  const libos = path.join(plan.root, "packages/libos");
+  await cp(path.join(libos, "browser"), path.join(stagedLibos, "browser"), { recursive: true });
+  await mkdir(path.join(stagedLibos, "tools"), { recursive: true });
+  for (const filename of ["pal-instance-glue.mjs", "pal-instance-glue.d.mts"]) {
+    await copyFile(path.join(libos, "tools", filename), path.join(stagedLibos, "tools", filename));
+  }
   // stage 私有副本保留共享 module 原始 bytes，避免依赖 repo 与 build-work 的相对层级。
   await mkdir(path.join(plan.work, "scripts"));
   await copyFile(path.join(plan.root, "scripts/wasm-package-capability.mjs"), path.join(plan.work, "scripts/wasm-package-capability.mjs"));
@@ -331,10 +339,16 @@ function compilerEnvironment(overrides) {
   return environment;
 }
 
-export function executeBuildCommand(command) {
+export async function executeBuildCommand(command) {
+  const environment = compilerEnvironment(command.env);
+  if (command.command === "wasm-pack") {
+    // wasm-pack otherwise falls back to an unpinned downloaded optimizer.
+    const bin = await wasmOptBin(command.cwd);
+    environment.PATH = bin + path.delimiter + environment.PATH;
+  }
   return new Promise((resolve, reject) => {
     const capture = command.action === "native-target";
-    const child = spawn(command.command, command.args, { cwd: command.cwd, env: compilerEnvironment(command.env), stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit", windowsHide: true, detached: false });
+    const child = spawn(command.command, command.args, { cwd: command.cwd, env: environment, stdio: capture ? ["ignore", "pipe", "inherit"] : "inherit", windowsHide: true, detached: false });
     let stdout = "";
     if (capture) child.stdout.on("data", (chunk) => { stdout += chunk; });
     child.once("error", (error) => reject(new Error(`cannot start ${command.command}: ${error.message}; repair the build prerequisites.`)));

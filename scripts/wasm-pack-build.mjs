@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { copyFile, lstat, mkdir, readFile, realpath, stat } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readFile, realpath, stat, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { captureWasmBuildSourceIdentity, invalidateWasmPackageMetadata, isDefaultFeaturesRelease, produceWasmPackageMetadata } from "./wasm-package-capability.mjs";
+import { captureWasmBuildSourceIdentity, invalidateWasmPackageMetadata, isDefaultFeaturesRelease, produceWasmPackageMetadata, wasmBuildSourceSha256 } from "./wasm-package-capability.mjs";
+
+export const LOCKED_WASM_BINDGEN = "0.2.122";
 
 async function licenseSnapshot(filename) {
   try {
@@ -42,6 +44,13 @@ export async function executeWasmPackBuild(root, command, commandRunner) {
   }
   const manifest = await readFile(path.join(crate, "Cargo.toml"), "utf8");
   if (!/^license-file\s*=\s*"\.\.\/\.\.\/LICENSE"\s*$/m.test(manifest)) throw new Error(`LICENSE gate requires apps/web-wasm/Cargo.toml license-file = "../../LICENSE"; update the gate for a changed manifest.`);
+  // wasm-pack 按 Cargo.lock 选择 CLI，并在缺少对应版本时安装。
+  const lock = await readFile(path.join(root, "Cargo.lock"), "utf8");
+  const versions = [...lock.matchAll(/^name = "wasm-bindgen"\r?\nversion = "([^"]+)"/gm)];
+  if (versions.length !== 1 || versions[0][1] !== LOCKED_WASM_BINDGEN ||
+      !manifest.split(/\r?\n/).includes(`wasm-bindgen = "=${LOCKED_WASM_BINDGEN}"`)) {
+    throw new Error(`wasm-pack requires the exact wasm-bindgen CLI and crate version ${LOCKED_WASM_BINDGEN}`);
+  }
   // wasm-pack 0.13.1 先将 out-dir 与 crate 拼接并 clean，再原样拼接 license-file。
   // 这里显式使用 resolve：Node path.join 对绝对参数的行为与 Rust Path::join 不同。
   const outDir = path.resolve(crate, command.args[outIndex + 1]);
@@ -51,12 +60,19 @@ export async function executeWasmPackBuild(root, command, commandRunner) {
   const packageLicense = path.join(outDir, "LICENSE");
   const releaseDefaultFeatures = isDefaultFeaturesRelease(command);
   const producesCapability = releaseDefaultFeatures && command.env?.RUSTUP_TOOLCHAIN === "nightly-2026-09-05";
-  const sourceSnapshot = producesCapability ? await captureWasmBuildSourceIdentity(root) : undefined;
+  const verificationBuild = command.args.some((arg, index) => (arg === "--features" && command.args[index + 1]?.split(/[ ,]+/).includes("verification-harness")) || (arg.startsWith("--features=") && arg.slice(11).split(/[ ,]+/).includes("verification-harness")));
+  const receiptPath = path.join(outDir, "wasm-verification-receipt.json");
+  const sourceSnapshot = (producesCapability || verificationBuild) ? await captureWasmBuildSourceIdentity(root) : undefined;
   const before = await licenseSnapshot(sourceFile);
   await mkdir(outDir, { recursive: true });
   await assertLicenseTarget(before, await wasmPackLicense());
   await assertLicenseTarget(before, packageLicense);
   await invalidateWasmPackageMetadata(outDir);
+  try {
+    const stale = await lstat(receiptPath);
+    if (!stale.isFile() || stale.isSymbolicLink() || stale.nlink !== 1) throw new Error("验证receipt不能为别名文件");
+    await rm(receiptPath);
+  } catch (error) { if (error.code !== "ENOENT") throw error; }
   if (releaseDefaultFeatures && !producesCapability) throw new Error("WASM package metadata requires the actual release command to pin RUSTUP_TOOLCHAIN=nightly-2026-09-05.");
   let buildError;
   try { await commandRunner(command); } catch (error) { buildError = error; }
@@ -74,4 +90,12 @@ export async function executeWasmPackBuild(root, command, commandRunner) {
   if (packaged.hash !== before.hash) throw new Error(`LICENSE package content mismatch at ${packageLicense}; no artifact may be published.`);
   await assertUnchanged(sourceFile, before);
   if (producesCapability) await produceWasmPackageMetadata({ root, outDir, command, sourceSnapshot });
+  if (verificationBuild) {
+    const after = await captureWasmBuildSourceIdentity(root);
+    if (JSON.stringify(after) !== JSON.stringify(sourceSnapshot)) throw new Error("验证构建期间源码改变");
+    const digest = bytes => createHash("sha256").update(bytes).digest("hex");
+    const [wasm, glue] = await Promise.all([readFile(path.join(outDir, "web_wasm_bg.wasm")), readFile(path.join(outDir, "web_wasm.js"))]);
+    if (!wasm.length || !glue.length) throw new Error("验证构建缺少实际产物");
+    await writeFile(receiptPath, JSON.stringify({ kind: "wasm-verification-build", sourceSha256: wasmBuildSourceSha256(sourceSnapshot), wasmSha256: digest(wasm), glueSha256: digest(glue), args: command.args, toolchain: command.env?.RUSTUP_TOOLCHAIN ?? null }, null, 2) + "\n", { flag: "wx" });
+  }
 }

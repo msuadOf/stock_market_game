@@ -10,7 +10,7 @@ engine.onmessage = ({data}) => {
   if (data.type !== 'ready') return;
   const {memory,module,primary} = data;
   result.events.push({type:'layout',primary});
-  const target = primary[role === 'ingress' ? 'ingress' : 'engine'];
+  const target = role === 'ingress' ? primary.ingress : primary.primary;
   const death = new Int32Array(memory.buffer,primary.death.address,1);
   const wait = Atomics.waitAsync(death,0,0,5000);
   if (!wait.async) throw new Error('必须先进入 death futex 等待');

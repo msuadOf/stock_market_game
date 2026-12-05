@@ -56,7 +56,7 @@ const { isE2EStepMode, postFailure } = await (async () => {
 
 const transport = new WorkerTransportFixture();
 if (messageListener === null) throw new Error("WASM Worker bootstrap listener 未安装");
-transport.bindEngineTransport(messageListener as (event: MessageEvent<unknown>) => void, 1);
+transport.bindPrimaryTransport(messageListener as (event: MessageEvent<unknown>) => void, 1);
 const workerBusinessPort = transport.channels[0]!.port2 as unknown as MessagePort;
 const originalBusinessPost = workerBusinessPort.postMessage.bind(workerBusinessPort);
 workerBusinessPort.postMessage = (message: unknown) => {
@@ -310,29 +310,32 @@ test("WASM Worker safely stringifies a non-string serialization-error message", 
 });
 
 test("WASM Worker routes a structured request failure through HostFailure", () => {
-  posted.length = 0;
-  const request = Object.defineProperty({
-    type: "speedMetrics",
-    requestId: 19,
-  }, "generation", {
-    get() {
-      throw {
-        code: "STEP_FATAL",
-        message: "internal step failure: expected receipt hash differs",
-      };
-    },
-  });
+  for (const enumerable of [false, true]) {
+    posted.length = 0;
+    const request = Object.defineProperty({
+      type: "speedMetrics",
+      requestId: 19,
+    }, "generation", {
+      enumerable,
+      get() {
+        throw {
+          code: "STEP_FATAL",
+          message: "internal step failure: expected receipt hash differs",
+        };
+      },
+    });
 
-  assert.notEqual(messageListener, null);
-  sendRawWorkerRequest({ data: request } as unknown as MessageEvent<Record<string, unknown> & { type: string }>);
+    assert.notEqual(messageListener, null);
+    sendRawWorkerRequest({ data: request } as unknown as MessageEvent<Record<string, unknown> & { type: string }>);
 
-  assert.deepEqual(posted, [{
-    type: "failure",
-    generation: 0,
-    code: "STEP_FATAL",
-    where: "wasm-worker.speedMetrics",
-    message: "internal step failure: expected receipt hash differs",
-  }]);
+    assert.deepEqual(posted, [{
+      type: "failure",
+      generation: 0,
+      code: "STEP_FATAL",
+      where: "wasm-worker.speedMetrics",
+      message: "internal step failure: expected receipt hash differs",
+    }]);
+  }
 });
 
 

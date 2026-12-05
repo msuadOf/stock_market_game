@@ -14,6 +14,14 @@ const source = `fn panic_with_hook(
 ) -> ! {
     let must_abort = panic_count::increase(true);
 }
+    impl<A: Send + 'static> PanicPayload for Payload<A> {
+        fn get(&mut self) -> &(dyn Any + Send) {
+            match self.inner {
+                Some(ref a) => a,
+                None => process::abort(),
+            }
+        }
+    }
 `;
 test("只修改新 sysroot 中固定哈希的 std 副本", { timeout: 10000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "wasm-sysroot-test-"));
@@ -30,7 +38,10 @@ test("只修改新 sysroot 中固定哈希的 std 副本", { timeout: 10000 }, a
     const target = path.join(root, "output");
     await prepareSysroot(path.join(root, "input"), target, hash, "x86_64-unknown-linux-gnu", treeHash);
     assert.equal(await readFile(originalFile, "utf8"), source);
-    assert.match(await readFile(path.join(target, "lib/rustlib/src/rust/library/std/src/panicking.rs"), "utf8"), /wasm_tombstone_early/);
+    const patched = await readFile(path.join(target, "lib/rustlib/src/rust/library/std/src/panicking.rs"), "utf8");
+    assert.match(patched, /wasm_tombstone_early/);
+    assert.match(patched, /#\[cfg\(panic = "abort"\)\]\s*fn as_str/);
+    assert.match(patched, /downcast_ref::<String>\(\)\.map\(String::as_str\)/);
     await assert.rejects(prepareSysroot(path.join(root, "input"), target, hash, "x86_64-unknown-linux-gnu", treeHash));
     await assert.rejects(prepareSysroot(path.join(root, "input"), path.join(root, "bad"), "0".repeat(64), "x86_64-unknown-linux-gnu", treeHash), /哈希/);
   } finally { await rm(root, { recursive: true, force: true }); }

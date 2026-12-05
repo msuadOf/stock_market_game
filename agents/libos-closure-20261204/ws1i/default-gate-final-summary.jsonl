@@ -1,0 +1,6 @@
+{"mode":0,"pending":false,"message":"WASM_POOL_FATAL: 无人接收的任务 panic；executor worker=4 slot=3 gen=1 token=10495568；panic=真实 Worker panic 消息","join":"FACADE_DEAD_PANIC:0x1","wake":"ok"}
+{"mode":1,"pending":false,"message":"WASM_POOL_FATAL: 无人接收的任务 panic；executor worker=3 slot=2 gen=1 token=10495568；panic=动态 payload","join":"FACADE_DEAD_PANIC:0x1","wake":"ok"}
+{"mode":2,"pending":false,"message":"WASM_POOL_FATAL: 无人接收的任务 hard trap；executor worker=4 slot=3 gen=1 token=10495568；hard trap=RuntimeError: unreachable","join":"FACADE_DEAD_HARDTRAP:0x4"}
+{"mode":0,"pending":true,"message":"WASM_POOL_FATAL: 无人接收的任务 panic；executor worker=4 slot=3 gen=1 token=10495568；panic=真实 Worker panic 消息","join":"FACADE_DEAD_PANIC:0x1","wake":"ok"}
+{"mode":1,"pending":true,"message":"WASM_POOL_FATAL: 无人接收的任务 panic；executor worker=3 slot=2 gen=1 token=10495568；panic=动态 payload","join":"FACADE_DEAD_PANIC:0x1","wake":"ok"}
+{"mode":2,"pending":true,"message":"WASM_POOL_FATAL: 无人接收的任务 hard trap；executor worker=4 slot=3 gen=1 token=10495568；hard trap=RuntimeError: unreachable","join":"FACADE_DEAD_HARDTRAP:0x4"}

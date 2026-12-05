@@ -19,4 +19,4 @@ metadata:
 1. 抽象层目标：engine 的 std::thread/std::sync::mpsc 使用面（spawn/join/channel）在 wasm 映射到 Web Worker + SharedArrayBuffer/Atomics（或第三方 crate），**业务代码零改动**
 2. 性能优先：真并行（SAB+Atomics，需 COOP/COEP——批 9 A10 删的门禁将回归）优于 postMessage 串行化
 3. 翻案 ADR-0043 串行条款（修订 ADR），解锁批 9 C 桶（旧管线/ComputeContext 核心）最终删除——串行 B2 补面成待退役技术债
-4. 设计先行走 Sol 门（架构级变更），关联：[[architecture-not-sacrificed]]、[[std-thread-migration]]
+4. 设计先行走独立复核门（架构级变更），关联：[[architecture-not-sacrificed]]、[[std-thread-migration]]

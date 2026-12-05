@@ -35,14 +35,7 @@ fn world_with_cadence(cadence: crate::session::notices::NpcInformationCadence) -
         normal: Duration::from_millis(300),
         long: Duration::from_millis(300),
     };
-    World::spawn_with_calendar_source(
-        spec,
-        calendar_source(),
-        calendar_bindings(),
-        #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
-        None,
-    )
-    .unwrap()
+    World::spawn_with_calendar_source(spec, calendar_source(), calendar_bindings()).unwrap()
 }
 fn snapshot(
     w: &mut World,

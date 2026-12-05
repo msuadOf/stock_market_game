@@ -128,6 +128,8 @@ async fn shared_ingress_receives_player_without_actor_command_polling() {
     let mut game = ProtocolSession::new(setup, 7).unwrap();
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
     let handles = SessionHandles {
+        shutdown_result: Default::default(),
+        ack_route: AckRoute::default(),
         cmd_tx,
         ingress: Arc::new(RwLock::new((1, game.shared_ingress()))),
     };
@@ -180,6 +182,8 @@ async fn restore_rebinds_host_ingress_and_closes_previous_generation() {
         "restore-timeline",
     );
     let handles = SessionHandles {
+        shutdown_result: Arc::clone(&harness.actor.shutdown_result),
+        ack_route: AckRoute::default(),
         cmd_tx: harness.cmd_tx.clone(),
         ingress: Arc::clone(&harness.actor.ingress),
     };
@@ -190,7 +194,7 @@ async fn restore_rebinds_host_ingress_and_closes_previous_generation() {
         price: engine::LimitPrice::Fixed(engine::Money::from_cents(900)),
         qty: 100,
     };
-    let restored = harness.actor.restore(1, Box::new(slot)).unwrap();
+    let restored = harness.actor.restore(1, Box::new(slot)).await.unwrap();
     assert_eq!(restored.generation, "2");
     assert!(previous
         .enqueue_player_intent(AccountId(0), intent.clone())
@@ -208,7 +212,7 @@ async fn restore_rebinds_host_ingress_and_closes_previous_generation() {
         .actor
         .handle_command(SessionCommand::Shutdown { reply })
         .await;
-    applied.await.unwrap();
+    applied.await.unwrap().unwrap();
     assert!(handles
         .ingress
         .read()
@@ -245,7 +249,7 @@ async fn baseline_and_restore_include_authoritative_civil_date() {
         }
     }
     let slot = actor.game.save().unwrap();
-    let restored = serde_json::to_value(actor.restore(1, Box::new(slot)).unwrap()).unwrap();
+    let restored = serde_json::to_value(actor.restore(1, Box::new(slot)).await.unwrap()).unwrap();
     assert_eq!(restored["civil_date"], "2030-01-02");
     assert_eq!(restored["generation"], "2");
 }
@@ -316,7 +320,7 @@ async fn capture(fastest: bool, preferences: PausePreferences) {
                             reply,
                         })
                         .await;
-                    applied.await.unwrap();
+                    applied.await.unwrap().unwrap();
                     actor.tick_and_emit().await;
                     let next: serde_json::Value =
                         serde_json::from_str(&receiver.try_recv().unwrap()).unwrap();
@@ -394,8 +398,8 @@ fn baseline_catalogs_match_actual_desktop_session() {
     );
 }
 
-#[test]
-fn committed_restore_catalog_failure_keeps_generation_and_closes_desktop_actor() {
+#[tokio::test]
+async fn committed_restore_catalog_failure_keeps_generation_and_recovery_control() {
     let mut setup = super::tests::diagnostic_setup();
     setup.npcs.inst_count = 0;
     setup.history_len = 1;
@@ -410,7 +414,7 @@ fn committed_restore_catalog_failure_keeps_generation_and_closes_desktop_actor()
         "catalog",
         "one",
     );
-    harness.actor.restore(1, Box::new(saved)).unwrap();
+    harness.actor.restore(1, Box::new(saved)).await.unwrap();
     let new_timeline = harness.actor.timeline_id.clone();
     let ingress = harness.actor.game.shared_ingress();
     let error = engine::session::CompanyCatalogViewError::UnknownListedStock {
@@ -423,7 +427,10 @@ fn committed_restore_catalog_failure_keeps_generation_and_closes_desktop_actor()
     assert!(matches!(result, Err(BaselineError::Catalog(_))));
     assert_eq!(harness.actor.generation, 2);
     assert_eq!(harness.actor.timeline_id, new_timeline);
-    assert!(harness.cmd_tx.is_closed());
+    assert!(
+        !harness.cmd_tx.is_closed(),
+        "terminal 保留查询、恢复与关闭控制通道"
+    );
     assert!(ingress
         .enqueue_player_intent(
             AccountId(0),

@@ -10,7 +10,7 @@ pub(crate) enum RepurchaseApprovalSource {
         requester: AccountId,
     },
     #[cfg_attr(
-        not(all(test, not(target_arch = "wasm32"))),
+        not(test),
         expect(
             dead_code,
             reason = "保留经批准的公司偏好来源并校验issuer一致性；当前自动回购方案producer尚未接入，真实方案链不由lint改动接通",
@@ -623,7 +623,7 @@ pub(super) fn approval_fault_pending() -> Option<ApprovalFault> {
     APPROVAL_FAULT.with(std::cell::Cell::get)
 }
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(all(test, libos_native))]
 impl GameSession {
     pub(crate) fn approve_repurchase_for_runtime_test(
         &mut self,

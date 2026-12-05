@@ -1,0 +1,16 @@
+# LibOS 的「离开本项目也能用」独立消费证明。
+#
+# 关键点：本文件带一个空的 `[workspace]` 表，使本 crate 成为**独立的 workspace
+# 根**，不加入仓库根的 workspace members。因此这里对 libos 的依赖是一次真正的
+# 「workspace 外消费」——libos 在这里只是一个普通 path 依赖，不继承仓库根的
+# profile / feature 解析，也不共享 workspace 的 Cargo.lock。
+[workspace]
+
+[package]
+name = "libos-consumer-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+libos = { path = ".." }

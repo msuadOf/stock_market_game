@@ -1,0 +1,32 @@
+[package]
+name = "libos"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+publish.workspace = true
+links = "libos-platform"
+# 离开本仓库也要能自描述：描述、入口文档、检索关键词与分类、代码位置。
+description = "Native/WASM 共用的执行设施：时钟、线程、阻塞等待、死亡通知与有界后台析构，统一 API 屏蔽两端差异。"
+readme = "README.md"
+keywords = ["wasm", "native", "threads", "atomics", "facade"]
+categories = ["no-std", "wasm", "concurrency"]
+repository = "https://github.com/msuadOf/stock_market_game"
+
+[features]
+verification-harness = []
+wasm-pal-host = []
+pal-probe = ["wasm-pal-host"]
+native-async = ["dep:tokio"]
+
+[target.'cfg(all(unix, not(target_family = "wasm")))'.dependencies]
+libc = "0.2"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+tikv-jemallocator = "0.6"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+tokio = { version = "1.52.3", features = ["sync", "time", "rt", "macros"], optional = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+tokio = { version = "1.52.3", features = ["test-util"] }

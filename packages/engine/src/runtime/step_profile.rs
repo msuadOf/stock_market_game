@@ -156,7 +156,7 @@ impl StepSegment {
 /// 全局开关（探针入口 enable；生产恒 false）。
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
-thread_local! {
+libos::tls::declare! {
     /// 各段累计 ns + 进入次数（下标=StepSegment::index）。
     static LEDGER: RefCell<Option<([u128; 27], [u64; 27])>> = const { RefCell::new(None) };
 }

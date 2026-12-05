@@ -59,7 +59,7 @@ function funcTypeNoResult() {
 }
 
 function funcTypeF64() {
-  // () -> f64：时钟 import 的签名（engine_clock_now 返回 f64 ms）。
+  // () -> f64：时钟 import 的签名（host_clock_now 返回 f64 ms）。
   return [0x60, 0x00, 0x01, 0x7c];
 }
 
@@ -111,11 +111,11 @@ const traceExportModule = Buffer.from([
   10, 4, 1, 2, 0, 11,
 ]);
 
-// 产品形态：恰 1 个 env.engine_clock_now + 原子码位（memory 归属不在产品门——
+// 产品形态：恰 1 个 env.host_clock_now + 原子码位（memory 归属不在产品门——
 // 共享内存链由组合门承载，阶段 1 显式红登记）。
 function productModuleBytes({ clockImports = 1, extraImports = [], body = atomicFenceBody } = {}) {
   const imports = [];
-  for (let index = 0; index < clockImports; index += 1) imports.push(importFunc("env", "engine_clock_now", 1));
+  for (let index = 0; index < clockImports; index += 1) imports.push(importFunc("env", "host_clock_now", 1));
   imports.push(...extraImports);
   return wasmModuleBytes({ imports, body });
 }
@@ -125,7 +125,7 @@ const sharedGlue = "const memory = new WebAssembly.Memory({initial:17, maximum:3
 
 function sharedModuleBytes({ clockImports = 1 } = {}) {
   const imports = [];
-  for (let index = 0; index < clockImports; index += 1) imports.push(importFunc("env", "engine_clock_now", 1));
+  for (let index = 0; index < clockImports; index += 1) imports.push(importFunc("env", "host_clock_now", 1));
   imports.push(importSharedMemory());
   return wasmModuleBytes({ imports, body: atomicBody });
 }
@@ -173,17 +173,17 @@ test("release WASM checker rejects any non-whitelisted time import", async () =>
   });
 });
 
-test("release WASM checker rejects a duplicate engine_clock_now import", async () => {
+test("release WASM checker rejects a duplicate host_clock_now import", async () => {
   await withAssets(async (assets) => {
     await writeFile(path.join(assets, "web_wasm_bg-clock.wasm"), productModuleBytes({ clockImports: 2 }));
-    await assert.rejects(verifyWebReleaseWasm(assets), /engine_clock_now/);
+    await assert.rejects(verifyWebReleaseWasm(assets), /host_clock_now/);
   });
 });
 
-test("release WASM checker rejects a missing engine_clock_now import", async () => {
+test("release WASM checker rejects a missing host_clock_now import", async () => {
   await withAssets(async (assets) => {
     await writeFile(path.join(assets, "web_wasm_bg-clock.wasm"), productModuleBytes({ clockImports: 0 }));
-    await assert.rejects(verifyWebReleaseWasm(assets), /engine_clock_now/);
+    await assert.rejects(verifyWebReleaseWasm(assets), /host_clock_now/);
   });
 });
 
@@ -223,7 +223,7 @@ test("shared memory gate accepts minified glue from the bundled dist", async () 
 test("shared memory gate rejects a non-shared memory import", async () => {
   await withAssets(async (assets) => {
     await writeFile(path.join(assets, "web_wasm_bg-serial.wasm"), wasmModuleBytes({
-      imports: [importFunc("env", "engine_clock_now", 1), importPlainMemory()],
+      imports: [importFunc("env", "host_clock_now", 1), importPlainMemory()],
       body: atomicBody,
     }));
     await writeFile(path.join(assets, "web_wasm.js"), sharedGlue);
@@ -234,7 +234,7 @@ test("shared memory gate rejects a non-shared memory import", async () => {
 test("shared memory gate rejects a shared memory import without explicit maximum", async () => {
   await withAssets(async (assets) => {
     await writeFile(path.join(assets, "web_wasm_bg-nomax.wasm"), wasmModuleBytes({
-      imports: [importFunc("env", "engine_clock_now", 1), importSharedMemoryNoMax()],
+      imports: [importFunc("env", "host_clock_now", 1), importSharedMemoryNoMax()],
       body: atomicBody,
     }));
     await writeFile(path.join(assets, "web_wasm.js"), sharedGlue);
@@ -254,7 +254,7 @@ test("shared memory gate rejects glue missing the shared memory bootstrap", asyn
 test("shared memory gate rejects historical 4GiB binary maximum", async () => {
   await withAssets(async (assets) => {
     await writeFile(path.join(assets, "web_wasm_bg-shared.wasm"), wasmModuleBytes({
-      imports: [importFunc("env", "engine_clock_now", 1), importSharedMemory("env", "memory", 17, 65536)], body: atomicBody,
+      imports: [importFunc("env", "host_clock_now", 1), importSharedMemory("env", "memory", 17, 65536)], body: atomicBody,
     }));
     await writeFile(path.join(assets, "web_wasm.js"), sharedGlue);
     await assert.rejects(verifySharedMemoryArtifact(assets), /32768|2GiB/);
@@ -273,7 +273,7 @@ test("shared memory gate rejects historical 4GiB glue maximum", async () => {
 test("release WASM checker rejects verification facade exports", async () => {
   await withAssets(async (assets) => {
     const bytes = wasmModuleBytes({
-      imports: [importFunc("env", "engine_clock_now", 1)], body: atomicFenceBody,
+      imports: [importFunc("env", "host_clock_now", 1)], body: atomicFenceBody,
       exports: [[...name("verification_facade_spawn"), 0x00, 0x01]],
     });
     await writeFile(path.join(assets, "web_wasm_bg-verify.wasm"), bytes);
@@ -302,7 +302,7 @@ test("release WASM checker rejects 0xFE inside a constant LEB immediate", async 
 
 test("原子门不把函数名atomic.fence当指令，且不混入同process其他module", async () => {
   const atomic = productModuleBytes();
-  const plain = wasmModuleBytes({ imports: [importFunc("env", "engine_clock_now", 1)], body: plainBody,
+  const plain = wasmModuleBytes({ imports: [importFunc("env", "host_clock_now", 1)], body: plainBody,
     exports: [[...name("atomic.fence"), 0x00, 0x01]],
   });
   new WebAssembly.Module(atomic);
@@ -314,4 +314,16 @@ test("原子门不把函数名atomic.fence当指令，且不混入同process其�
     await Promise.all([verifyWebReleaseWasm(good), assert.rejects(verifyWebReleaseWasm(bad), /原子|atomic/i)]);
     await assert.rejects(verifyWebReleaseWasm(bad), /原子|atomic/i);
   }));
+});
+
+// 真实发布产物不能把故障注入 ABI 带给终端用户。
+test("正式WASM拒绝会话authority故障合同导出", async () => {
+  await withAssets(async (assets) => {
+    const bytes = wasmModuleBytes({
+      imports: [importFunc("env", "host_clock_now", 1)], body: atomicFenceBody,
+      exports: [[...name("market_runner_contract_fail"), 0x00, 0x01]],
+    });
+    await writeFile(path.join(assets, "web_wasm_bg-verify.wasm"), bytes);
+    await assert.rejects(verifyWebReleaseWasm(assets), /market_runner_contract_fail/);
+  });
 });

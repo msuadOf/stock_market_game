@@ -1,0 +1,334 @@
+✔ 剩余预算封顶 300000ms，截止时间耗尽则显式失败 (2.088976ms)
+✔ 性能 workflow 仅手动触发并使用专用 Linux runner (0.547307ms)
+✔ 整批只建立一个共享截止时间，所有长命令使用剩余预算 (0.598219ms)
+✔ 采集与判定串行，批准预算在采样前复制到外部且失败也上传原始收据 (0.573239ms)
+✔ 构建使用锁定工具链并记录实际 runner 与 CPU 集 (0.273239ms)
+✖ job 使用 5 分钟最外层硬上限 (2.156848ms)
+✖ 除截止时间初始化外，每个 run 在启动子进程前检查共享预算 (0.337281ms)
+✖ 每个 uses 步骤均有紧邻的前置 deadline guard (0.792035ms)
+✖ 截止时间耗尽时前置 guard 失败且后续命令不启动 (406.656594ms)
+✖ artifact 上传仅在最终 guard 确认仍有预算时执行 (0.962231ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 5
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 548.265385
+
+✖ failing tests:
+
+test at scripts/performance/libos-performance-workflow.test.mjs:76:1
+✖ job 使用 5 分钟最外层硬上限 (2.156848ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^    timeout-minutes: 5$/m. Input:
+  
+  'name: LibOS Performance\n' +
+    '\n' +
+    'on:\n' +
+    '  workflow_dispatch:\n' +
+    '\n' +
+    'permissions:\n' +
+    '  contents: read\n' +
+    '\n' +
+    'concurrency:\n' +
+    '  group: libos-performance\n' +
+    '  cancel-in-progress: false\n' +
+    '\n' +
+    'jobs:\n' +
+    '  performance:\n' +
+    '    runs-on: [self-hosted, linux, x64, libos-performance]\n' +
+    '    timeout-minutes: 10\n' +
+    '    env:\n' +
+    '      CPU_SET: "0-15"\n' +
+    '      CARGO_BUILD_JOBS: "8"\n' +
+    '      CARGO_TERM_COLOR: always\n' +
+    '      APPROVED_BUDGET_SHA256: "ecdd66dd66ade92378f89e7522b476d968b375088662e551bd41124099833631"\n' +
+    '    steps:\n' +
+    '      - name: Initialize shared performance deadline\n' +
+    '        run: |\n' +
+    '          mkdir -p "$RUNNER_TEMP/libos-performance"\n' +
+    '          deadline=$(( $(date +%s) + 300 ))\n' +
+    `          printf '%s\\n' "$deadline" > "$RUNNER_TEMP/libos-performance/deadline-epoch"\n` +
+    '          echo "LIBOS_PERF_DEADLINE=$RUNNER_TEMP/libos-performance/deadline-epoch" >> "$GITHUB_ENV"\n' +
+    '\n' +
+    '      - name: Checkout\n' +
+    '        uses: actions/checkout@v4\n' +
+    '        with:\n' +
+    '          persist-credentials: false\n' +
+    '\n' +
+    '      - name: Freeze approved end-to-end budget\n' +
+    '        run: |\n' +
+    '          set -euo pipefail\n' +
+    '          source_budget="scripts/performance/libos-end-to-end-budget-v1.json"\n' +
+    `          actual_sha="$(sha256sum "$source_budget" | cut -d ' ' -f 1)"\n` +
+    '          test "$actual_sha" = "$APPROVED_BUDGET_SHA256"\n' +
+    '          cp -- scripts/performance/libos-end-to-end-budget-v1.json "$RUNNER_TEMP/libos-performance/budget.json"\n' +
+    `          test "$(sha256sum "$RUNNER_TEMP/libos-performance/budget.json" | cut -d ' ' -f 1)" = "$actual_sha"\n` +
+    '          sha256sum "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/budget.sha256"\n' +
+    '\n' +
+    '      - name: Setup Node\n' +
+    '        uses: actions/setup-node@v4\n' +
+    '        with:\n' +
+    '          node-version: 24.18.0\n' +
+    '\n' +
+    '      - name: Install pinned nightly-2026-09-05\n' +
+    '        uses: dtolnay/rust-toolchain@master\n' +
+    '        with:\n' +
+    '          toolchain: nightly-2026-09-05\n' +
+    '          components: rust-src\n' +
+    '          targets: wasm32-unknown-unknown\n' +
+    '\n' +
+    '      - name: Setup pinned pnpm\n' +
+    '        uses: pnpm/action-setup@v4\n' +
+    '        with:\n' +
+    '          version: 11.19.0\n' +
+    '\n' +
+    '      - name: Install pinned wasm-pack\n' +
+    '        uses: jetli/wasm-pack-action@v0.4.0\n' +
+    '        with:\n' +
+    '          version: v0.13.1\n' +
+    '\n' +
+    '      - name: Install locked Node dependencies\n' +
+    '        run: |\n' +
+    '          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node scripts/run-long-validation.mjs "$remaining" -- pnpm install --frozen-lockfile\n' +
+    '\n' +
+    '      - name: Verify locked tool versions\n' +
+    '        run: |\n' +
+    '          test "$(node --version)" = "v24.18.0"\n' +
+    '          test "$(pnpm --version)" = "11.19.0"\n' +
+    '          test "$(wasm-pack --version)" = "wasm-pack 0.13.1"\n' +
+    '          cargo +nightly-2026-09-05 --version\n' +
+    '          rustc +nightly-2026-09-05 --version\n' +
+    '          node --version\n' +
+    '          pnpm --version\n' +
+    '          wasm-pack --version\n' +
+    '\n' +
+    '      - name: Install Playwright Chromium\n' +
+    '        run: |\n' +
+    '          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node scripts/run-long-validation.mjs "$remaining" -- pnpm --filter web exec playwright install --with-deps chromium\n' +
+    '\n' +
+    '      - name: Record runner and CPU contract\n' +
+    '        run: |\n' +
+    '          mkdir -p .tmp/libos-perf-logs "$RUNNER_TEMP/libos-performance"\n' +
+    '          {\n' +
+    '            echo "runner=$RUNNER_NAME"\n' +
+    '            echo "runner_arch=$RUNNER_ARCH"\n' +
+    '            echo "cpu_set=$CPU_SET"\n' +
+    '            echo "cargo_build_jobs=$CARGO_BUILD_JOBS"\n' +
+    '            uname -a\n' +
+    '            lscpu\n' +
+    `            taskset -c "$CPU_SET" node -e "const fs=require('node:fs'); const line=fs.readFileSync('/proc/self/status','utf8').match(/^Cpus_allowed_list:.*$/m)?.[0]; if (!line) throw new Error('missing Cpus_allowed_list'); console.log(line);"\n` +
+    '          } > .tmp/libos-perf-logs/environment.txt\n' +
+    `          CHROMIUM="$(node -e "const {chromium}=require('./apps/web/node_modules/@playwright/test'); process.stdout.write(chromium.executablePath())")"\n` +
+    '          echo "CHROMIUM=$CHROMIUM" >> "$GITHUB_ENV"\n' +
+    `          node -e "const fs=require('node:fs'); const status=fs.readFileSync('/proc/self/status','utf8'); const line=status.match(/^Cpus_allowed_list:.*$/m)?.[0]; if (!line) throw new Error('missing Cpus_allowed_list'); console.log(line);"\n` +
+    '\n' +
+    '      - name: Test collectors and adjudicators\n' +
+    '        run: node scripts/run-with-deadline.mjs 10000 -- node --test --test-timeout=10000 --test-concurrency=4 scripts/performance/libos-build-end-to-end.test.mjs scripts/performance/libos-collect-end-to-end.test.mjs scripts/performance/libos-end-to-end-performance.test.mjs scripts/performance/libos-paired-performance.test.mjs scripts/performance/libos-boundary-cost.test.mjs scripts/performance/libos-summarize-end-to-end.test.mjs scripts/performance/libos-performance-workflow.test.mjs\n' +
+    '\n' +
+    '      - name: Build Native performance artifact\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs native "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-native.log\n' +
+    '\n' +
+    '      - name: Build Browser product WASM\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs browser "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-browser.log\n' +
+    '\n' +
+    '      - name: Build Native boundary probe\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" cargo +nightly-2026-09-05 build --locked --release -p libos --example libos_boundary_cost --features verification-harness --target-dir .tmp/libos-boundary-target --jobs "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-boundary-native.log\n' +
+    '\n' +
+    '      - name: Build Browser boundary probe\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          cd apps/web-wasm\n' +
+    '          remaining="$(node "$GITHUB_WORKSPACE/scripts/performance/libos-remaining-budget.mjs" "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node "$GITHUB_WORKSPACE/scripts/run-long-validation.mjs" "$remaining" -- taskset -c "$CPU_SET" cargo +nightly-2026-09-05 rustc --locked --release -p libos --example libos_boundary_cost --features verification-harness --target wasm32-unknown-unknown --target-dir "$GITHUB_WORKSPACE/.tmp/libos-boundary-target" --jobs "$CARGO_BUILD_JOBS" -- -C link-arg=--initial-memory=16777216 2>&1 | tee "$GITHUB_WORKSPACE/.tmp/libos-perf-logs/build-boundary-browser.log"\n' +
+    '\n' +
+    '      - name: Collect product Native and Browser receipts\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-collect-end-to-end.mjs --source-root "$GITHUB_WORKSPACE" --native-server "$GITHUB_WORKSPACE/.tmp/libos-perf-target/native/release/server" --browser-executable "$CHROMIUM" --output "$RUNNER_TEMP/libos-performance/end-to-end" 2>&1 | tee .tmp/libos-perf-logs/collect-end-to-end.log\n' +
+    '\n' +
+    '      - name: Summarize product receipts\n' +
+    '        run: |\n' +
+    '          node scripts/performance/libos-summarize-end-to-end.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" > "$RUNNER_TEMP/libos-performance/summary.json" 2> "$RUNNER_TEMP/libos-performance/summary.txt"\n' +
+    '\n' +
+    '      - name: Collect Native boundary costs\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs native "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/release/examples/libos_boundary_cost" "$RUNNER_TEMP/libos-performance/boundary-native.json" 2>&1 | tee .tmp/libos-perf-logs/boundary-native.log\n' +
+    '\n' +
+    '      - name: Collect Browser boundary costs\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs browser "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/wasm32-unknown-unknown/release/examples/libos_boundary_cost.wasm" "$RUNNER_TEMP/libos-performance/boundary-browser.json" "$CHROMIUM" 2>&1 | tee .tmp/libos-perf-logs/boundary-browser.log\n' +
+    '\n' +
+    '      - name: Verify Browser boundary contracts\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n' +
+    '          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs browser-contracts "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/wasm32-unknown-unknown/release/examples/libos_boundary_cost.wasm" "$RUNNER_TEMP/libos-performance/boundary-browser-contracts.json" "$CHROMIUM" 2>&1 | tee .tmp/libos-perf-logs/boundary-browser-contracts.log\n' +
+    '\n' +
+    '      - name: Judge product end-to-end budget\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          node scripts/run-with-deadline.mjs 10000 -- node scripts/performance/libos-end-to-end-performance.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/comparison.json"\n' +
+    '\n' +
+    '      - name: Upload performance receipts and logs\n' +
+    '        if: always()\n' +
+    '        uses: actions/upload-artifact@v4\n' +
+    '        with:\n' +
+    '          name: libos-performance-${{ github.run_id }}-${{ github.run_attempt }}\n' +
+    '          path: |\n' +
+    '            ${{ runner.temp }}/libos-performance\n' +
+    '            .tmp/libos-perf-logs'... 65 more characters
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-performance-workflow.test.mjs:77:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'name: LibOS Performance\n\non:\n  workflow_dispatch:\n\npermissions:\n  contents: read\n\nconcurrency:\n  group: libos-performance\n  cancel-in-progress: false\n\njobs:\n  performance:\n    runs-on: [self-hosted, linux, x64, libos-performance]\n    timeout-minutes: 10\n    env:\n      CPU_SET: "0-15"\n      CARGO_BUILD_JOBS: "8"\n      CARGO_TERM_COLOR: always\n      APPROVED_BUDGET_SHA256: "ecdd66dd66ade92378f89e7522b476d968b375088662e551bd41124099833631"\n    steps:\n      - name: Initialize shared performance deadline\n        run: |\n          mkdir -p "$RUNNER_TEMP/libos-performance"\n          deadline=$(( $(date +%s) + 300 ))\n          printf \'%s\\n\' "$deadline" > "$RUNNER_TEMP/libos-performance/deadline-epoch"\n          echo "LIBOS_PERF_DEADLINE=$RUNNER_TEMP/libos-performance/deadline-epoch" >> "$GITHUB_ENV"\n\n      - name: Checkout\n        uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n\n      - name: Freeze approved end-to-end budget\n        run: |\n          set -euo pipefail\n          source_budget="scripts/performance/libos-end-to-end-budget-v1.json"\n          actual_sha="$(sha256sum "$source_budget" | cut -d \' \' -f 1)"\n          test "$actual_sha" = "$APPROVED_BUDGET_SHA256"\n          cp -- scripts/performance/libos-end-to-end-budget-v1.json "$RUNNER_TEMP/libos-performance/budget.json"\n          test "$(sha256sum "$RUNNER_TEMP/libos-performance/budget.json" | cut -d \' \' -f 1)" = "$actual_sha"\n          sha256sum "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/budget.sha256"\n\n      - name: Setup Node\n        uses: actions/setup-node@v4\n        with:\n          node-version: 24.18.0\n\n      - name: Install pinned nightly-2026-09-05\n        uses: dtolnay/rust-toolchain@master\n        with:\n          toolchain: nightly-2026-09-05\n          components: rust-src\n          targets: wasm32-unknown-unknown\n\n      - name: Setup pinned pnpm\n        uses: pnpm/action-setup@v4\n        with:\n          version: 11.19.0\n\n      - name: Install pinned wasm-pack\n        uses: jetli/wasm-pack-action@v0.4.0\n        with:\n          version: v0.13.1\n\n      - name: Install locked Node dependencies\n        run: |\n          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n          node scripts/run-long-validation.mjs "$remaining" -- pnpm install --frozen-lockfile\n\n      - name: Verify locked tool versions\n        run: |\n          test "$(node --version)" = "v24.18.0"\n          test "$(pnpm --version)" = "11.19.0"\n          test "$(wasm-pack --version)" = "wasm-pack 0.13.1"\n          cargo +nightly-2026-09-05 --version\n          rustc +nightly-2026-09-05 --version\n          node --version\n          pnpm --version\n          wasm-pack --version\n\n      - name: Install Playwright Chromium\n        run: |\n          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n          node scripts/run-long-validation.mjs "$remaining" -- pnpm --filter web exec playwright install --with-deps chromium\n\n      - name: Record runner and CPU contract\n        run: |\n          mkdir -p .tmp/libos-perf-logs "$RUNNER_TEMP/libos-performance"\n          {\n            echo "runner=$RUNNER_NAME"\n            echo "runner_arch=$RUNNER_ARCH"\n            echo "cpu_set=$CPU_SET"\n            echo "cargo_build_jobs=$CARGO_BUILD_JOBS"\n            uname -a\n            lscpu\n            taskset -c "$CPU_SET" node -e "const fs=require(\'node:fs\'); const line=fs.readFileSync(\'/proc/self/status\',\'utf8\').match(/^Cpus_allowed_list:.*$/m)?.[0]; if (!line) throw new Error(\'missing Cpus_allowed_list\'); console.log(line);"\n          } > .tmp/libos-perf-logs/environment.txt\n          CHROMIUM="$(node -e "const {chromium}=require(\'./apps/web/node_modules/@playwright/test\'); process.stdout.write(chromium.executablePath())")"\n          echo "CHROMIUM=$CHROMIUM" >> "$GITHUB_ENV"\n          node -e "const fs=require(\'node:fs\'); const status=fs.readFileSync(\'/proc/self/status\',\'utf8\'); const line=status.match(/^Cpus_allowed_list:.*$/m)?.[0]; if (!line) throw new Error(\'missing Cpus_allowed_list\'); console.log(line);"\n\n      - name: Test collectors and adjudicators\n        run: node scripts/run-with-deadline.mjs 10000 -- node --test --test-timeout=10000 --test-concurrency=4 scripts/performance/libos-build-end-to-end.test.mjs scripts/performance/libos-collect-end-to-end.test.mjs scripts/performance/libos-end-to-end-performance.test.mjs scripts/performance/libos-paired-performance.test.mjs scripts/performance/libos-boundary-cost.test.mjs scripts/performance/libos-summarize-end-to-end.test.mjs scripts/performance/libos-performance-workflow.test.mjs\n\n      - name: Build Native performance artifact\n        run: |\n          set -o pipefail\n          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs native "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-native.log\n\n      - name: Build Browser product WASM\n        run: |\n          set -o pipefail\n          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs browser "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-browser.log\n\n      - name: Build Native boundary probe\n        run: |\n          set -o pipefail\n          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" cargo +nightly-2026-09-05 build --locked --release -p libos --example libos_boundary_cost --features verification-harness --target-dir .tmp/libos-boundary-target --jobs "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-boundary-native.log\n\n      - name: Build Browser boundary probe\n        run: |\n          set -o pipefail\n          cd apps/web-wasm\n          remaining="$(node "$GITHUB_WORKSPACE/scripts/performance/libos-remaining-budget.mjs" "$LIBOS_PERF_DEADLINE")"\n          node "$GITHUB_WORKSPACE/scripts/run-long-validation.mjs" "$remaining" -- taskset -c "$CPU_SET" cargo +nightly-2026-09-05 rustc --locked --release -p libos --example libos_boundary_cost --features verification-harness --target wasm32-unknown-unknown --target-dir "$GITHUB_WORKSPACE/.tmp/libos-boundary-target" --jobs "$CARGO_BUILD_JOBS" -- -C link-arg=--initial-memory=16777216 2>&1 | tee "$GITHUB_WORKSPACE/.tmp/libos-perf-logs/build-boundary-browser.log"\n\n      - name: Collect product Native and Browser receipts\n        run: |\n          set -o pipefail\n          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-collect-end-to-end.mjs --source-root "$GITHUB_WORKSPACE" --native-server "$GITHUB_WORKSPACE/.tmp/libos-perf-target/native/release/server" --browser-executable "$CHROMIUM" --output "$RUNNER_TEMP/libos-performance/end-to-end" 2>&1 | tee .tmp/libos-perf-logs/collect-end-to-end.log\n\n      - name: Summarize product receipts\n        run: |\n          node scripts/performance/libos-summarize-end-to-end.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" > "$RUNNER_TEMP/libos-performance/summary.json" 2> "$RUNNER_TEMP/libos-performance/summary.txt"\n\n      - name: Collect Native boundary costs\n        run: |\n          set -o pipefail\n          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs native "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/release/examples/libos_boundary_cost" "$RUNNER_TEMP/libos-performance/boundary-native.json" 2>&1 | tee .tmp/libos-perf-logs/boundary-native.log\n\n      - name: Collect Browser boundary costs\n        run: |\n          set -o pipefail\n          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs browser "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/wasm32-unknown-unknown/release/examples/libos_boundary_cost.wasm" "$RUNNER_TEMP/libos-performance/boundary-browser.json" "$CHROMIUM" 2>&1 | tee .tmp/libos-perf-logs/boundary-browser.log\n\n      - name: Verify Browser boundary contracts\n        run: |\n          set -o pipefail\n          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"\n          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs browser-contracts "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/wasm32-unknown-unknown/release/examples/libos_boundary_cost.wasm" "$RUNNER_TEMP/libos-performance/boundary-browser-contracts.json" "$CHROMIUM" 2>&1 | tee .tmp/libos-perf-logs/boundary-browser-contracts.log\n\n      - name: Judge product end-to-end budget\n        run: |\n          set -o pipefail\n          node scripts/run-with-deadline.mjs 10000 -- node scripts/performance/libos-end-to-end-performance.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/comparison.json"\n\n      - name: Upload performance receipts and logs\n        if: always()\n        uses: actions/upload-artifact@v4\n        with:\n          name: libos-performance-${{ github.run_id }}-${{ github.run_attempt }}\n          path: |\n            ${{ runner.temp }}/libos-performance\n            .tmp/libos-perf-logs'... 65 more characters,
+    expected: /^    timeout-minutes: 5$/m,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-performance-workflow.test.mjs:81:1
+✖ 除截止时间初始化外，每个 run 在启动子进程前检查共享预算 (0.337281ms)
+  AssertionError [ERR_ASSERTION]: 初始化后的每个步骤都必须有 run guard
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-performance-workflow.test.mjs:86:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: true,
+    operator: '==',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-performance-workflow.test.mjs:94:1
+✖ 每个 uses 步骤均有紧邻的前置 deadline guard (0.792035ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /deadline|预算/iu. Input:
+  
+  'Freeze approved end-to-end budget\n' +
+    '        run: |\n' +
+    '          set -euo pipefail\n' +
+    '          source_budget="scripts/performance/libos-end-to-end-budget-v1.json"\n' +
+    `          actual_sha="$(sha256sum "$source_budget" | cut -d ' ' -f 1)"\n` +
+    '          test "$actual_sha" = "$APPROVED_BUDGET_SHA256"\n' +
+    '          cp -- scripts/performance/libos-end-to-end-budget-v1.json "$RUNNER_TEMP/libos-performance/budget.json"\n' +
+    `          test "$(sha256sum "$RUNNER_TEMP/libos-performance/budget.json" | cut -d ' ' -f 1)" = "$actual_sha"\n` +
+    '          sha256sum "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/budget.sha256"\n' +
+    '\n'
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-performance-workflow.test.mjs:102:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: `Freeze approved end-to-end budget\n        run: |\n          set -euo pipefail\n          source_budget="scripts/performance/libos-end-to-end-budget-v1.json"\n          actual_sha="$(sha256sum "$source_budget" | cut -d ' ' -f 1)"\n          test "$actual_sha" = "$APPROVED_BUDGET_SHA256"\n          cp -- scripts/performance/libos-end-to-end-budget-v1.json "$RUNNER_TEMP/libos-performance/budget.json"\n          test "$(sha256sum "$RUNNER_TEMP/libos-performance/budget.json" | cut -d ' ' -f 1)" = "$actual_sha"\n          sha256sum "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/budget.sha256"\n\n`,
+    expected: /deadline|预算/iu,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-performance-workflow.test.mjs:107:1
+✖ 截止时间耗尽时前置 guard 失败且后续命令不启动 (406.656594ms)
+  AssertionError [ERR_ASSERTION]: mkdir: Permission denied
+  taskset: 解析 CPU 列表失败：
+  node:internal/modules/cjs/loader:1607
+    throw err;
+    ^
+  
+  Error: Cannot find module './apps/web/node_modules/@playwright/test'
+  Require stack:
+  - /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/[eval]
+      at Module._resolveFilename (node:internal/modules/cjs/loader:1603:15)
+      at wrapResolveFilename (node:internal/modules/cjs/loader:1145:27)
+      at defaultResolveImplForCJSLoading (node:internal/modules/cjs/loader:1169:10)
+      at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1196:12)
+      at Module._load (node:internal/modules/cjs/loader:1370:5)
+      at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+      at Module.require (node:internal/modules/cjs/loader:1713:12)
+      at require (node:internal/modules/helpers:318:16)
+      at [eval]:1:18
+      at runScriptInThisContext (node:internal/vm:219:10) {
+    code: 'MODULE_NOT_FOUND',
+    requireStack: [
+      '/data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/[eval]'
+    ]
+  }
+  
+  Node.js v26.13.1
+  bash: 行 12: : 没有那个文件或目录
+  
+  
+  0 !== 1
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-performance-workflow.test.mjs:121:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 0,
+    expected: 1,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+
+test at scripts/performance/libos-performance-workflow.test.mjs:129:1
+✖ artifact 上传仅在最终 guard 确认仍有预算时执行 (0.962231ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /^        id: artifact-deadline$/m. Input:
+  
+  'Judge product end-to-end budget\n' +
+    '        run: |\n' +
+    '          set -o pipefail\n' +
+    '          node scripts/run-with-deadline.mjs 10000 -- node scripts/performance/libos-end-to-end-performance.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/comparison.json"\n' +
+    '\n'
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-performance-workflow.test.mjs:133:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: 'Judge product end-to-end budget\n        run: |\n          set -o pipefail\n          node scripts/run-with-deadline.mjs 10000 -- node scripts/performance/libos-end-to-end-performance.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/comparison.json"\n\n',
+    expected: /^        id: artifact-deadline$/m,
+    operator: 'match',
+    diff: 'simple'
+  }
+bounded command exited with 1
