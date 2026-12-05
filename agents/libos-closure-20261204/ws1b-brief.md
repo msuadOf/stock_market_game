@@ -1,5 +1,9 @@
 # WS1b 派工：R+C 池消费者 panic 故障传播
 
+> 历史记录：本派工单保留当时的调查与实施要求，不作为当前 API 或完成状态的依据。
+> 当前合同以 `packages/libos/src/thread_facade.rs` 与
+> `agents/wasm-tombstone-followup/browser-fixture/README.md` 为准。
+
 ## 背景
 WS1 已把 deferred 浏览器合同迁移到 R+C 池，正常、饱和、关闭、启动失败通过；consumer panic 仍观察到正常 `childExit`，没有 `WASM_POOL_FATAL`。
 
@@ -57,7 +61,7 @@ node packages/libos/tests/pal-browser/run.mjs <wasm> /usr/bin/chromium-browser \
 ## 实现提示
 - `libos_pal_complete` 消费 Control 的 Arc 前可用 `Arc::strong_count` 判断是否仍有 join owner。
 - 为“物理退出已确认的 panic/trap”增加独立终态，join 返回本地失败；不要复用 `COMPLETE`。
-- deferred 夹具在释放 panic 后显式调用新的 verification stage（如 `join-consumer-panic`），通过 `close_wasm_reclaimer()` 获取真实 `JoinFailure::PanicPayload` 与 sentinel。
+- deferred 夹具在释放 panic 后显式调用新的 verification stage（如 `join-consumer-panic`），通过 `close_wasm_reclaimer()` 获取真实 `JoinFailure::NativePanic` 与 sentinel。
 - 断言普通 `childExit` + 明确 join 失败 + 未正常退休；可再提交一个 survivor 任务证明池未被误杀。
 
 ## 回传
