@@ -21,3 +21,4 @@
 
 # 证据目录中的原始 diff 保留源文件空白，避免 diff 检查改写历史证据。
 agents/libos-closure-20261204/**/*.diff whitespace=-blank-at-eol,-blank-at-eof
+agents/libos-closure-20261204/**/*.log whitespace=-blank-at-eol,-blank-at-eof
