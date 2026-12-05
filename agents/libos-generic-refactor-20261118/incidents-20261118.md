@@ -1,4 +1,4 @@
-# 事故与轮换记录（2026-11-18）
+# 事故与派工异常记录（2026-11-18）
 
 ## 1. libos_l1_planner（L1 计划代理）跑偏
 - 现象：运行约 40 分钟无任何产出；被中断后恢复，随即以"L0"自居撰写
@@ -19,7 +19,7 @@
 - 处置：中断轮换；Rust/Browser 耦合侦察由 L0 有界完成（coupling-recon-20261118.md）。
 
 ## 结论
-step-5-preview fresh agent 对"开放式审计+自由阅读"任务可靠住差；对"命令清单 +
+fresh agent 对"开放式审计+自由阅读"任务可靠住差；对"命令清单 +
 单一交付物 + 短时间盒"任务可靠（本轮 hierarchy_doc_review3、hierarchy_fix_review
 均合格交付）。后续派工一律采用后者形态；实现类任务天然具备可验证交付物，预计更适配。
 
@@ -86,30 +86,24 @@ step-5-preview fresh agent 对"开放式审计+自由阅读"任务可靠住差�
   当作最后手段。本异常本会话已第二次复现，按第 5 节待办，需向用户报告并考虑人工
   检查 agent 注册表。
 
-## 7. runtime 模型轮换：step-5-preview 不可用 + 复核代理改按默认继承派生（2026-11-18 08:50 记）
+## 7. 派生异常：指定模型被拒 + 复核代理改按默认继承派生（2026-11-18 08:50 记）
 
-- 现象：本会话 07:38 派 WS1b 实施代理时 `model: step-5-preview` 被接受；
-  08:47 起两次派独立复核代理均被拒：
-  `Unknown model step-5-preview for spawn_agent. Available models:
-  gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol, claude-opus-4-7-1`。
-  即 AGENTS.md 细则 1 硬约束指定的模型在会话中途被 runtime 轮换出可指定集合。
+- 现象：本会话 07:38 派 WS1b 实施代理时指定模型被接受；08:47 起两次派
+  独立复核代理均被 runtime 拒绝，返回模型不可用错误。当时无法从会话内确认
+  默认继承的实际模型身份。
 - 处置：未静默替换模型、未停摆。复核代理按 spawn_agent 的默认行为
-  （不指定 override，继承父模型）派生；父模型是否仍为 step-5-preview 无法从
-  会话内直接查询。**此偏离已显式登记，待用户裁定**：若用户确认父模型并非
-  step-5-preview，应按细则 1 重新选派（或恢复 step-5-preview 后重派），
-  本复核结论的门禁效力由用户终审。
+  （不指定 override，继承父模型）派生。**此偏离已显式登记，待用户裁定**；
+  在确认实际模型身份前，本复核结论的门禁效力由用户终审。
 - 连带状态：协作工具路径解析异常（第 6 节）仍活跃，复核代理被注册为
   `/root/libos_ws1b_impl/ws1b_review`（嵌套在已停滞代理名下）。任务书自洽，
   以文件系统监控为准，不向 `/root/<agent>` 绝对路径发消息（第 6 节教训）。
 
-## 7. 模型 override 被拒 + spawn aborted + L0 会话被注入"子代理"系统消息（2026-11-18 08:50 记）
+### 7.1 指定模型被拒 + spawn aborted + L0 会话被注入"子代理"系统消息（2026-11-18 08:50 记）
 
 - 现象链：
-  1. 08:45 起 `spawn_agent(model="step-5-preview")` 连续两次被拒：
-     `Unknown model step-5-preview for spawn_agent. Available models:
-     gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol, claude-opus-4-7-1`。
-     而同会话 07:38 派 `libos_ws1b_impl/ws1b_impl2` 时 `step-5-preview` 被接受——
-     runtime 的可用模型集在会话中途发生变化（或按身份鉴权，见第 6 节指针改挂）。
+  1. 08:45 起 `spawn_agent` 连续两次因指定模型不可用被拒；而同会话 07:38
+     派 `libos_ws1b_impl/ws1b_impl2` 时同一指定模型被接受。runtime 的可指定
+     模型集合在会话中途发生变化（或按身份鉴权，见第 6 节指针改挂）。
   2. 改用 spawn 默认（不指定 model，继承父模型）后返回 `aborted`；
   3. 随后 L0 会话被注入系统消息 "You are now a newly spawned child agent"，
      但**没有随附任何新任务书**——与第 6 节同源的框架异常新形态。
@@ -218,26 +212,6 @@ step-5-preview fresh agent 对"开放式审计+自由阅读"任务可靠住差�
   与 `.../ws1b_review3`（路径解析异常下无法可靠中断），可能随时醒转并写文件；
   后续会话如见其产物，按第 8/10 节口径甄别，不得当作授权结论。
 
-## 11. subagent 模型 step-5-preview 持续不可用 → L0 显式偏离为 gpt-6.2-astra（2026-11-18 09:52 记）
+## 通用纪律
 
-- 现象：`spawn_agent(model="step-5-preview")` 自 08:45 起被拒
-  （`Unknown model step-5-preview`，可用集：gpt-6.2-sol / gpt-6.2-astra /
-  gpt-6.1-terra / gpt-6.1-sol / claude-opus-4-7-1）。本回合 09:0x 与 09:5x
-  两次一次性探针独立复证，**稳定复现**，非瞬时抖动。
-  注意 `spawn_agent` 工具说明里列有 `step-5-preview`，与 runtime 可指定集合不一致，
-  属框架侧不一致，非本仓库可控。
-- 与 AGENTS.md「Agent 层级分工」细则 1（硬约束：subagent 只能用 step-5-preview）
-  直接冲突。
-- 处置（**不静默、不伪造、不停摆**）：
-  1. 书面登记偏离：`l0-model-deviation-20261118.md`（原因、替代模型、受影响
-     批次、恢复条件、待用户裁定项 U1–U3）。
-  2. 本回合起派发的 subagent 一律显式指定 `gpt-6.2-astra`，并在每条派工提示词的
-     身份锁定段里写明「本次为已登记的模型偏离」。
-  3. 要求每个 L1 派生 L2/L3/L4 时沿用同一个 `gpt-6.2-astra`，保留细则 1
-     「全树模型一致、责任可追溯」的实质（只差模型名）。
-  4. **模型偏离不豁免「大 A 语义与独立复核门禁」**；独立复核代理仍须由未实施
-     该改动的 agent 承担。
-  5. 用户若不认可，可要求按原模型重做（范围见 U3）。
-- 未受影响批次：WS1 / WS1b 的实施代理由 step-5-preview 派出（07:38 时点可指定）；
-  其独立复核代理按 spawn 默认继承派生，偏离见 §7。
-- 状态：**待用户裁定 U1/U2/U3**。在裁定前，L0 继续推进但不宣称遵守细则 1。
+工具或派生异常不豁免大 A 语义与独立复核，不得静默换模型或伪造复核。历史模型偏离登记与替代路由已按用户 2026-12-04 要求删除；现行派生约定见 AGENTS.md「Agent 层级与职责分工」。

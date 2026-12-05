@@ -91,9 +91,7 @@
 （实施者自验 / `ws1b_review2` 复核 / 本次第三会话交叉验证），
 结论一致；但按 AGENTS.md「未实施该改动的 subagent 独立审查完整 diff」的字面要求，
 仍缺少一次在**框架健康、派工链路可信**条件下的干净复核。
-且本会话 `spawn_agent` 指定的 `step-5-preview` 已被 runtime 移出可指定集合
-（实测报错：`Unknown model step-5-preview`，可用集为
-`gpt-6.2-sol, gpt-6.2-astra, gpt-6.1-terra, gpt-6.1-sol, claude-opus-4-7-1`），
+且本会话 `spawn_agent` 的指定模型被 runtime 移出可指定集合，
 本会话派出的探针代理 `framework_probe_v2` 亦未产出 sentinel 文件。
 
 **是否提交，请用户裁定。** 本会话不自行宣布门禁通过，不提交，不推送。

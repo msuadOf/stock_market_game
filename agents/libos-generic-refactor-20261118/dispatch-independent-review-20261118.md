@@ -11,7 +11,7 @@
 唯一汇报对象是派你来的 L0/L1（你的最终回复文本）。
 
 **工具边界（重要，勿误读）**：
-- **协作类工具**：仅允许 `spawn_agent`（且只能指定 `model: "step-5-preview"`），
+- **协作类工具**：仅允许 `spawn_agent`，模型按 AGENTS.md 现行细则 1 填写，
   用于派生只读侦察型下级。
 - **禁止调用**：`send_message`、`followup_task`、`interrupt_agent`、`list_agents`、`wait_agent`。
 - `exec_command` **允许**：只读与验证类命令、写你的复核记录。

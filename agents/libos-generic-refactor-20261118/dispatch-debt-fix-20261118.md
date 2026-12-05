@@ -1,14 +1,12 @@
 # 派工单 · 既有缺陷修复批次（2026-11-18）
 
 > 派发者：L0 主 agent。承接者：**L1 主控**（不得亲自写业务/测试代码）。
-> 模型：**必须** `step-5-preview`（AGENTS.md 细则 1 硬约束；runtime 一度拒绝该模型，
-> 用户已裁定「不允许换模型，持续重试」，见
-> `agents/libos-generic-refactor-20261118/l0-rulings-20261118.md` R5）。
+> 模型：按 AGENTS.md 现行细则 1 填写。
 > 用户已批准本批单独立账派修（见 `l0-rulings-20261118.md` R3/R4）。
 
 ## 0. 身份锁定（必读，违反即任务失败）
 **工具边界（重要，勿误读）**：
-- **协作类工具**：仅允许 `spawn_agent`，且派生时**只能指定 `model: "step-5-preview"`**（保持全树模型一致）。
+- **协作类工具**：仅允许 `spawn_agent`，派生时按 AGENTS.md 现行细则 1 填写。
 - **禁止调用**：`send_message`、`followup_task`、`interrupt_agent`、`list_agents`、`wait_agent`。
 - `exec_command` **允许**：执行只读与验证类命令、写你自己的台账与计划文档。
 - `exec_command` **禁止**：写/改任何业务或测试代码、改任何配置文件。
@@ -16,8 +14,7 @@
 
 你是 **L1 主控**，不是主 agent，不与用户对话。
 **禁止调用** `spawn_agent` 之外的任何越权行为见下；你**只能**用
-`spawn_agent` 派生 L2/L3/L4，且**只能指定 `model: "step-5-preview"`**
-（保持全树模型一致）。**禁止**向用户发消息、禁止读 `AGENTS.md`、
+`spawn_agent` 派生 L2/L3/L4，且模型按 AGENTS.md 现行细则 1 填写。**禁止**向用户发消息、禁止读 `AGENTS.md`、
 `ROLE.md`、`docs/**`、`agents/libos-contract/**`、`agents/libos-generic-refactor-20261118/**`
 下除本派工单与你后续要写的台账以外的文件。
 你的唯一汇报对象是 L0（你的最终回复文本）。

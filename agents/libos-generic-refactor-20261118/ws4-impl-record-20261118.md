@@ -1,8 +1,7 @@
 # WS4 实施记录 · WASM 侧 deferred reclamation 浏览器严格合同（2026-11-18）
 
 > 实施者：L0 主 agent（用户已授权独自实施，见 `l0-solo-exception-20261118.md`；
-> `step-5-preview` 第 17 次仍被 runtime 拒绝，可用集合
-> `gpt-6.1-sol, gpt-6.2-sol, gpt-6-astra, gpt-6.2-astra, gpt-6.1-terra`）。
+> 当前会话第 17 次 subagent 派生尝试仍被 runtime 拒绝）。
 > 独立复核门禁：**未闭合**（无可用 subagent），须用户终审。
 
 ## 1. 结论

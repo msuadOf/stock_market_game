@@ -1,8 +1,7 @@
 # 派工单 · WS5 性能口径落地与测量（2026-11-18）
 
 > 派发者：L0 主 agent。承接者：**L1 主控**（不得亲自写业务/测试代码）。
-> 模型：**必须** `step-5-preview`（AGENTS.md 细则 1 硬约束；runtime 曾拒绝，
-> 用户裁定「不允许换模型，持续重试」，见 `l0-rulings-20261118.md` R5）。
+> 模型：按 AGENTS.md 现行细则 1 填写。
 > 依据：`plan-v1.md` WS5 段；用户已批准 D1 口径（`l0-rulings-20261118.md` R4）。
 
 ## 0. 身份锁定（必读，违反即任务失败）
@@ -11,7 +10,7 @@
 （你的最终回复文本）。
 
 **工具边界（重要，勿误读）**：
-- **协作类工具**：仅允许 `spawn_agent`，且派生时**只能指定 `model: "step-5-preview"`**。
+- **协作类工具**：仅允许 `spawn_agent`，派生时按 AGENTS.md 现行细则 1 填写。
 - **禁止调用**：`send_message`、`followup_task`、`interrupt_agent`、`list_agents`、`wait_agent`。
 - `exec_command` **允许**：只读与验证类命令、写你自己的台账与计划文档。
 - `exec_command` **禁止**：写/改任何业务或测试代码、改任何配置文件。

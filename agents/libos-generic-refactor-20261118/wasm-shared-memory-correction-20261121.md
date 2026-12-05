@@ -95,5 +95,5 @@ L0 在架构讨论中说过：浏览器 WASM 侧"Worker 很重"，跨线程通�
    未取得窗口前不开跑）。
 2. 采样数据回来后，再决定"推进循环搬进专用线程"是否值得做（blocker a/b/c/d
    均为工程成本，无性能收益证据前不动）。
-3. 独立复核门禁仍缺可用 subagent（`step-5-preview` 被 runtime 拒绝），
+3. 独立复核门禁仍缺可用 subagent（当前会话无法派出可执行的 subagent），
    整批 `batch.sh` 非 deferred 场景与 `full-host.mjs` 未跑，release profile 未复跑。
