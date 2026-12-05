@@ -27,7 +27,7 @@ const LOCK = "c".repeat(64);
 const WASM_SHA = sha256("wasm-bytes");
 const GLUE_SHA = sha256("glue-bytes");
 const FIXTURE_SHA = sha256("fixture-bytes");
-const AFFINITY_16 = "Name:\tnode\nCpus_allowed_list:\t0-15\n";
+const AFFINITY_4 = "Name:\tnode\nCpus_allowed_list:\t0-3\n";
 const affinity = (list) => `Name:\tnode\nCpus_allowed_list:\t${list}\n`;
 const TOOLCHAIN_RAW = {
   native: "rustc 1.98.0-nightly (9f8e7d6c5 2026-09-04)\nbinary: rustc\ncommit-hash: 9f8e7d6c5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d\ncommit-date: 2026-09-04\nhost: x86_64-unknown-linux-gnu\nrelease: 1.98.0-nightly\nLLVM version: 21.1.1\n",
@@ -101,7 +101,7 @@ function harness(runner = fakeRunner(), overrides = {}) {
   const out = [];
   const err = [];
   const deps = {
-    readAffinity: async () => AFFINITY_16,
+    readAffinity: async () => AFFINITY_4,
     readBootId: async () => "boot-test-1\n",
     identity: fakeIdentity(),
     readToolchain: async (_root, target) => TOOLCHAIN_RAW[target],
@@ -162,12 +162,12 @@ test("T1 planPairs 返回三对交错顺序且 pairId 唯一", { timeout: 10_000
   ]);
 });
 
-test("T2 CPU 校验要求恰好 16 个升序且无重复的逻辑 CPU", { timeout: 10_000 }, () => {
-  const sixteen = Array.from({ length: 16 }, (_, i) => i);
-  assert.deepEqual(validateCpuSet(affinity("0-15")).cpuSet, sixteen);
-  assert.deepEqual(validateCpuSet(affinity("0-7,8-15")).cpuSet, sixteen);
-  for (const list of ["0-14", "0-16"]) assert.throws(() => validateCpuSet(affinity(list)), /16/u);
-  for (const list of ["3,2", "4-6,6-7", "0-3,2"]) assert.throws(() => validateCpuSet(affinity(list)), /CPU/u);
+test("T2 CPU 校验要求恰好 4 个升序且无重复的逻辑 CPU", { timeout: 10_000 }, () => {
+  const four = Array.from({ length: 4 }, (_, i) => i);
+  assert.deepEqual(validateCpuSet(affinity("0-3")).cpuSet, four);
+  assert.deepEqual(validateCpuSet(affinity("0-1,2-3")).cpuSet, four);
+  for (const list of ["0-2", "0-4"]) assert.throws(() => validateCpuSet(affinity(list)), /4/u);
+  for (const list of ["3,2", "2-3,3-4", "0-2,2"]) assert.throws(() => validateCpuSet(affinity(list)), /CPU/u);
   assert.throws(() => validateCpuSet("Name:\tnode\n"), /CPU/u);
 });
 
@@ -323,7 +323,7 @@ test("T11 两侧同一 toolchain 原文、构建参数与负载记录写入批�
   assert.equal(parameters.toolchain.browser.raw, TOOLCHAIN_RAW.browser);
   assert.equal(parameters.toolchain.native.normalized, TOOLCHAIN_NORMALIZED.native);
   assert.equal(parameters.toolchain.browser.normalized, TOOLCHAIN_NORMALIZED.browser);
-  assert.equal(parameters.affinityLine, "Cpus_allowed_list:\t0-15");
+  assert.equal(parameters.affinityLine, "Cpus_allowed_list:\t0-3");
   assert.equal(parameters.observations.length, 6);
   assert.ok(parameters.observations.every(({ loadBefore, loadAfter }) =>
     assert.deepEqual(loadBefore, loadAfter) === undefined));

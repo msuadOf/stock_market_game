@@ -12,18 +12,17 @@ concurrency:
 
 jobs:
   performance:
-    runs-on: [self-hosted, linux, x64, libos-performance]
-    timeout-minutes: 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     env:
-      CPU_SET: "0-15"
-      CARGO_BUILD_JOBS: "8"
+      CARGO_BUILD_JOBS: "4"
       CARGO_TERM_COLOR: always
       APPROVED_BUDGET_SHA256: "ecdd66dd66ade92378f89e7522b476d968b375088662e551bd41124099833631"
     steps:
       - name: Initialize shared performance deadline
         run: |
           mkdir -p "$RUNNER_TEMP/libos-performance"
-          deadline=$(( $(date +%s) + 300 ))
+          deadline=$(( $(date +%s) + 1740 ))
           printf '%s\n' "$deadline" > "$RUNNER_TEMP/libos-performance/deadline-epoch"
           echo "LIBOS_PERF_DEADLINE=$RUNNER_TEMP/libos-performance/deadline-epoch" >> "$GITHUB_ENV"
 
@@ -123,6 +122,13 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null
+          cpu_set="$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)"
+          if test -z "$cpu_set"; then
+            echo "::error::/proc/self/status 的 Cpus_allowed_list 为空，拒绝记录 CPU 合同" >&2
+            exit 1
+          fi
+          echo "CPU_SET=$cpu_set" >> "$GITHUB_ENV"
+          CPU_SET="$cpu_set"
           mkdir -p .tmp/libos-perf-logs "$RUNNER_TEMP/libos-performance"
           {
             echo "runner=$RUNNER_NAME"

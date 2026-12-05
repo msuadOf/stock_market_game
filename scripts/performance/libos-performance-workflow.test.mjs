@@ -25,16 +25,17 @@ test("剩余预算封顶 300000ms，截止时间耗尽则显式失败", () => {
   assert.throws(() => remainingBudget(0, 0), /正整数/);
 });
 
-test("性能 workflow 仅手动触发并使用专用 Linux runner", () => {
+test("性能 workflow 仅手动触发并使用 GitHub-hosted Ubuntu runner", () => {
   assert.match(workflow, /^on:\n  workflow_dispatch:/m);
   assert.doesNotMatch(workflow, /workflow_call:|pull_request_target:|schedule:/);
-  assert.match(workflow, /runs-on: \[self-hosted, linux, x64, libos-performance\]/);
+  assert.match(workflow, /^    runs-on: ubuntu-24\.04$/m);
+  assert.doesNotMatch(workflow, /self-hosted|libos-performance\]/);
   assert.match(workflow, /concurrency:\n  group: libos-performance\n  cancel-in-progress: false/);
   assert.doesNotMatch(workflow, /secrets\./);
 });
 
 test("整批只建立一个共享截止时间，所有长命令使用剩余预算", () => {
-  assert.equal((workflow.match(/date \+%s\) \+ 300/g) ?? []).length, 1);
+  assert.equal((workflow.match(/date \+%s\) \+ 1740/g) ?? []).length, 1);
   assert.match(workflow, /LIBOS_PERF_DEADLINE/);
   const longSteps = steps.filter((step) => !step.includes("node --test") &&
     /libos-build-end-to-end|libos-collect-end-to-end|libos-boundary-cost|cargo (?:build|rustc)|playwright install|pnpm install/.test(step));
@@ -64,18 +65,29 @@ test("采集与判定串行，批准预算在采样前复制到外部且失败�
   }
 });
 
-test("构建使用锁定工具链并记录实际 runner 与 CPU 集", () => {
+test("构建使用锁定工具链、4 个构建 job，并在首次 taskset 前动态记录 CPU 合同", () => {
   assert.match(workflow, /node-version: 24\.18\.0/);
   assert.match(workflow, /toolchain: nightly-2026-09-05/);
-  assert.match(workflow, /CPU_SET: "0-15"/);
-  assert.match(workflow, /CARGO_BUILD_JOBS: "8"/);
+  assert.match(workflow, /CARGO_BUILD_JOBS: "4"/);
+  assert.doesNotMatch(workflow, /CPU_SET: "0-15"/);
   assert.ok(workflow.includes("RUNNER_NAME"));
-  assert.ok(workflow.includes("Cpus_allowed_list"));
+  const recordIndex = workflow.indexOf("Record runner and CPU contract");
+  const firstTaskset = workflow.indexOf("taskset -c");
+  assert.ok(recordIndex >= 0 && firstTaskset > recordIndex, "CPU 合同记录必须早于首个 taskset 构建");
+  const recordStep = steps.find((step) => step.includes("Record runner and CPU contract"));
+  assert.ok(recordStep);
+  const body = blockRun(recordStep);
+  assert.match(body, /\/proc\/self\/status/);
+  assert.match(body, /Cpus_allowed_list/);
+  assert.match(body, /test -z "\$cpu_set"/);
+  assert.match(body, /echo .*CPU_SET=.*>> "\$GITHUB_ENV"/);
+  assert.match(body, /CPU_SET="\$cpu_set"/, "当前步骤也必须在写入 GITHUB_ENV 后设置 CPU_SET");
+  assert.match(body, /environment\.txt/);
 });
 
-test("job 使用 5 分钟最外层硬上限", () => {
-  assert.match(workflow, /^    timeout-minutes: 5$/m);
-  assert.doesNotMatch(workflow, /^    timeout-minutes: (?!5$)\d+$/m);
+test("job 使用 30 分钟最外层硬上限", () => {
+  assert.match(workflow, /^    timeout-minutes: 30$/m);
+  assert.doesNotMatch(workflow, /^    timeout-minutes: (?!30$)\d+$/m);
 });
 
 test("除截止时间初始化外，每个 run 在启动子进程前检查共享预算", () => {

@@ -80,23 +80,27 @@ Native `["host-parity"]` 与 Browser `[]`，不能伪造为同一集合；`hostV
 `libos-end-to-end-budget-v1.json` 是按需求方口径预写的 30% 默认值，不从样本倒推；正式
 采样仍须把阈值文件保存在源码目录之外。采集前提、绑核与交错规则见
 [`agents/libos-generic-refactor-20261118/ws5-end-to-end-criteria.md`](../../agents/libos-generic-refactor-20261118/ws5-end-to-end-criteria.md)。
+WS5 文档中的 16 核绑核是历史 self-hosted 口径，本 GitHub-hosted workflow 以下文当前 4 vCPU 合同为准；
+历史文档不在本批修改范围内，保持不变。
 
 ### 产品端到端采集与手动 Actions
 
 `libos-build-end-to-end.mjs` 用同一锁定 `nightly-2026-09-05` 构建 Native `host-parity`
 Server 与默认 features 的产品 shared-memory WASM，并写入绑定源码、工具链和制品摘要的构建收据。
 Browser 不使用 verification-harness；Native 的单步控制端点只存在于独立性能制品，不进入分发 Server。
-`libos-collect-end-to-end.mjs` 在 16 个逻辑 CPU 上串行交错运行三对，预热 8 tick、测量 52 tick，
+`libos-collect-end-to-end.mjs` 在恰好 4 个逻辑 CPU 上串行交错运行三对，预热 8 tick、测量 52 tick，
 输出 `native.json`、`browser.json`、`parameters.json` 和每次运行的原始 evidence。采集器只采集，不读取预算。
 `workerCount: 3` 表示业务 runtime topology（1 Group + 2 Desk），不是进程数或 Worker 总数。
 
 ```bash
 ROOT="$PWD"
-CPU_SET="0-15"
+CPU_SET="$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)"
+test -n "$CPU_SET"
+CARGO_BUILD_JOBS=4
 node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" \
-  node scripts/performance/libos-build-end-to-end.mjs native 8
+  node scripts/performance/libos-build-end-to-end.mjs native "$CARGO_BUILD_JOBS"
 node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" \
-  node scripts/performance/libos-build-end-to-end.mjs browser 8
+  node scripts/performance/libos-build-end-to-end.mjs browser "$CARGO_BUILD_JOBS"
 node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" \
   node scripts/performance/libos-collect-end-to-end.mjs \
   --source-root "$ROOT" \
@@ -110,12 +114,17 @@ node scripts/run-with-deadline.mjs 10000 -- \
   scripts/performance/libos-end-to-end-budget-v1.json > "$NEW_REPORT_DIR/comparison.json"
 ```
 
-手动 workflow 为 `.github/workflows/libos-performance.yml`，只接受 `workflow_dispatch`，运行在专用
-`[self-hosted, linux, x64, libos-performance]` runner 上。它固定 Node、pnpm、wasm-pack、Rust nightly、
-`CPU_SET=0-15` 与 `CARGO_BUILD_JOBS=8`，整批共享一个 300000ms wall-clock deadline，后续长命令只使用剩余预算。
+手动 workflow 为 `.github/workflows/libos-performance.yml`，只接受 `workflow_dispatch`，运行在 GitHub-hosted
+`ubuntu-24.04` runner 上。每次 Job 使用独立 VM，提供 4 vCPU，但不是专用物理机；不得把结果视为隔离硬件上的绝对性能。
+workflow 固定 Node、pnpm、wasm-pack、Rust nightly 与 `CARGO_BUILD_JOBS=4`，从 `/proc/self/status` 动态读取
+`Cpus_allowed_list`，校验非空后绑定该 CPU 集。Job 最外层硬上限为 30 分钟，整批共享 29 分钟（1740 秒）
+wall-clock deadline；单个长命令仍受 300000ms 硬上限约束，后续长命令只使用剩余预算。性能结论必须绑定
+runner、实际 CPU 集与原始收据，不能脱离本次环境记录外推。
 经批准的 30% 预算在采样前复制到 `$RUNNER_TEMP/libos-performance/budget.json`，校验 SHA-256 后只使用该外部副本，
-并上传预算副本、摘要和比较结果。workflow 串行完成构建、产品采集、边界采集和判定，并在失败时仍上传
-收据、摘要、构建日志、环境与负载记录。该 workflow 未推送前不得声称已运行；本地 fake-runner 冒烟不是性能结论。
+并上传预算副本、摘要和比较结果。workflow 串行完成构建、产品采集、边界采集和判定，保留跨侧 `pairId`
+配对、跨侧一致 `batchId` 与跨侧不复用 `measurementId` 的收据合同；边界成本在预算确认前只标记
+5% `not-asserted`。失败时仍上传收据、摘要、构建日志、
+环境与负载记录。该 workflow 未推送前不得声称已运行；本地 fake-runner 冒烟不是性能结论。
 
 ## LibOS 边界局部成本（不同于产品前后性能比较）
 

@@ -31,7 +31,7 @@ const PAIRS = Object.freeze([
   Object.freeze({ pairId: "pair-2", order: Object.freeze(["browser", "native"]) }),
   Object.freeze({ pairId: "pair-3", order: Object.freeze(["native", "browser"]) }),
 ]);
-const REQUIRED_CPU_COUNT = 16; // ws5 §4
+const REQUIRED_CPU_COUNT = 4; // GitHub-hosted ubuntu-24.04 runner 的 4 vCPU 合同
 const CONTRACT = "free-restart";
 // 两端显式 Cargo features 按真实构建记录；判定器分别核对目标锁定集合。
 const SIDE_FEATURES = TARGET_FEATURES;
@@ -75,7 +75,7 @@ export function parseArgs(argv) {
   return values;
 }
 
-/** 校验 CPU 亲和集恰好 16 个逻辑 CPU（ws5 §4），返回 CPU 列表与原始 Cpus_allowed_list 行。 */
+/** 校验 CPU 亲和集恰好 4 个逻辑 CPU（GitHub-hosted ubuntu-24.04），返回 CPU 列表与原始 Cpus_allowed_list 行。 */
 export function validateCpuSet(text) {
   const cpuSet = parseCpuSet(text);
   assert.equal(cpuSet.length, REQUIRED_CPU_COUNT, `必须恰好绑定 ${REQUIRED_CPU_COUNT} 个逻辑 CPU，实际为 ${cpuSet.length}`);
