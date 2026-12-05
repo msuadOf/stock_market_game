@@ -1,0 +1,26 @@
+✖ Native 构建拒绝覆盖既有输出制品 (68.539532ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 209.723163
+
+✖ failing tests:
+
+test at scripts/performance/libos-build-end-to-end.test.mjs:71:1
+✖ Native 构建拒绝覆盖既有输出制品 (68.539532ms)
+  AssertionError [ERR_ASSERTION]: Missing expected rejection.
+      at async TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws3-perf-actions-20261204/scripts/performance/libos-build-end-to-end.test.mjs:77:3)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: undefined,
+    expected: /拒绝覆盖/,
+    operator: 'rejects',
+    diff: 'simple'
+  }
+bounded command exited with 1

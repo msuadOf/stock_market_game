@@ -1,0 +1,30 @@
+✖ 原生 wrapper 保留参数、固定 sysroot 并传播退出状态 (400.970414ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 0
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 509.260217
+
+✖ failing tests:
+
+test at scripts/wasm-panic/native-wrapper.test.mjs:13:1
+✖ 原生 wrapper 保留参数、固定 sysroot 并传播退出状态 (400.970414ms)
+  AssertionError [ERR_ASSERTION]: rustc wrapper: 无法解析私有 sysroot：No such file or directory (os error 2)
+  
+  
+  1 !== 0
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-native-wrapper-fixture-20261204/scripts/wasm-panic/native-wrapper.test.mjs:27:12)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 1,
+    expected: 0,
+    operator: 'strictEqual',
+    diff: 'simple'
+  }
+bounded command exited with 1

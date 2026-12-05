@@ -1,0 +1,459 @@
+started_utc=2026-12-04T20:30:28Z
+ended_utc=2026-12-04T20:30:29Z
+cwd=/home/baiyifan/data1/stock_market_game
+git_head=9d9f269a037b994d7fc7656bf83956df658666ee
+file_count=9
+command=node scripts/run-long-validation.mjs 300000 -- node --test --test-timeout=10000 --test-reporter=tap scripts/performance/libos-boundary-cost.test.mjs scripts/performance/libos-build-end-to-end.test.mjs scripts/performance/libos-collect-end-to-end.test.mjs scripts/performance/libos-end-to-end-performance.test.mjs scripts/performance/libos-paired-performance.test.mjs scripts/performance/libos-performance-workflow.test.mjs scripts/performance/libos-summarize-end-to-end.test.mjs scripts/performance/libos-performance-window.test.mjs scripts/performance/libos-collect-performance.test.mjs
+exit_code=0
+stdout_begin
+TAP version 13
+# Subtest: 只保留有判定价值的边界操作
+ok 1 - 只保留有判定价值的边界操作
+  ---
+  duration_ms: 1.658219
+  type: 'test'
+  ...
+# Subtest: 给出配对中位数区间与显式计时量化裕量
+ok 2 - 给出配对中位数区间与显式计时量化裕量
+  ---
+  duration_ms: 0.780663
+  type: 'test'
+  ...
+# Subtest: 拒绝同向测量、次数不均以及接近分辨率的样本
+ok 3 - 拒绝同向测量、次数不均以及接近分辨率的样本
+  ---
+  duration_ms: 1.874616
+  type: 'test'
+  ...
+# Subtest: 多段计时累计每一段量化裕量
+ok 4 - 多段计时累计每一段量化裕量
+  ---
+  duration_ms: 0.452634
+  type: 'test'
+  ...
+# Subtest: p95 只描述批均值分布，不宣称单次耗时的 p95
+ok 5 - p95 只描述批均值分布，不宣称单次耗时的 p95
+  ---
+  duration_ms: 0.641239
+  type: 'test'
+  ...
+# Subtest: 绝对和相对预算须同时满足，量化调整后的区间须完整落在预算内
+ok 6 - 绝对和相对预算须同时满足，量化调整后的区间须完整落在预算内
+  ---
+  duration_ms: 0.540726
+  type: 'test'
+  ...
+# Subtest: 错误平台、缺项、额外预算或无效门槛不产生通过结论
+ok 7 - 错误平台、缺项、额外预算或无效门槛不产生通过结论
+  ---
+  duration_ms: 1.099703
+  type: 'test'
+  ...
+# Subtest: Native 构建收据拒绝参数、源码、制品和工具链漂移
+ok 8 - Native 构建收据拒绝参数、源码、制品和工具链漂移
+  ---
+  duration_ms: 5.976989
+  type: 'test'
+  ...
+# Subtest: Native 构建拒绝覆盖既有收据，且不启动构建
+ok 9 - Native 构建拒绝覆盖既有收据，且不启动构建
+  ---
+  duration_ms: 12.241816
+  type: 'test'
+  ...
+# Subtest: Native 构建拒绝覆盖既有输出制品
+ok 10 - Native 构建拒绝覆盖既有输出制品
+  ---
+  duration_ms: 5.056601
+  type: 'test'
+  ...
+# Subtest: Native 构建期间源码变化时拒绝发布收据
+ok 11 - Native 构建期间源码变化时拒绝发布收据
+  ---
+  duration_ms: 4.742121
+  type: 'test'
+  ...
+# Subtest: Browser 构建期间源码变化时拒绝发布收据
+ok 12 - Browser 构建期间源码变化时拒绝发布收据
+  ---
+  duration_ms: 6.04102
+  type: 'test'
+  ...
+# Subtest: Browser 构建收据拒绝 provenance、glue 和制品清单漂移
+ok 13 - Browser 构建收据拒绝 provenance、glue 和制品清单漂移
+  ---
+  duration_ms: 3.142754
+  type: 'test'
+  ...
+# Subtest: T0 构建计划锁定 nightly、release、locked 与目标 features
+ok 14 - T0 构建计划锁定 nightly、release、locked 与目标 features
+  ---
+  duration_ms: 3.328839
+  type: 'test'
+  ...
+# Subtest: T1 planPairs 返回三对交错顺序且 pairId 唯一
+ok 15 - T1 planPairs 返回三对交错顺序且 pairId 唯一
+  ---
+  duration_ms: 0.373451
+  type: 'test'
+  ...
+# Subtest: T2 CPU 校验要求恰好 16 个升序且无重复的逻辑 CPU
+ok 16 - T2 CPU 校验要求恰好 16 个升序且无重复的逻辑 CPU
+  ---
+  duration_ms: 1.622379
+  type: 'test'
+  ...
+# Subtest: T3 参数校验：相对路径、未知、重复、缺失参数均拒绝
+ok 17 - T3 参数校验：相对路径、未知、重复、缺失参数均拒绝
+  ---
+  duration_ms: 1.036661
+  type: 'test'
+  ...
+# Subtest: T3b 源码根必须是 git 仓库根；输出目录已存在则拒绝且不启动任何运行
+ok 18 - T3b 源码根必须是 git 仓库根；输出目录已存在则拒绝且不启动任何运行
+  ---
+  duration_ms: 19.832032
+  type: 'test'
+  ...
+# Subtest: T4 假运行器注入下完整走 3 对并写出两份通过校验的收据
+ok 19 - T4 假运行器注入下完整走 3 对并写出两份通过校验的收据
+  ---
+  duration_ms: 31.028417
+  type: 'test'
+  ...
+# Subtest: T5 同一假数据经判定器通过；浏览器耗时放大 1.5 倍则吞吐门失败
+ok 20 - T5 同一假数据经判定器通过；浏览器耗时放大 1.5 倍则吞吐门失败
+  ---
+  duration_ms: 40.220521
+  type: 'test'
+  ...
+# Subtest: T6 两端使用同一锁定工具链，features 按目标真实构建记录
+ok 21 - T6 两端使用同一锁定工具链，features 按目标真实构建记录
+  ---
+  duration_ms: 20.278466
+  type: 'test'
+  ...
+# Subtest: T6b 工具链不一致时在启动产品前拒绝
+ok 22 - T6b 工具链不一致时在启动产品前拒绝
+  ---
+  duration_ms: 8.241776
+  type: 'test'
+  ...
+# Subtest: T7 两侧 artifactSha256 相同则拒绝写收据
+ok 23 - T7 两侧 artifactSha256 相同则拒绝写收据
+  ---
+  duration_ms: 10.532524
+  type: 'test'
+  ...
+# Subtest: T8 测量中源码树摘要变化则拒绝写收据
+ok 24 - T8 测量中源码树摘要变化则拒绝写收据
+  ---
+  duration_ms: 10.880905
+  type: 'test'
+  ...
+# Subtest: T9 某次运行失败：停止后续运行、退出码 2、保留已写 evidence、不写收据
+ok 25 - T9 某次运行失败：停止后续运行、退出码 2、保留已写 evidence、不写收据
+  ---
+  duration_ms: 5.190545
+  type: 'test'
+  ...
+# Subtest: T10 采集器复用的 identity、sha、exactJson 已导出且可调用
+ok 26 - T10 采集器复用的 identity、sha、exactJson 已导出且可调用
+  ---
+  duration_ms: 0.241047
+  type: 'test'
+  ...
+# Subtest: T11 两侧同一 toolchain 原文、构建参数与负载记录写入批次收据
+ok 27 - T11 两侧同一 toolchain 原文、构建参数与负载记录写入批次收据
+  ---
+  duration_ms: 14.457242
+  type: 'test'
+  ...
+# Subtest: 验证 Linux 实际 affinity 而非宿主可用 CPU 数
+ok 28 - 验证 Linux 实际 affinity 而非宿主可用 CPU 数
+  ---
+  duration_ms: 3.796163
+  type: 'test'
+  ...
+# Subtest: 缺少预算时拒绝给出任何通过结论
+ok 29 - 缺少预算时拒绝给出任何通过结论
+  ---
+  duration_ms: 2.747922
+  type: 'test'
+  ...
+# Subtest: 同源码树两端按 30% 线判定，等价实现全部门通过
+ok 30 - 同源码树两端按 30% 线判定，等价实现全部门通过
+  ---
+  duration_ms: 2.862635
+  type: 'test'
+  ...
+# Subtest: 任一门越线即失败，并按中位数逐门报告
+ok 31 - 任一门越线即失败，并按中位数逐门报告
+  ---
+  duration_ms: 2.081672
+  type: 'test'
+  ...
+# Subtest: 拒绝把内存、启动或收尾门槛混入端到端预算
+ok 32 - 拒绝把内存、启动或收尾门槛混入端到端预算
+  ---
+  duration_ms: 0.539666
+  type: 'test'
+  ...
+# Subtest: 拒绝不同源码树、锁文件、机器、CPU 集、线程数、工作负载或执行版本
+ok 33 - 拒绝不同源码树、锁文件、机器、CPU 集、线程数、工作负载或执行版本
+  ---
+  duration_ms: 2.916727
+  type: 'test'
+  ...
+# Subtest: 两端制品摘要必须不同且都记录，宿主版本可不同
+ok 34 - 两端制品摘要必须不同且都记录，宿主版本可不同
+  ---
+  duration_ms: 0.98229
+  type: 'test'
+  ...
+# Subtest: features 必须匹配各目标锁定构建，而不是跨目标伪造为同一集合
+ok 35 - features 必须匹配各目标锁定构建，而不是跨目标伪造为同一集合
+  ---
+  duration_ms: 0.963679
+  type: 'test'
+  ...
+# Subtest: 拒绝受理轨迹不同、配对缺失或方向颠倒的样本
+ok 36 - 拒绝受理轨迹不同、配对缺失或方向颠倒的样本
+  ---
+  duration_ms: 1.222347
+  type: 'test'
+  ...
+# Subtest: 同侧重复 measurementId 被拒绝
+ok 37 - 同侧重复 measurementId 被拒绝
+  ---
+  duration_ms: 0.64631
+  type: 'test'
+  ...
+# Subtest: 跨 Native/Browser 复用 measurementId 被拒绝
+ok 38 - 跨 Native/Browser 复用 measurementId 被拒绝
+  ---
+  duration_ms: 0.749482
+  type: 'test'
+  ...
+# Subtest: 两端混用不同 batchId 被拒绝
+ok 39 - 两端混用不同 batchId 被拒绝
+  ---
+  duration_ms: 0.67405
+  type: 'test'
+  ...
+# Subtest: 命令行缺少预算文件时以不可判定退出，不输出通过结论
+ok 40 - 命令行缺少预算文件时以不可判定退出，不输出通过结论
+  ---
+  duration_ms: 65.736413
+  type: 'test'
+  ...
+# Subtest: 按同目标配对并分别计算真实 tick、CPU 与内存口径
+ok 41 - 按同目标配对并分别计算真实 tick、CPU 与内存口径
+  ---
+  duration_ms: 6.932317
+  type: 'test'
+  ...
+# Subtest: 拒绝跨目标、换机器、换线程配置和事实不同的样本
+ok 42 - 拒绝跨目标、换机器、换线程配置和事实不同的样本
+  ---
+  duration_ms: 3.291088
+  type: 'test'
+  ...
+# Subtest: 拒绝缺测、复用采样和用零 NPC 伪造市场负载
+ok 43 - 拒绝缺测、复用采样和用零 NPC 伪造市场负载
+  ---
+  duration_ms: 1.062292
+  type: 'test'
+  ...
+# Subtest: 每项阈值必须先明确，p95 退化独立阻断
+ok 44 - 每项阈值必须先明确，p95 退化独立阻断
+  ---
+  duration_ms: 1.105233
+  type: 'test'
+  ...
+# Subtest: 拒绝无对应样本的 pairId 或超出亲和集预算的 CPU 数据
+ok 45 - 拒绝无对应样本的 pairId 或超出亲和集预算的 CPU 数据
+  ---
+  duration_ms: 0.871296
+  type: 'test'
+  ...
+# Subtest: 测量窗口只含预热之后的第一交易日至日结，不含存档恢复
+ok 46 - 测量窗口只含预热之后的第一交易日至日结，不含存档恢复
+  ---
+  duration_ms: 2.870306
+  type: 'test'
+  ...
+# Subtest: 空跑、错窗和假受理缺少权威凭证时拒绝
+ok 47 - 空跑、错窗和假受理缺少权威凭证时拒绝
+  ---
+  duration_ms: 0.896157
+  type: 'test'
+  ...
+# Subtest: 玩家和 NPC 的交易与双 Desk 必须来自窗口本身，不能借用预热期见证
+ok 48 - 玩家和 NPC 的交易与双 Desk 必须来自窗口本身，不能借用预热期见证
+  ---
+  duration_ms: 0.897957
+  type: 'test'
+  ...
+# Subtest: 剩余预算封顶 300000ms，截止时间耗尽则显式失败
+ok 49 - 剩余预算封顶 300000ms，截止时间耗尽则显式失败
+  ---
+  duration_ms: 2.887116
+  type: 'test'
+  ...
+# Subtest: 性能 workflow 仅手动触发并使用专用 Linux runner
+ok 50 - 性能 workflow 仅手动触发并使用专用 Linux runner
+  ---
+  duration_ms: 0.769633
+  type: 'test'
+  ...
+# Subtest: 整批只建立一个共享截止时间，所有长命令使用剩余预算
+ok 51 - 整批只建立一个共享截止时间，所有长命令使用剩余预算
+  ---
+  duration_ms: 0.781534
+  type: 'test'
+  ...
+# Subtest: 采集与判定串行，批准预算在采样前复制到外部且失败也上传原始收据
+ok 52 - 采集与判定串行，批准预算在采样前复制到外部且失败也上传原始收据
+  ---
+  duration_ms: 0.685941
+  type: 'test'
+  ...
+# Subtest: 构建使用锁定工具链并记录实际 runner 与 CPU 集
+ok 53 - 构建使用锁定工具链并记录实际 runner 与 CPU 集
+  ---
+  duration_ms: 0.32579
+  type: 'test'
+  ...
+# Subtest: job 使用 5 分钟最外层硬上限
+ok 54 - job 使用 5 分钟最外层硬上限
+  ---
+  duration_ms: 0.469954
+  type: 'test'
+  ...
+# Subtest: 除截止时间初始化外，每个 run 在启动子进程前检查共享预算
+ok 55 - 除截止时间初始化外，每个 run 在启动子进程前检查共享预算
+  ---
+  duration_ms: 1.167045
+  type: 'test'
+  ...
+# Subtest: 每个 uses 步骤均有紧邻的前置 deadline guard
+ok 56 - 每个 uses 步骤均有紧邻的前置 deadline guard
+  ---
+  duration_ms: 0.622639
+  type: 'test'
+  ...
+# Subtest: 截止时间耗尽时前置 guard 失败且后续命令不启动
+ok 57 - 截止时间耗尽时前置 guard 失败且后续命令不启动
+  ---
+  duration_ms: 98.684527
+  type: 'test'
+  ...
+# Subtest: artifact 上传仅在最终 guard 确认仍有预算时执行
+ok 58 - artifact 上传仅在最终 guard 确认仍有预算时执行
+  ---
+  duration_ms: 0.774093
+  type: 'test'
+  ...
+# Subtest: 用最近秩计算每次运行，再比较每侧三对中位数
+ok 59 - 用最近秩计算每次运行，再比较每侧三对中位数
+  ---
+  duration_ms: 7.099442
+  type: 'test'
+  ...
+# Subtest: 拒绝缺失配对、错侧和无效测量
+ok 60 - 拒绝缺失配对、错侧和无效测量
+  ---
+  duration_ms: 3.235887
+  type: 'test'
+  ...
+# Subtest: 相同 pairId 来自不同批次时拒绝汇总
+ok 61 - 相同 pairId 来自不同批次时拒绝汇总
+  ---
+  duration_ms: 0.709881
+  type: 'test'
+  ...
+# Subtest: 同侧混入另一批次的样本时拒绝汇总
+ok 62 - 同侧混入另一批次的样本时拒绝汇总
+  ---
+  duration_ms: 0.64918
+  type: 'test'
+  ...
+# Subtest: 跨侧复用 measurementId 时拒绝汇总且不计算跨端差值
+ok 63 - 跨侧复用 measurementId 时拒绝汇总且不计算跨端差值
+  ---
+  duration_ms: 0.504845
+  type: 'test'
+  ...
+# Subtest: 摘要拒绝 toolchain、目标 features 或制品身份漂移
+ok 64 - 摘要拒绝 toolchain、目标 features 或制品身份漂移
+  ---
+  duration_ms: 1.186875
+  type: 'test'
+  ...
+# Subtest: 摘要要求逐对完整 authority 深等
+ok 65 - 摘要要求逐对完整 authority 深等
+  ---
+  duration_ms: 1.927138
+  type: 'test'
+  ...
+# Subtest: 同一批次的两侧 context.workloadSha256 不一致时拒绝汇总
+ok 66 - 同一批次的两侧 context.workloadSha256 不一致时拒绝汇总
+  ---
+  duration_ms: 0.65919
+  type: 'test'
+  ...
+# Subtest: 同一批次的两侧 sourceTreeSha256 不一致时拒绝汇总
+ok 67 - 同一批次的两侧 sourceTreeSha256 不一致时拒绝汇总
+  ---
+  duration_ms: 0.626219
+  type: 'test'
+  ...
+# Subtest: 同一批次的两侧 context.machineId 不一致时拒绝汇总
+ok 68 - 同一批次的两侧 context.machineId 不一致时拒绝汇总
+  ---
+  duration_ms: 0.728122
+  type: 'test'
+  ...
+# Subtest: 同一批次的两侧 context.warmupTicks 不一致时拒绝汇总
+ok 69 - 同一批次的两侧 context.warmupTicks 不一致时拒绝汇总
+  ---
+  duration_ms: 0.512535
+  type: 'test'
+  ...
+# Subtest: 同一批次的两侧 samples.pair-1.authority.firstCommittedTick 不一致时拒绝汇总
+ok 70 - 同一批次的两侧 samples.pair-1.authority.firstCommittedTick 不一致时拒绝汇总
+  ---
+  duration_ms: 1.062282
+  type: 'test'
+  ...
+# Subtest: CLI 的 stdout 可解析为 JSON，stderr 输出带单位的中文报告
+ok 71 - CLI 的 stdout 可解析为 JSON，stderr 输出带单位的中文报告
+  ---
+  duration_ms: 452.340017
+  type: 'test'
+  ...
+# Subtest: CLI 拒绝从 .receipts-Pr0be1 读取 native 收据
+ok 72 - CLI 拒绝从 .receipts-Pr0be1 读取 native 收据
+  ---
+  duration_ms: 106.344546
+  type: 'test'
+  ...
+# Subtest: CLI 拒绝从 .rolledback-00000000-0000-4000-8000-000000000000 读取 browser 收据
+ok 73 - CLI 拒绝从 .rolledback-00000000-0000-4000-8000-000000000000 读取 browser 收据
+  ---
+  duration_ms: 104.318225
+  type: 'test'
+  ...
+1..73
+# tests 73
+# suites 0
+# pass 73
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 831.744846
+stdout_end
+stderr_begin
+stderr_end

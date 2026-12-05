@@ -1,0 +1,22 @@
+$ actionlint -version
+1.7.7
+installed by downloading from release page
+built with go1.23.4 compiler for linux/amd64
+$ actionlint -config-file agents/libos-closure-20261204/ws3c/actionlint.yaml .github/workflows/libos-performance.yml
+.github/workflows/libos-performance.yml:45:9: shellcheck reported issue in this script: SC2034:warning:2:1: remaining appears unused. Verify use (or export if used externally) [shellcheck]
+   |
+45 |         run: |
+   |         ^~~~
+.github/workflows/libos-performance.yml:104:9: shellcheck reported issue in this script: SC2034:warning:2:1: remaining appears unused. Verify use (or export if used externally) [shellcheck]
+    |
+104 |         run: |
+    |         ^~~~
+.github/workflows/libos-performance.yml:123:9: shellcheck reported issue in this script: SC2034:warning:2:1: remaining appears unused. Verify use (or export if used externally) [shellcheck]
+    |
+123 |         run: |
+    |         ^~~~
+.github/workflows/libos-performance.yml:213:9: shellcheck reported issue in this script: SC2034:warning:2:4: remaining appears unused. Verify use (or export if used externally) [shellcheck]
+    |
+213 |         run: |
+    |         ^~~~
+exit_code=1

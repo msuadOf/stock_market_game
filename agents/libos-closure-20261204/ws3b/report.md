@@ -86,7 +86,7 @@ workflow 每个长命令独立启动 `run-long-validation.mjs 300000`，没有�
 | 聚焦绿态 | `02-green-focused.log` | 63/63 通过 |
 | brief 最终验收 | `04-brief-acceptance.log` | 58/58 通过 |
 | 扩展最终验收 | `05-extended-acceptance.log` | 64/64 通过 |
-| Actionlint 配置后 | `03-actionlint-configured.log` | 通过，0 诊断 |
+| Actionlint 配置后 | `03-actionlint-configured.log` | 通过，0 诊断；源日志为空（Actionlint 无输出），此处明确记录；完整复跑见 `../ws3c/06-actionlint-rerun.log` |
 | 静态检查 | `06-static-checks.log` | 全部通过 |
 
 ## 未决问题

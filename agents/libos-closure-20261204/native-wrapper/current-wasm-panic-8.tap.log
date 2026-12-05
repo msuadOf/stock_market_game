@@ -1,0 +1,63 @@
+cwd: /home/baiyifan/data1/stock_market_game
+command: node scripts/run-with-deadline.mjs 10000 -- node --test --test-reporter=tap --test-timeout=10000 scripts/wasm-panic/*.test.mjs
+--- stdout/stderr begin ---
+TAP version 13
+# Subtest: 原生 wrapper 保留参数、固定 sysroot 并传播退出状态
+ok 1 - 原生 wrapper 保留参数、固定 sysroot 并传播退出状态
+  ---
+  duration_ms: 273.43829
+  type: 'test'
+  ...
+# Subtest: Payload 的 as_str 零分配返回静态字符串与 String
+ok 2 - Payload 的 as_str 零分配返回静态字符串与 String
+  ---
+  duration_ms: 1.458415
+  type: 'test'
+  ...
+# Subtest: unwind 不编译 Payload 的 as_str 覆盖
+ok 3 - unwind 不编译 Payload 的 as_str 覆盖
+  ---
+  duration_ms: 0.449783
+  type: 'test'
+  ...
+# Subtest: 共同 panic 入口在标准库处理前调用诊断入口
+ok 4 - 共同 panic 入口在标准库处理前调用诊断入口
+  ---
+  duration_ms: 0.598978
+  type: 'test'
+  ...
+# Subtest: 缺失、重复或已打补丁的入口必须显式失败
+ok 5 - 缺失、重复或已打补丁的入口必须显式失败
+  ---
+  duration_ms: 0.64239
+  type: 'test'
+  ...
+# Subtest: 只修改新 sysroot 中固定哈希的 std 副本
+ok 6 - 只修改新 sysroot 中固定哈希的 std 副本
+  ---
+  duration_ms: 16.876126
+  type: 'test'
+  ...
+# Subtest: 全库哈希覆盖 panic 文件以外的源码
+ok 7 - 全库哈希覆盖 panic 文件以外的源码
+  ---
+  duration_ms: 2.382702
+  type: 'test'
+  ...
+# Subtest: 只接受锁定的 rustc commit 和有效 host
+ok 8 - 只接受锁定的 rustc commit 和有效 host
+  ---
+  duration_ms: 0.602499
+  type: 'test'
+  ...
+1..8
+# tests 8
+# suites 0
+# pass 8
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 352.120426
+--- stdout/stderr end ---
+exit_code: 0

@@ -1,0 +1,9 @@
+✔ 原生 wrapper 保留参数、固定 sysroot 并传播退出状态 (616.126624ms)
+ℹ tests 1
+ℹ suites 0
+ℹ pass 1
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 765.211337

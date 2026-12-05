@@ -1,0 +1,12 @@
+started_utc=2026-12-04T20:30:08Z
+ended_utc=2026-12-04T20:30:08Z
+cwd=/home/baiyifan/data1/stock_market_game
+git_head=9d9f269a037b994d7fc7656bf83956df658666ee
+file_count=8
+command=node scripts/run-with-deadline.mjs 300000 -- node --test --test-timeout=10000 --test-reporter=tap scripts/performance/libos-boundary-cost.test.mjs scripts/performance/libos-build-end-to-end.test.mjs scripts/performance/libos-collect-end-to-end.test.mjs scripts/performance/libos-end-to-end-performance.test.mjs scripts/performance/libos-paired-performance.test.mjs scripts/performance/libos-performance-workflow.test.mjs scripts/performance/libos-summarize-end-to-end.test.mjs scripts/performance/libos-performance-window.test.mjs
+exit_code=1
+stdout_begin
+stdout_end
+stderr_begin
+ordinary test deadline must be within 10000ms; got 300000
+stderr_end

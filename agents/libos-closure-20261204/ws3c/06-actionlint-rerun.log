@@ -1,0 +1,33 @@
+timestamp_utc=2026-12-04T20:29:49Z
+cwd=/home/baiyifan/data1/stock_market_game
+git_head=9d9f269a037b994d7fc7656bf83956df658666ee
+binary=/tmp/ws3c-actionlint.kyHgD4/actionlint
+binary_sha256=9f7dedb4e23f89f2922073d1a6720405b7b520d4f5832ebb96f0d55a2958886c
+
+$ /tmp/ws3c-actionlint.kyHgD4/actionlint -version
+version_stdout_begin
+1.7.7
+installed by downloading from release page
+built with go1.23.4 compiler for linux/amd64
+version_stdout_end
+version_stderr_begin
+version_stderr_end
+version_exit_code=0
+
+config_path=agents/libos-closure-20261204/ws3c/actionlint.yaml
+config_sha256=ea58eb22fb57459d6383654f9b0e0599d07417441b856ec53ef8e7068a4ca083
+config_begin
+self-hosted-runner:
+  labels:
+    - libos-performance
+config_end
+
+target=.github/workflows/libos-performance.yml
+target_sha256=ab0cd9110d1a786e6839b2473d9b56306b4530d66b0262352e1bae781112215e
+
+$ /tmp/ws3c-actionlint.kyHgD4/actionlint -config-file agents/libos-closure-20261204/ws3c/actionlint.yaml .github/workflows/libos-performance.yml
+stdout_begin
+stdout_end
+stderr_begin
+stderr_end
+exit_code=0

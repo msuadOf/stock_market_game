@@ -86,10 +86,19 @@ exit_code=0
 | 新覆盖红态 | 5/10 通过，5/10 失败 | `01-red.log`、`01-red.exit` |
 | 聚焦 workflow 测试 | 10/10 通过 | `02-green-focused.log`、`02-green-focused.exit` |
 | 全部 WS3 单测回归 | 73/73 通过 | `03-ws3-regression.log`、`03-ws3-regression.exit` |
-| Actionlint v1.7.7 | 退出码 0，0 诊断 | `04-actionlint.log`、`04-actionlint.exit` |
+| Actionlint v1.7.7 | 退出码 0，0 诊断；补录实施者已独立复跑 | `04-actionlint.log`、`04-actionlint.exit`、`06-actionlint-rerun.log` |
 | 静态检查 | `git diff --check`、Node `--check`、Ruby YAML 解析通过 | `05-static-checks.log`、`05-static-checks.exit` |
 
-WS3 回归使用 4 个测试文件并发、单 case 10000ms、整批进程树 300000ms deadline。未运行真实 cargo/wasm-pack 构建、真实 Browser/Native 采集或 GitHub Actions。
+WS3 回归使用 9 个 `libos-*.test.mjs` 文件并发、单 case 10000ms、整批进程树 300000ms deadline：workflow 本身为 7 个文件、69/69；加入 `libos-performance-window.test.mjs` 与 `libos-collect-performance.test.mjs` 后为 73/73，不是 4 个文件。全目录 `scripts/performance/*.test.mjs` 为 109/109；其中 `market-ui-report.test.mjs` 的 5 个 suite 已包含在其 13 个 tests 中，不重复计入 tests 总数。
+
+| 计数口径 | 文件范围 | 结果 | 复跑证据 |
+|---|---|---|---|
+| workflow 回归 | 7 个 workflow 相关测试文件 | 69/69 | `06-counts-69.tap.log` |
+| WS3 回归（不含 collect-performance） | workflow 7 文件 + `libos-performance-window.test.mjs` | 72/72 | `06-counts-72.tap.log` |
+| WS3 全回归 | workflow 7 文件 + `libos-performance-window.test.mjs` + `libos-collect-performance.test.mjs` | 73/73 | `06-counts-73.tap.log`、`03-ws3-regression.log` |
+| performance 全目录 | `scripts/performance/*.test.mjs` | 109/109；5 suites 不重复计入 tests | `06-counts-109.tap.log` |
+
+未运行真实 cargo/wasm-pack 构建、真实 Browser/Native 采集或 GitHub Actions。
 
 ## 未决问题
 

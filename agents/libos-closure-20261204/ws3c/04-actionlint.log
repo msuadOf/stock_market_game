@@ -1,0 +1,6 @@
+$ actionlint -version
+1.7.7
+installed by downloading from release page
+built with go1.23.4 compiler for linux/amd64
+$ actionlint -config-file agents/libos-closure-20261204/ws3c/actionlint.yaml .github/workflows/libos-performance.yml
+exit_code=0
