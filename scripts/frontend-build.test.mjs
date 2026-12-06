@@ -8,13 +8,17 @@ import { test } from "node:test";
 const api = () => import("./frontend-build.mjs");
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
-const requiredExports = ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "world_runtime_abi_version", "init_wasm_wait", "wasm_wait_abort_layout", "shutdown_session", "start_wasm_reclaimer", "close_wasm_reclaimer", "wasm_tombstone_bind_ingress", "wasm_tombstone_bind_publisher", "market_publisher_signal", "market_publisher_take", "market_publisher_resume", "market_publisher_ack", "market_publisher_release", "market_runner_enable", "market_runner_set_running", "market_runner_set_speed", "market_runner_set_pause", "market_runner_turn", "market_runner_speed_metrics", "market_runner_step_once", "market_runner_end_civil", "market_runner_observer_baseline", "market_runner_control_signal", "market_runner_command_consumed", "wasm_tombstone_init_primary", "wasm_wait_death_layout"];
+const requiredExports = ["restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "commit_session_replacement", "prepare_session_replacement", "fence_session_replacement", "market_publisher_bind", "market_publisher_hold", "market_publisher_start", "market_publisher_flushed", "market_archive_attach", "market_archive_detach", "market_archive_latest", "market_archive_receipt", "market_archive_failed", "market_archive_finish", "market_archive_tombstone", "market_archive_bind_tombstone", "market_archive_signal", "market_archive_take", "market_archive_write_result", "market_archive_release", "world_runtime_abi_version", "init_wasm_wait", "wasm_wait_abort_layout", "shutdown_session", "start_wasm_reclaimer", "close_wasm_reclaimer", "wasm_tombstone_bind_ingress", "wasm_tombstone_bind_publisher", "market_publisher_signal", "market_publisher_take", "market_publisher_resume", "market_publisher_ack", "market_publisher_release", "market_runner_enable", "market_runner_set_running", "market_runner_set_speed", "market_runner_set_pause", "market_runner_turn", "market_runner_speed_metrics", "market_runner_step_once", "market_runner_end_civil", "market_runner_observer_baseline", "market_runner_control_signal", "market_runner_command_consumed", "wasm_tombstone_init_primary", "wasm_wait_death_layout"];
 
 async function sourceFixture(root) {
   const inputs = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml", "apps/web-wasm/Cargo.toml", "apps/web-wasm/.cargo/config.toml", "apps/web-wasm/src/lib.rs", "packages/engine/Cargo.toml", "packages/engine/src/lib.rs", "packages/libos/Cargo.toml", "packages/libos/src/lib.rs"];
   const rows = [];
   for (const relative of inputs.sort()) {
-    const bytes = relative === "apps/web-wasm/Cargo.toml" ? '[package]\nlicense-file = "../../LICENSE"\n' : "// fixture\n";
+    const bytes = relative === "apps/web-wasm/Cargo.toml"
+      ? '[package]\nlicense-file = "../../LICENSE"\nwasm-bindgen = "=0.2.122"\n'
+      : relative === "Cargo.lock"
+        ? 'version = 4\n\n[[package]]\nname = "wasm-bindgen"\nversion = "0.2.122"\n'
+        : "// fixture\n";
     await mkdir(path.dirname(path.join(root, relative)), { recursive: true });
     await writeFile(path.join(root, relative), bytes);
     rows.push({ path: relative, sha256: hash(bytes) });
@@ -197,11 +201,11 @@ test("frontend 构建在 LICENSE 变更后阻断后续复制", { timeout: 10000 
     await mkdir(path.join(root, "packages/libos/src"), { recursive: true });
     await mkdir(path.join(root, ".cargo"), { recursive: true });
     await mkdir(path.join(root, "apps/web-wasm/.cargo"), { recursive: true });
-    await writeFile(path.join(root, "apps/web-wasm/Cargo.toml"), '[package]\nlicense-file = "../../LICENSE"\n');
+    await writeFile(path.join(root, "apps/web-wasm/Cargo.toml"), '[package]\nlicense-file = "../../LICENSE"\nwasm-bindgen = "=0.2.122"\n');
     await writeFile(path.join(root, "packages/engine/Cargo.toml"), "[package]\n");
     await writeFile(path.join(root, "packages/libos/Cargo.toml"), "[package]\n");
     await writeFile(path.join(root, "Cargo.toml"), "[workspace]\n");
-    await writeFile(path.join(root, "Cargo.lock"), "version = 4\n");
+    await writeFile(path.join(root, "Cargo.lock"), 'version = 4\n\n[[package]]\nname = "wasm-bindgen"\nversion = "0.2.122"\n');
     await writeFile(path.join(root, "rust-toolchain.toml"), "[toolchain]\nchannel = \"nightly-2026-09-05\"\n");
     await writeFile(path.join(root, ".cargo/config.toml"), "[build]\n");
     await writeFile(path.join(root, "apps/web-wasm/.cargo/config.toml"), "[build]\n");

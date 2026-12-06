@@ -10,6 +10,10 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 use wasm_wait::{recv_coordinator, WaitConfig, WaitFailure, WaitRuntime};
 
+type SleepHook<'a> = Box<dyn FnMut(Duration) + 'a>;
+type DuringSleep<'a> = (Duration, SleepHook<'a>);
+type HostCheck<'a> = Box<dyn FnMut(usize) -> bool + 'a>;
+
 fn recv_worker<T, R: WaitRuntime>(
     rx: &Receiver<T>,
     shutdown: &AtomicBool,
@@ -32,10 +36,10 @@ struct FakeRuntime<'a> {
     spins: Cell<usize>,
     abort: Cell<bool>,
     after_sleep: RefCell<Option<Box<dyn FnMut() + 'a>>>,
-    during_sleep: RefCell<Option<(Duration, Box<dyn FnMut(Duration) + 'a>)>>,
+    during_sleep: RefCell<Option<DuringSleep<'a>>>,
     clock_samples: RefCell<Option<VecDeque<Duration>>>,
     host_checks: Cell<usize>,
-    on_host_check: RefCell<Option<Box<dyn FnMut(usize) -> bool + 'a>>>,
+    on_host_check: RefCell<Option<HostCheck<'a>>>,
     overshoot: Duration,
     abort_after_sleep: bool,
     rewind_after_sleep: Option<Duration>,

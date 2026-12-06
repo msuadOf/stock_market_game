@@ -61,10 +61,11 @@ interface Options extends Ports {
 export function usePausePreferences(options: Options) {
   const [pendingCount, setPendingCount] = useState(0);
   const lifecycleRef = useRef<ReturnType<typeof createPausePreferencesLifecycle> | null>(null);
+  const storage = options.storage;
   if (lifecycleRef.current === null) lifecycleRef.current = createPausePreferencesLifecycle(options);
   useEffect(() => {
-    lifecycleRef.current!.loadOnce(options.storage);
-  }, []);
+    lifecycleRef.current!.loadOnce(storage);
+  }, [storage]);
   async function changePreferences(preferences: PausePreferences) {
     const host = options.hostRef.current;
     if (host === null) { options.onError("宿主尚未就绪，无法修改暂停偏好"); return; }

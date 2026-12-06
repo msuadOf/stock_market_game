@@ -52,7 +52,7 @@ pub struct TombstoneSnapshot {
 pub enum TombstoneRead {
     Idle,
     Writing,
-    Live(TombstoneSnapshot),
+    Live(Box<TombstoneSnapshot>),
     Invalid(TombstoneInvalid),
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -135,7 +135,7 @@ impl TombstoneRecord {
         if reserved != 0 {
             return TombstoneRead::Invalid(TombstoneInvalid::Reserved(reserved));
         }
-        TombstoneRead::Live(TombstoneSnapshot {
+        TombstoneRead::Live(Box::new(TombstoneSnapshot {
             header: TombstoneHeader {
                 worker_id: self.worker_id.load(Ordering::Relaxed),
                 phase: self.phase.load(Ordering::Relaxed),
@@ -144,7 +144,7 @@ impl TombstoneRecord {
             len,
             truncated: truncated == 1,
             payload: std::array::from_fn(|index| self.payload[index].load(Ordering::Relaxed)),
-        })
+        }))
     }
 }
 /// child 提前绑定的 join 与记录；失败路径只做有界原子操作。
@@ -406,11 +406,11 @@ mod early {
 }
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) use early::signal_death;
+#[cfg(target_arch = "wasm32")]
 pub use early::{
     auxiliary_address, bind, bind_auxiliary, bind_ingress, bind_publisher, death_word, init_primary,
 };
-#[cfg(target_arch = "wasm32")]
-pub(crate) use early::signal_death;
 
 /// 宿主在已经交付池故障后发布共享死亡通知，避免死亡观察抢占首个根因。
 #[cfg(all(target_arch = "wasm32", feature = "wasm-pal-host"))]

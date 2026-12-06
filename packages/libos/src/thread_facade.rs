@@ -192,10 +192,15 @@ mod pooled {
             work: impl FnOnce() -> T + Send + 'static,
         ) -> io::Result<Self> {
             if !Platform::can_block_current_thread() {
-                return Err(io::Error::new(io::ErrorKind::WouldBlock, "当前宿主线程禁止等待 Worker 启动"));
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "当前宿主线程禁止等待 Worker 启动",
+                ));
             }
             let handle = Self::submit(name, work, true)?;
-            handle.thread.wait_ready(std::time::Duration::from_secs(10))?;
+            handle
+                .thread
+                .wait_ready(std::time::Duration::from_secs(10))?;
             Ok(handle)
         }
 
@@ -243,7 +248,10 @@ impl<T: Send + 'static> WorkerHandle<T> {
 
     /// 构造边界需要启动保证时使用；WASM 等待入口回执，最长 10 秒。
     #[inline]
-    pub fn spawn_ready(name: String, work: impl FnOnce() -> T + Send + 'static) -> io::Result<Self> {
+    pub fn spawn_ready(
+        name: String,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> io::Result<Self> {
         #[cfg(not(target_family = "wasm"))]
         return Self::spawn(name, work);
         #[cfg(target_family = "wasm")]
@@ -263,8 +271,9 @@ impl<T: Send + 'static> WorkerHandle<T> {
 
     /// R+C 完成回执与 Native 句柄都没有共享 arena 槽号。
     #[cfg(feature = "verification-harness")]
-    pub fn join_index(&self) -> Option<u32> { None }
-
+    pub fn join_index(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// 内联计算兼容层的逻辑分块宽度，不是实际线程数，也不用于规划 World。
@@ -283,7 +292,10 @@ pub use crate::pal::native_facade::sleep_current;
 #[cfg(target_family = "wasm")]
 pub fn sleep_current(duration: std::time::Duration) {
     use crate::pal::{Platform, RawFutex};
-    assert!(Platform::can_block_current_thread(), "当前宿主线程禁止阻塞休眠");
+    assert!(
+        Platform::can_block_current_thread(),
+        "当前宿主线程禁止阻塞休眠"
+    );
     std::thread::sleep(duration);
 }
 /// 请求底座调度器让位；只是调度提示，不保证其他任务被执行，不用于协议正确性。
@@ -334,11 +346,11 @@ mod wasm_impl {
     use std::num::NonZeroUsize;
     use std::sync::{Arc, OnceLock};
 
+    pub use super::pooled::JoinHandle;
     use crate::facade_slot::arena::SlotArena;
     use crate::facade_slot::codec::GEN_BITS_DEFAULT;
     use crate::facade_slot::platform::WasmFacadePlatform;
     use crate::facade_slot::roles::{trampoline_run, TrampolineExit};
-    pub use super::pooled::JoinHandle;
 
     /// facade 运行时（arena 单例；容量由宿主按 2×(G+N+2) 传入——并行参数
     /// 不写死，无默认容量隐式初始化）。init 须在单线程期（facade init，
@@ -512,6 +524,44 @@ pub use wasm_impl::{
 #[doc(hidden)]
 pub use wasm_impl::{verification_pool_fault, verification_spawn_detached_death};
 
+#[cfg(any(test, feature = "verification-harness", feature = "pal-probe"))]
+pub fn public_handle_contract() {
+    use crate::thread_facade::WorkerHandle;
+    #[derive(Debug, PartialEq)]
+    struct SessionError(u32);
+    struct OnExit(std::sync::mpsc::Sender<()>);
+    impl Drop for OnExit {
+        fn drop(&mut self) {
+            let mut guard =
+                crate::lifecycle::ShutdownWake::<(), ()>::for_workers(&[], &[], || (), || ());
+            guard
+                .drop_untransferred(&std::sync::atomic::AtomicBool::new(false), true)
+                .unwrap()
+                .report(1, &["cleanup".into()]);
+            self.0.send(()).unwrap();
+        }
+    }
+    let (finished, observed) = std::sync::mpsc::channel();
+    let detached =
+        WorkerHandle::spawn("detached".into(), move || finished.send(73).unwrap()).unwrap();
+    drop(detached);
+    assert_eq!(observed.recv().unwrap(), 73);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let survivor =
+        WorkerHandle::spawn("second-session".into(), move || rx.recv().unwrap()).unwrap();
+    let (cleaned, cleanup) = std::sync::mpsc::channel();
+    let failing = WorkerHandle::spawn("first-session".into(), move || {
+        let _cleanup = OnExit(cleaned);
+        std::panic::panic_any(SessionError(73));
+    })
+    .unwrap();
+    let error = failing.join().unwrap_err().into_panic_payload().unwrap();
+    assert_eq!(*error.downcast::<SessionError>().unwrap(), SessionError(73));
+    cleanup.recv().unwrap();
+    tx.send(42).unwrap();
+    assert_eq!(survivor.join().unwrap(), 42);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -564,39 +614,4 @@ mod tests {
         let width = available_parallelism().expect("native 宽度探测不应失败");
         assert!(width.get() >= 1);
     }
-}
-
-#[cfg(any(test, feature = "verification-harness", feature = "pal-probe"))]
-pub fn public_handle_contract() {
-    use crate::thread_facade::WorkerHandle;
-    #[derive(Debug, PartialEq)]
-    struct SessionError(u32);
-    struct OnExit(std::sync::mpsc::Sender<()>);
-    impl Drop for OnExit {
-        fn drop(&mut self) {
-            let mut guard = crate::lifecycle::ShutdownWake::<(), ()>::for_workers(&[], &[], || (), || ());
-            guard.drop_untransferred(&std::sync::atomic::AtomicBool::new(false), true)
-                .unwrap().report(1, &["cleanup".into()]);
-            self.0.send(()).unwrap();
-        }
-    }
-    let (finished, observed) = std::sync::mpsc::channel();
-    let detached =
-        WorkerHandle::spawn("detached".into(), move || finished.send(73).unwrap()).unwrap();
-    drop(detached);
-    assert_eq!(observed.recv().unwrap(), 73);
-    let (tx, rx) = std::sync::mpsc::channel();
-    let survivor =
-        WorkerHandle::spawn("second-session".into(), move || rx.recv().unwrap()).unwrap();
-    let (cleaned, cleanup) = std::sync::mpsc::channel();
-    let failing = WorkerHandle::spawn("first-session".into(), move || {
-        let _cleanup = OnExit(cleaned);
-        std::panic::panic_any(SessionError(73));
-    })
-    .unwrap();
-    let error = failing.join().unwrap_err().into_panic_payload().unwrap();
-    assert_eq!(*error.downcast::<SessionError>().unwrap(), SessionError(73));
-    cleanup.recv().unwrap();
-    tx.send(42).unwrap();
-    assert_eq!(survivor.join().unwrap(), 42);
 }

@@ -674,7 +674,7 @@ pub fn market_publisher_signal(token: u32) -> Result<u32, JsValue> {
 }
 
 /// 真实 Outbound 的只读验收状态；生产 ABI 不导出此入口。
-#[cfg(any(test, feature = "verification-harness"))]
+#[cfg(feature = "verification-harness")]
 pub(crate) fn inspect_observer(
     token: u32,
 ) -> Result<publication::lifecycle::ObserverEvidence, JsValue> {

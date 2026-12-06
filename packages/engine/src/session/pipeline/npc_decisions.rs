@@ -674,6 +674,45 @@ fn select_stream_error<E>(
     }
 }
 
+/// 测试适配器：并行评估密封的 NPC 策略，且不修改权威状态。
+///
+/// 每账户在同一并行任务中恢复策略并计算决策；结果按账户规范顺序聚合，
+/// 因此错误选择稳定，且局部结果不会提前逃逸。每账户 RNG 不依赖调度顺序。
+#[cfg(test)]
+pub(in crate::session) fn run_npc_decisions(
+    snapshot: Arc<DecisionSnapshot>,
+    config: &crate::GameConfig,
+) -> Result<NpcDecisionSourceOutput, NpcDecisionSourceError> {
+    let mut outputs = Vec::with_capacity(snapshot.due_npc_ids().len());
+    let compute =
+        crate::compute::ComputeContext::shared_default().expect("测试适配器默认上下文初始化失败");
+    stream_npc_decisions(snapshot, config, &compute, |result| {
+        outputs.push(result.output);
+        Ok::<_, std::convert::Infallible>(())
+    })
+    .map_err(|error| match error {
+        NpcDecisionStreamError::Decision(error) => error,
+        NpcDecisionStreamError::Consumer(never) => match never {},
+    })?;
+    outputs.sort_by_key(|output| output.accounts[0].account());
+    let mut accounts = Vec::with_capacity(outputs.len());
+    let mut intents = Vec::new();
+    for mut output in outputs {
+        accounts.append(&mut output.accounts);
+        intents.append(&mut output.intents);
+    }
+    let account_ids = accounts
+        .iter()
+        .map(NpcDecisionAccountOutput::account)
+        .collect();
+    Ok(NpcDecisionSourceOutput {
+        #[cfg(test)]
+        account_ids,
+        accounts,
+        intents,
+    })
+}
+
 #[cfg(test)]
 mod common_account_stream_contract_tests {
     use super::{stream_npc_account_tasks_with, AccountId, Arc, NpcDecisionStreamError};
@@ -713,43 +752,4 @@ mod common_account_stream_contract_tests {
             assert!(matches!(result, Err(NpcDecisionStreamError::Consumer(id)) if id == ids[0]));
         }
     }
-}
-
-/// 测试适配器：并行评估密封的 NPC 策略，且不修改权威状态。
-///
-/// 每账户在同一并行任务中恢复策略并计算决策；结果按账户规范顺序聚合，
-/// 因此错误选择稳定，且局部结果不会提前逃逸。每账户 RNG 不依赖调度顺序。
-#[cfg(test)]
-pub(in crate::session) fn run_npc_decisions(
-    snapshot: Arc<DecisionSnapshot>,
-    config: &crate::GameConfig,
-) -> Result<NpcDecisionSourceOutput, NpcDecisionSourceError> {
-    let mut outputs = Vec::with_capacity(snapshot.due_npc_ids().len());
-    let compute =
-        crate::compute::ComputeContext::shared_default().expect("测试适配器默认上下文初始化失败");
-    stream_npc_decisions(snapshot, config, &compute, |result| {
-        outputs.push(result.output);
-        Ok::<_, std::convert::Infallible>(())
-    })
-    .map_err(|error| match error {
-        NpcDecisionStreamError::Decision(error) => error,
-        NpcDecisionStreamError::Consumer(never) => match never {},
-    })?;
-    outputs.sort_by_key(|output| output.accounts[0].account());
-    let mut accounts = Vec::with_capacity(outputs.len());
-    let mut intents = Vec::new();
-    for mut output in outputs {
-        accounts.append(&mut output.accounts);
-        intents.append(&mut output.intents);
-    }
-    let account_ids = accounts
-        .iter()
-        .map(NpcDecisionAccountOutput::account)
-        .collect();
-    Ok(NpcDecisionSourceOutput {
-        #[cfg(test)]
-        account_ids,
-        accounts,
-        intents,
-    })
 }

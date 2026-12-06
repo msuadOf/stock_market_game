@@ -92,8 +92,8 @@ export type SaveSlot = {
    */
   receipt_watermark: number;
   /**
-   * 保留历史链（B2：日结冻结的不可变日快照——全部保留（ADR-0034）；
-   * serde 按值（`Arc` 为进程内共享形态））。
+   * 日结后的开市状态索引；历史行情只保留日 K，不保留已结束日的分钟桶。
+   * serde 按值（`Arc` 为进程内共享形态）。
    */
   retained_market_days: Array<SharedRetainedDay>;
   /**

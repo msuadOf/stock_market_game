@@ -103,7 +103,7 @@ impl DrivePort for Probe {
             return Err(self.session.game_mut().poison_runtime_step(failure));
         }
         let frame = self.session.step_frame()?;
-        self.time = self.time + self.tick_cost;
+        self.time += self.tick_cost;
         Ok(frame)
     }
     fn stage_tick_batch(&mut self, batch: TickBatch) -> Result<(), Self::Error> {
@@ -153,11 +153,14 @@ fn 失败之后只使用冻结成功前缀且保持真正首错() {
         PausePreferences::default(),
     );
     let Err(CycleError::Advance {
-        source: SessionError::Step(StepFatal::InvariantViolation { location, .. }),
+        source,
         unpublished,
     }) = result
     else {
         panic!("应保留真正首错，收到 {result:?}");
+    };
+    let SessionError::Step(StepFatal::InvariantViolation { location, .. }) = *source else {
+        panic!("应保留真正首错，收到 {source:?}");
     };
     assert_eq!(location, "runner.test");
     assert_eq!(unpublished, None, "冻结成功前缀已经交接");
@@ -272,7 +275,9 @@ fn 共同完成阶段暂停重置采样而失败保留最后采样() {
         3,
         later,
         Err(CycleError::Advance {
-            source: SessionError::InvalidSave(crate::ValidationFault::bare(1294)),
+            source: Box::new(SessionError::InvalidSave(crate::ValidationFault::bare(
+                1294,
+            ))),
             unpublished: None,
         }),
     );

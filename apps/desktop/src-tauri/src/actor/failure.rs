@@ -67,7 +67,7 @@ impl<R: Runtime> SessionActor<R> {
             events: [],
         };
         if recoverable {
-            self.delivery.stage(Packet::Failure(payload));
+            self.delivery.stage(Packet::Failure(Box::new(payload)));
         } else {
             self.delivery.stage_terminal(payload);
         }

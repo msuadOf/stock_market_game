@@ -88,7 +88,11 @@ pub fn pal_case(case: u32) -> u32 {
             assert!(matches!(h.join(), Err(RawJoinFailure::Panicked(f)) if f.thread_id == id));
             #[cfg(target_family = "wasm")]
             {
-                assert_eq!(Platform::poll(), None, "有 join owner 的 panic 不得升级为整池故障");
+                assert_eq!(
+                    Platform::poll(),
+                    None,
+                    "有 join owner 的 panic 不得升级为整池故障"
+                );
                 let survivor = spawn(|| {});
                 assert!(survivor.join().is_ok(), "本地 panic 后池必须继续执行任务");
             }
@@ -150,7 +154,7 @@ pub fn pal_case(case: u32) -> u32 {
         29 => thread_accepts_minimal_nonzero_stack(),
         30 => thread_successful_join_observes_tls_destruction(),
         31 => self_join(),
-        32..=35 => ordered_exit(case >= 34, case % 2 != 0),
+        32..=35 => ordered_exit(case >= 34, !case.is_multiple_of(2)),
         36 => interrupt_destructor(),
         37 => concurrent_reports(),
         38 => {
@@ -270,11 +274,14 @@ pub fn pal_case(case: u32) -> u32 {
         62 => worker_startup_receipt(),
         #[cfg(target_arch = "wasm32")]
         63 => {
-            use crate::thread_facade::{JoinFailureClass, WorkerDeath, WorkerDeathKind, WorkerHandle};
+            use crate::thread_facade::{
+                JoinFailureClass, WorkerDeath, WorkerDeathKind, WorkerHandle,
+            };
 
             let task = WorkerHandle::<()>::spawn("hard-trap".into(), || {
                 core::arch::wasm32::unreachable();
-            }).unwrap();
+            })
+            .unwrap();
             assert_eq!(
                 task.join().unwrap_err().class(),
                 JoinFailureClass::WorkerDied(WorkerDeath::new(WorkerDeathKind::HardTrap, 4)),
@@ -549,7 +556,11 @@ fn control_lost_during_report(joiner: bool) {
         fn probe_control_gap(wait_word: *mut u32, report_gate: *mut u32, root_published: *mut u32);
     }
     PAUSE_AT.store(4, Release);
-    let root = FaultRecord { code: FaultCode(19), thread_id: 42, cascade: 0 };
+    let root = FaultRecord {
+        code: FaultCode(19),
+        thread_id: 42,
+        cascade: 0,
+    };
     let gate = Arc::new(AtomicU32::new(0));
     let reporter_gate = gate.clone();
     let _reporter = spawn(move || {
@@ -557,13 +568,20 @@ fn control_lost_during_report(joiner: bool) {
         Platform::report(root);
     });
     let target = joiner.then(|| spawn(|| wait(&EXIT_GATE, 2)));
-    let word = target.as_ref().map_or_else(super::wasm_pool::probe_fault_word, |target| target.probe_wait_word());
+    let word = target
+        .as_ref()
+        .map_or_else(super::wasm_pool::probe_fault_word, |target| {
+            target.probe_wait_word()
+        });
     // Control 在实际 wait32 入队后放行报告者，在其发布 ROOT 后强制退场。
     unsafe { probe_control_gap(word, gate.as_ptr(), EXIT_GATE.as_ptr()) };
     if let Some(target) = target {
         assert_eq!(target.join(), Err(RawJoinFailure::WorldAborted(root)));
     } else {
-        assert_eq!(Platform::wait_while_healthy(Some(Duration::from_secs(60))), Ok(FutexWaitOutcome::Woken));
+        assert_eq!(
+            Platform::wait_while_healthy(Some(Duration::from_secs(60))),
+            Ok(FutexWaitOutcome::Woken)
+        );
         assert_eq!(Platform::poll(), Some(root));
     }
 }
@@ -582,10 +600,14 @@ fn worker_startup_receipt() {
     let ran = Arc::new(AtomicBool::new(false));
     let entered = ran.clone();
     let handle = Platform::submit(
-        RawThreadConfig { name: Some("late-ready".into()), stack_size: None },
+        RawThreadConfig {
+            name: Some("late-ready".into()),
+            stack_size: None,
+        },
         Box::new(move || entered.store(true, Release)),
         true,
-    ).unwrap();
+    )
+    .unwrap();
     let error = handle.wait_ready(Duration::from_millis(20)).unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::TimedOut);
     drop(handle);

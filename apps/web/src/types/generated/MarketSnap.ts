@@ -5,6 +5,9 @@ import type { Money } from "./Money";
  * 市场快照子结构（单股）。
  */
 export type MarketSnap = {
+  /**
+   * 当前市值／观察价；除权后当日无成交时为参考价，原始成交价由 SaveMarketSnap 保留。
+   */
   last_price: Money;
   last_close: Money;
   best_bid: Money | null;

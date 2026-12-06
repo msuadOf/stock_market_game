@@ -62,7 +62,9 @@ fn 唯一写权与半发布有限读取() {
 #[test]
 fn 遗弃写者不等待也不编造硬trap() {
     let record = TombstoneRecord::new();
-    drop(record.try_claim(header()).expect("首个写者"));
+    {
+        let _writer = record.try_claim(header()).expect("首个写者");
+    }
     assert_eq!(record.read(), TombstoneRead::Writing);
     assert!(record.try_claim(header()).is_none());
 }
