@@ -34,7 +34,7 @@ function renderError(error: HostFailure | string, returningToStartup = false, me
     Button: ({ children, onClick }: { children: React.ReactNode; onClick: () => void }) => React.createElement("button", { onClick }, children),
     error, returningToStartup, startupTarget, startupReturnError: null, notice: null,
     memoryHandoverPanel, MemoryHandoverPanel: () => React.createElement("div", null, "不应显示交接面板"),
-    ready: false, hostBaselineReady: false, hasSnapshot: false,
+    ready: false, hostBaselineReady: false, hasSnapshot: false, snapshotTick: undefined, snapshotGeneration: null,
     selectHost: forbidden, handleNewGame: forbidden, recoverFromFile: forbidden,
     window: { location: { reload: forbidden } },
   };
