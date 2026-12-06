@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 
 import {
   browserArgs, browserCompileArgs, buildBrowserCompile, buildBrowserPackage, buildNative,
-  loadBrowserEnvironment, nativeArgs, validateBrowserBuildReceipt, validateNativeBuildReceipt,
+  buildNativePrepare, nativeArgs, nativePrepareArgs, loadBrowserEnvironment,
+  validateBrowserBuildReceipt, validateNativeBuildReceipt,
 } from "./libos-build-end-to-end.mjs";
 import { exactJson, sha } from "./libos-collect-performance.mjs";
 
@@ -24,6 +25,13 @@ async function tempRoot(t) {
   return root;
 }
 
+async function prepareNativeFixture(root, deps = {}) {
+  await buildNativePrepare(root, 1, { source: async () => sourceSha256,
+    execute: async ({ env }) => {
+      await mkdir(path.join(env.CARGO_TARGET_DIR, "release"), { recursive: true });
+    }, ...deps });
+}
+
 function nativeReceipt(root) {
   return { args: nativeArgs(2), toolchain: "nightly-2026-09-05", rustc,
     sourceSha256, nativeSha256, root };
@@ -38,6 +46,19 @@ function browserReceipt(root, overrides = {}) {
 function browserMetadata(overrides = {}) {
   return { provenance: { sourceSha256, wasmSha256, glueSha256, ...overrides } };
 }
+
+test("Native workflow 依次执行两个独立受预算监督的构建阶段", async () => {
+  const workflow = await readFile(new URL("../../.github/workflows/libos-performance.yml", import.meta.url), "utf8");
+  const prepareIndex = workflow.indexOf("libos-build-end-to-end.mjs native-prepare");
+  const nativeIndex = workflow.indexOf("libos-build-end-to-end.mjs native ");
+  assert.ok(prepareIndex >= 0 && nativeIndex > prepareIndex, "Native 必须先预编译再完成最终 binary");
+  for (const index of [prepareIndex, nativeIndex]) {
+    const step = workflow.slice(workflow.lastIndexOf("      - name:", index), index);
+    assert.match(step, /libos-remaining-budget\.mjs "\$LIBOS_PERF_DEADLINE"/);
+    assert.match(step, /run-long-validation\.mjs "\$remaining" --/);
+  }
+  assert.doesNotMatch(workflow, /run-long-validation\.mjs 300000 --/);
+});
 
 test("Native 构建收据拒绝参数、源码、制品和工具链漂移", () => {
   const root = "/repo";
@@ -55,8 +76,71 @@ test("Native 构建收据拒绝参数、源码、制品和工具链漂移", () =
   }
 });
 
+test("Native 预编译只构建 server library，最终阶段复用目标目录", async (t) => {
+  const root = await tempRoot(t);
+  const target = path.join(root, ".tmp/libos-perf-target/native");
+  const server = path.join(target, "release/server");
+  const commands = [];
+  const execute = async (command) => {
+    commands.push(command);
+    assert.equal(command.command, "cargo");
+    assert.deepEqual(command.args, commands.length === 1 ? nativePrepareArgs(2) : nativeArgs(2));
+    assert.equal(command.env.CARGO_TARGET_DIR, target);
+    await mkdir(path.dirname(server), { recursive: true });
+    if (commands.length === 2) await writeFile(server, "server");
+  };
+  const prepared = await buildNativePrepare(root, 2, { source: async () => sourceSha256, execute });
+  assert.equal(prepared.targetDirectory, target);
+  const result = await buildNative(root, 2, { source: async () => sourceSha256, execute, rustc: async () => rustc });
+  assert.deepEqual(result, { server, receiptPath: `${server}.libos-build.json` });
+  assert.equal(commands.length, 2);
+  const prepareReceipt = JSON.parse(await readFile(prepared.receiptPath, "utf8"));
+  assert.deepEqual(prepareReceipt, {
+    args: nativePrepareArgs(2), toolchain: "nightly-2026-09-05", sourceSha256, targetDirectory: target,
+  });
+  const receipt = JSON.parse(await readFile(result.receiptPath, "utf8"));
+  assert.deepEqual(receipt, {
+    args: nativeArgs(2), toolchain: "nightly-2026-09-05", rustc, sourceSha256, nativeSha256: sha("server"),
+  });
+});
+
+test("Native 预编译期间源码变化时拒绝发布阶段收据", async (t) => {
+  const root = await tempRoot(t);
+  let captures = 0;
+  await assert.rejects(() => buildNativePrepare(root, 1, {
+    source: async () => ++captures === 1 ? sourceSha256 : "e".repeat(64),
+    execute: async () => {},
+  }), /构建期间源码改变/);
+  await assert.rejects(() => readFile(path.join(root, ".tmp/libos-perf-target/native/.libos-native-prepare.json")), { code: "ENOENT" });
+});
+
+test("Native 最终阶段要求预编译收据并校验参数、工具链、目标目录和源码", async (t) => {
+  const root = await tempRoot(t);
+  await assert.rejects(() => buildNative(root, 1, { source: async () => sourceSha256 }), /预编译阶段收据/);
+  await prepareNativeFixture(root);
+  const receiptPath = path.join(root, ".tmp/libos-perf-target/native/.libos-native-prepare.json");
+  const valid = JSON.parse(await readFile(receiptPath, "utf8"));
+  for (const [mutate, pattern] of [
+    [(receipt) => { receipt.args = [...receipt.args, "--wrong"]; }, /参数/],
+    [(receipt) => { receipt.toolchain = "stable"; }, /工具链/],
+    [(receipt) => { receipt.targetDirectory = path.join(root, "wrong-target"); }, /目标目录/],
+    [(receipt) => { receipt.sourceSha256 = "e".repeat(64); }, /源码/],
+  ]) {
+    const receipt = structuredClone(valid);
+    mutate(receipt);
+    await writeFile(receiptPath, JSON.stringify(receipt));
+    let calls = 0;
+    await assert.rejects(() => buildNative(root, 1, {
+      source: async () => sourceSha256,
+      execute: async () => { calls++; },
+    }), pattern);
+    assert.equal(calls, 0);
+  }
+});
+
 test("Native 构建拒绝覆盖既有收据，且不启动构建", async (t) => {
   const root = await tempRoot(t);
+  await prepareNativeFixture(root);
   const target = path.join(root, ".tmp/libos-perf-target/native/release");
   await mkdir(target, { recursive: true });
   await writeFile(path.join(target, "server.libos-build.json"), "existing");
@@ -70,6 +154,7 @@ test("Native 构建拒绝覆盖既有收据，且不启动构建", async (t) => 
 
 test("Native 构建拒绝覆盖既有输出制品", async (t) => {
   const root = await tempRoot(t);
+  await prepareNativeFixture(root);
   const target = path.join(root, ".tmp/libos-perf-target/native/release");
   await mkdir(target, { recursive: true });
   await writeFile(path.join(target, "server"), "existing-server");
@@ -83,6 +168,7 @@ test("Native 构建拒绝覆盖既有输出制品", async (t) => {
 
 test("Native 构建期间源码变化时拒绝发布收据", async (t) => {
   const root = await tempRoot(t);
+  await prepareNativeFixture(root);
   let calls = 0;
   await assert.rejects(() => buildNative(root, 1, {
     source: async () => ++calls === 1 ? sourceSha256 : "e".repeat(64),

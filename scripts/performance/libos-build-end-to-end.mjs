@@ -22,6 +22,7 @@ export { TARGET_FEATURES, TOOLCHAIN };
 export const NATIVE_FEATURE = "host-parity";
 export const PERFORMANCE_TARGET_DIR = ".tmp/libos-perf-target";
 export const BROWSER_COMPILE_RECEIPT = ".libos-browser-compile.json";
+export const NATIVE_PREPARE_RECEIPT = ".libos-native-prepare.json";
 const BROWSER_ENVIRONMENT = ".tmp/libos-perf-target/browser-environment";
 const execFileAsync = promisify(execFile);
 const NATIVE_SOURCES = ["Cargo.toml", "Cargo.lock", ".cargo", "rust-toolchain.toml", "apps/server", "packages"];
@@ -32,6 +33,11 @@ export async function nativeSource(root) {
 
 export function nativeArgs(jobs) {
   return [`+${TOOLCHAIN}`, "build", "--locked", "--release", "-p", "server", "--bin", "server",
+    "--features", NATIVE_FEATURE, "--jobs", String(jobs)];
+}
+
+export function nativePrepareArgs(jobs) {
+  return [`+${TOOLCHAIN}`, "build", "--locked", "--release", "-p", "server", "--lib",
     "--features", NATIVE_FEATURE, "--jobs", String(jobs)];
 }
 
@@ -104,21 +110,45 @@ function validateJobs(jobs) {
     "请指定有效的 Cargo jobs 数");
 }
 
+export async function buildNativePrepare(root, jobs, deps = {}) {
+  validateJobs(jobs);
+  const source = deps.source ?? (() => nativeSource(root));
+  const execute = deps.execute ?? executeBuildCommand;
+  const sourceSha256 = await source(root);
+  const targetDir = path.join(root, PERFORMANCE_TARGET_DIR, "native");
+  const receiptPath = path.join(targetDir, NATIVE_PREPARE_RECEIPT);
+  await assertAbsent(path.join(targetDir, "release/server"));
+  await assertAbsent(`${path.join(targetDir, "release/server")}.libos-build.json`);
+  await assertAbsent(receiptPath);
+  const args = nativePrepareArgs(jobs);
+  await execute({ command: "cargo", args, cwd: root, env: { CARGO_TARGET_DIR: targetDir } });
+  assert.equal(await source(root), sourceSha256, "Native 构建期间源码改变");
+  await writeReceipt(receiptPath, { args, toolchain: TOOLCHAIN, sourceSha256, targetDirectory: targetDir });
+  return { targetDirectory: targetDir, receiptPath };
+}
+
 export async function buildNative(root, jobs, deps = {}) {
   validateJobs(jobs);
   const source = deps.source ?? (() => nativeSource(root));
   const execute = deps.execute ?? executeBuildCommand;
   const readRustc = deps.rustc ?? (() => execFileSync("rustc", [`+${TOOLCHAIN}`, "--version", "--verbose"],
     { cwd: root, encoding: "utf8" }));
-  const sourceSha256 = await source(root);
   const targetDir = path.join(root, PERFORMANCE_TARGET_DIR, "native");
+  const prepareReceiptPath = path.join(targetDir, NATIVE_PREPARE_RECEIPT);
+  let prepareReceipt;
+  try { prepareReceipt = JSON.parse(await readFile(prepareReceiptPath, "utf8")); }
+  catch (error) { throw new Error(`缺少 Native 预编译阶段收据：${error.message}`, { cause: error }); }
+  assert.deepEqual(prepareReceipt.args, nativePrepareArgs(jobs), "Native 预编译阶段参数不匹配");
+  assert.equal(prepareReceipt.toolchain, TOOLCHAIN, "Native 预编译阶段工具链不匹配");
+  assert.equal(prepareReceipt.targetDirectory, targetDir, "Native 预编译阶段目标目录不匹配");
+  const sourceSha256 = await source(root);
+  assert.equal(sourceSha256, prepareReceipt.sourceSha256, "Native 预编译阶段不是当前源码");
   const args = nativeArgs(jobs);
   const server = path.join(targetDir, "release/server");
   const receiptPath = `${server}.libos-build.json`;
   await assertAbsent(server);
   await assertAbsent(receiptPath);
-  await execute({ command: "cargo", args, cwd: root,
-    env: { CARGO_TARGET_DIR: targetDir } });
+  await execute({ command: "cargo", args, cwd: root, env: { CARGO_TARGET_DIR: targetDir } });
   assert.equal(await source(root), sourceSha256, "Native 构建期间源码改变");
   const rustc = await readRustc(root);
   const nativeSha256 = sha(await readFile(server));
@@ -291,8 +321,9 @@ export async function buildBrowserPackage(root, jobs, deps = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [side, rawJobs] = process.argv.slice(2);
-    const builders = { native: buildNative, "browser-compile": buildBrowserCompile, "browser-package": buildBrowserPackage };
-    assert.ok(Object.hasOwn(builders, side), "用法：libos-build-end-to-end.mjs <native|browser-compile|browser-package> <jobs>");
+    const builders = { "native-prepare": buildNativePrepare, native: buildNative,
+      "browser-compile": buildBrowserCompile, "browser-package": buildBrowserPackage };
+    assert.ok(Object.hasOwn(builders, side), "用法：libos-build-end-to-end.mjs <native-prepare|native|browser-compile|browser-package> <jobs>");
     const jobs = Number(rawJobs);
     validateJobs(jobs);
     const root = path.resolve(import.meta.dirname, "../..");

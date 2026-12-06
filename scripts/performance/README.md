@@ -90,6 +90,12 @@ WS5 文档中的 16 核绑核是历史 self-hosted 口径，本 GitHub-hosted wo
 `libos-build-end-to-end.mjs` 用同一锁定 `nightly-2026-09-05` 构建 Native `host-parity`
 Server 与默认 features 的产品 shared-memory WASM，并写入绑定源码、工具链和制品摘要的构建收据。
 Browser 不使用 verification-harness；Native 的单步控制端点只存在于独立性能制品，不进入分发 Server。
+Native 构建分为 `native-prepare` 与 `native` 两个各自受 300000ms supervisor 约束的步骤：前者以锁定
+release 参数在同一 target directory 预编译依赖与 server library，阶段收据只记录 `args`、`toolchain`、
+`sourceSha256` 和 `targetDirectory`；后者复用该目录完成最终 server binary，并校验预编译收据的参数、工具链、
+目标目录与源码一致。两阶段各自在构建前后检查源码漂移，最终仍发布原有 `.libos-build.json` 合同
+（`args`、`toolchain`、`rustc`、`sourceSha256`、`nativeSha256`），不记录 WASM/glue。两阶段不引入持久缓存，
+不改变 release profile 或 `host-parity` features。
 Browser 构建分为 `browser-compile` 与 `browser-package` 两个各自受 300000ms supervisor 约束的步骤：前者用锁定
 toolchain 和一次性私有 sysroot 编译 Cargo 目标库并写阶段收据，后者用 `wasm-pack` 包装与
 `wasm-opt` 优化，且复用前一阶段相同的 target directory 与 sysroot。包装阶段校验目标库摘要和 mtime 未变化，
@@ -107,6 +113,8 @@ ROOT="$PWD"
 CPU_SET="$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status)"
 test -n "$CPU_SET"
 CARGO_BUILD_JOBS=4
+node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" \
+  node scripts/performance/libos-build-end-to-end.mjs native-prepare "$CARGO_BUILD_JOBS"
 node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" \
   node scripts/performance/libos-build-end-to-end.mjs native "$CARGO_BUILD_JOBS"
 node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" \
