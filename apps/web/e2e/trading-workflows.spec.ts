@@ -16,6 +16,7 @@ type E2EGlobal = typeof globalThis & {
 async function expectEngineReady(page: Page): Promise<void> {
   await expect(page.locator(".app-root")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".app-error")).toHaveCount(0);
+  await expect(page.locator(".app-root")).toHaveAttribute("data-engine-ready", "true");
   await page.waitForFunction(() => Boolean((globalThis as E2EGlobal).__STOCK_GAME_E2E__));
   await expect(page.locator(".app-root")).toHaveAttribute("data-game-tick", "0");
 }
@@ -115,6 +116,12 @@ test("09:20–09:25 的集合竞价委托不可撤销且继续冻结", async ({ 
 test("连续竞价展示活动委托冻结，并明确拒绝资金不足的买单", async ({ page }, testInfo) => {
   await openGame(page);
   await advanceToTick(page, 31);
+  await expect.poll(async () => {
+    const raw = await readQuickArchive(page);
+    if (!raw?.startsWith("gzip:")) return null;
+    const slot = JSON.parse(gunzipSync(Buffer.from(raw.slice(5), "base64")).toString("utf8")) as { snapshot?: { tick?: number } };
+    return slot.snapshot?.tick ?? null;
+  }).toBe(30);
   const savedArchive = await readQuickArchive(page);
   if (!savedArchive?.startsWith("gzip:")) throw new Error("缺少可读取的日终快速槽存档");
   const archive = JSON.parse(gunzipSync(Buffer.from(savedArchive.slice("gzip:".length), "base64")).toString("utf8")) as {
@@ -198,6 +205,12 @@ test("日内不写档，日终委托失效后存档经刷新读档保留资金�
   const savedCash = await availableCash(page).innerText();
   const positions = page.locator("#section-positions tbody");
   const savedPositions = normalizeVisibleText(await positions.innerText());
+  await expect.poll(async () => {
+    const raw = await readQuickArchive(page);
+    if (!raw?.startsWith("gzip:")) return null;
+    const slot = JSON.parse(gunzipSync(Buffer.from(raw.slice(5), "base64")).toString("utf8")) as { snapshot?: { tick?: number } };
+    return slot.snapshot?.tick ?? null;
+  }).toBe(30);
   const archived = await readQuickArchive(page);
   expect(archived).toMatch(/^gzip:/);
   await advanceToTick(page, 32);
@@ -232,6 +245,12 @@ test("LocalStorage 存档容量不足时日终快速槽仍可写入并在刷新�
   await advanceToTick(page, 31);
   await expect(page.locator(".notice")).toContainText("日终存档已更新");
   await expect(page.locator(".notice")).not.toContainText("失败");
+  await expect.poll(async () => {
+    const raw = await readQuickArchive(page);
+    if (!raw?.startsWith("gzip:")) return null;
+    const slot = JSON.parse(gunzipSync(Buffer.from(raw.slice(5), "base64")).toString("utf8")) as { snapshot?: { tick?: number } };
+    return slot.snapshot?.tick ?? null;
+  }).toBe(30);
   await page.reload();
   await expectEngineReady(page);
   await page.getByRole("button", { name: "游戏与存档" }).click();

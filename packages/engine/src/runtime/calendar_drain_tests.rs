@@ -289,9 +289,8 @@ fn reopen_partial_desk_start_preserves_prior_day_end_and_joins_without_replaying
     world.set_civil_date(CivilDate::from_iso("2030-01-03").unwrap());
     let (disconnected, receiver) = std::sync::mpsc::channel();
     drop(receiver);
-    let healthy = world.swap_desk_sender_for_test(1, disconnected);
+    world.swap_desk_sender_for_test(1, disconnected);
     let result = world.run_ticks(1);
-    world.swap_desk_sender_for_test(1, healthy);
     let error = result.expect_err("复市第一股真实Start已发送后，第二股真实send断连");
     assert!(matches!(error, RuntimeError::SendFailed { ref detail }
         if detail.contains("DeskMsg::Start(tick=13) 广播失败（部已退出）")

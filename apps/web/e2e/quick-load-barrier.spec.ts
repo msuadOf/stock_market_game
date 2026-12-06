@@ -5,33 +5,18 @@ import { readQuickArchive } from "./quick-archive.ts";
 test.setTimeout(10_000);
 
 async function preparePendingWrite(page: Page) {
-  // 仅在验收页面延迟原生 gzip 前的流；不替换档案、引擎或 IndexedDB 输出。
+  // 归档写入发生在独立 Worker；通过同源 BroadcastChannel 延迟真实写入，不替换档案或 IndexedDB 输出。
   await page.addInitScript({ content: `(() => {
-    const NativeCompression = CompressionStream;
-    let armed = false, entered = false, release = null;
-    const control = {
-      arm() { armed = true; entered = false; },
-      entered() { return entered; },
+    const channel = new BroadcastChannel("stock-game-save-write-test");
+    let stage = null;
+    channel.onmessage = event => { if (event.data?.type === "entered") stage = event.data.stage; };
+    globalThis.__STOCK_GAME_SAVE_WRITE_TEST__ = {
+      arm() { stage = null; channel.postMessage({ type: "arm" }); },
+      entered() { return stage !== null; },
+      compressed() { return stage === "compressed"; },
       release(fail) {
-        if (release === null) throw new Error("没有正在等待的压缩写入");
-        release(fail);
-      }
-    };
-    globalThis.__STOCK_GAME_SAVE_WRITE_TEST__ = control;
-    globalThis.CompressionStream = class {
-      constructor(format) {
-        const native = new NativeCompression(format);
-        const gate = new TransformStream({ async transform(chunk, controller) {
-          if (armed) {
-            armed = false; entered = true;
-            const fail = await new Promise(resolve => { release = resolve; });
-            release = null;
-            if (fail) throw new Error("验收压缩写入失败");
-          }
-          controller.enqueue(chunk);
-        }});
-        this.writable = gate.writable;
-        this.readable = gate.readable.pipeThrough(native);
+        if (stage === null) throw new Error("没有正在等待的压缩写入");
+        channel.postMessage({ type: "release", fail });
       }
     };
   })();` });
@@ -46,9 +31,12 @@ async function preparePendingWrite(page: Page) {
     return slot.snapshot.tick;
   }).toBe(0);
   const previous = await readQuickArchive(page);
+  await page.evaluate(`globalThis.__STOCK_GAME_E2E__.advanceToTick(30)`);
+  await expect(page.locator(".app-root")).toHaveAttribute("data-game-tick", "30");
   await page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.arm()`);
   await page.evaluate(`globalThis.__STOCK_GAME_E2E__.advanceToTick(31)`);
   await expect.poll(() => page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.entered()`)).toBe(true);
+  await expect.poll(() => page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.compressed()`)).toBe(true);
   expect(await readQuickArchive(page)).toBe(previous);
   await page.getByRole("button", { name: "游戏与存档", exact: true }).click();
   await page.getByRole("button", { name: "读取本地进度", exact: true }).click();
@@ -72,7 +60,7 @@ test("读档等待的真实压缩写入失败时保留当前局与上一有效�
   const previous = await preparePendingWrite(page);
   await expect(page.locator(".notice")).toContainText("正在读取日终快速存档");
   await page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.release(true)`);
-  await expect(page.locator(".notice")).toHaveText("读取日终存档失败：浏览器快速槽更新失败：写入浏览器存档失败：验收压缩写入失败");
-  await expect(page.locator(".app-root")).toHaveAttribute("data-game-tick", "31");
+  await expect(page.getByRole("status").filter({ hasText: "读取日终存档失败" })).toHaveText(/^读取日终存档失败：日终归档 \d+ 写入失败：写入浏览器存档失败：验收压缩写入失败$/);
+  await expect(page.locator(".app-error")).toHaveAttribute("data-game-tick", "31");
   expect(await readQuickArchive(page)).toBe(previous);
 });

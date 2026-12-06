@@ -209,6 +209,7 @@ export function workerPausePreferenceRequest(
 
 export interface WorkerE2EHost {
   stepOnceForE2E(): Promise<number>;
+  endCivilForE2E(): Promise<void>;
   authorityContractForE2E(): Promise<readonly unknown[]>;
   authorityContractExtensionForE2E(id: string): Promise<unknown>;
 }
@@ -1194,6 +1195,13 @@ export function createWorkerHost(
           requireWritableAuthority();
           assertWorkerE2EStepAllowed(import.meta.env.MODE === "e2e", options.enableE2EStepping === true);
           return currentResult(() => stepWorkerOnce(requests, requests.nextRequestId(), currentGeneration));
+        },
+        async endCivilForE2E() {
+          requireWritableAuthority();
+          assertWorkerE2EStepAllowed(import.meta.env.MODE === "e2e", options.enableE2EStepping === true);
+          const requestedGeneration = currentGeneration;
+          await requests.request({ type: "endCivilDay", requestId: requests.nextRequestId(), generation: requestedGeneration }, "civilDayEnded");
+          if (disposed || closing || currentGeneration !== requestedGeneration) throw new Error("Worker 日界响应属于已过期或已销毁 generation");
         },
         async submitIntent(intent) {
           requireWritableAuthority();

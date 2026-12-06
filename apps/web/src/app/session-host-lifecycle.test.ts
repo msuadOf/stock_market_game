@@ -61,7 +61,7 @@ function fixture(overrides: Partial<FixturePorts> = {}) {
     isDocumentHidden: () => true, getQuickArchive: () => ({ load: async () => { calls.push("read"); return null; } }),
     setActiveSetup: () => { calls.push("setup"); }, configureMarketTiming: () => { calls.push("timing"); }, setStartDateDraft: () => {}, setPriceCageEnabledDraft: () => {},
     setFloatAllocationDraft: () => {}, setInitialAllocation: () => {},
-    setDeliveryModes: () => {}, setDeliveryModeState: () => {}, setNotice: (value) => calls.push(value), setReady: () => { calls.push("ready"); },
+    setDeliveryModes: () => {}, setDeliveryModeState: () => {}, setNotice: (value) => calls.push(value), pendingSessionNoticeRef: { current: null }, setReady: () => { calls.push("ready"); },
     onSpawnFailure: () => { calls.push("spawn-failure"); },
     setError: (value) => { calls.push(typeof value === "string" ? value : `${value.message} ${value.cause instanceof Error ? value.cause.message : String(value.cause)}`); }, onRunning: (value) => { calls.push(`running:${value}`); }, onAutoTriggered: () => {}, ...overrides,
   };
@@ -74,6 +74,17 @@ test("SessionHostLifecycle 先校验环境和读取，再创建/注册/启动；
   assert.equal(f.ports.hostRef.current, f.host);
   let reads = 0; await f.source.read(async () => { reads++; return null; }); assert.equal(reads, 0);
 });
+test("新局成功通知保留到新宿主就绪后发布，并与初始化进度分开", { timeout: 10000 }, async () => {
+  const f = fixture();
+  f.ports.pendingSessionNoticeRef.current = "已按 2031-01-01 创建新模拟会话";
+  await f.runtime.start();
+  assert.equal(f.ports.pendingSessionNoticeRef.current, null);
+  const noticeIndex = f.calls.indexOf("已按 2031-01-01 创建新模拟会话");
+  assert.ok(noticeIndex >= 0, "新宿主就绪后必须发布待确认的新局通知");
+  assert.ok(f.calls.indexOf("ready") < noticeIndex, "业务成功通知必须在 setReady(true) 后发布");
+  await f.runtime.dispose();
+});
+
 test("新局在同一宿主开跑前取得真实分配，读档不查询初始分配", { timeout: 10000 }, async () => {
   const f = fixture({ setInitialAllocation: (value) => { f.calls.push(value === null ? "clear-allocation" : "show-allocation"); } });
   f.host.initialAllocation = async () => { f.calls.push("query-allocation"); return { stocks: [] }; };
@@ -393,7 +404,7 @@ test("G20：无存档新局使用熵端口，E2E固定seed与读档seed不消耗
     if (mode === "save") { f.ports.startupTarget = { kind: "remote", baseUrl: "http://localhost" }; f.source.select({ ...commandDayEndArchiveFixture(), seed: "9007199254740993" }); }
     f.ports.createHost = async (_setup, seed) => { seen = seed; return f.host; };
     if (mode === "e2e") {
-      Object.assign(f.host, { stepOnceForE2E: async () => 0 });
+      Object.assign(f.host, { stepOnceForE2E: async () => 0, endCivilForE2E: async () => {} });
       f.host.tick = () => 0;
       Object.assign(globalThis, { window: {} });
     }
@@ -405,7 +416,7 @@ test("G20：无存档新局使用熵端口，E2E固定seed与读档seed不消耗
 
 test("E2E snapshot bridge读取Redux当前快照，不读取宿主缓存快照", { timeout: 10_000 }, async () => {
   const f = fixture({ TRADING_E2E_MODE: true });
-  Object.assign(f.host, { stepOnceForE2E: async () => 0 });
+  Object.assign(f.host, { stepOnceForE2E: async () => 0, endCivilForE2E: async () => {} });
   f.host.tick = () => 0;
   const previousWindow = (globalThis as typeof globalThis & { window?: unknown }).window;
   Object.assign(globalThis, { window: {} });
