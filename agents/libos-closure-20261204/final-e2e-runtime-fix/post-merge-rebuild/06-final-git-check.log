@@ -1,0 +1,21 @@
+captured_at=2026-12-07T05:23:23+08:00
+branch=dev
+head=88fb8943f204ef39faf93289f69e065938c35f05
+
+[git diff --name-only]
+
+[git diff --cached --name-only]
+
+[git status --short --untracked-files=no]
+
+[git diff --check]
+exit_code=0
+
+[evidence files]
+total 60
+-rw-rw-r-- 1 baiyifan baiyifan  9592 Dec  7 05:16 01-preflight.log
+-rw-rw-r-- 1 baiyifan baiyifan 28842 Dec  7 05:21 02-frontend-rebuild.log
+-rw-rw-r-- 1 baiyifan baiyifan  1998 Dec  7 05:21 03-post-rebuild-artifacts.log
+-rw-rw-r-- 1 baiyifan baiyifan  1285 Dec  7 05:22 04-quick-load-barrier.log
+-rw-rw-r-- 1 baiyifan baiyifan  1185 Dec  7 05:23 05-new-game-e2e.log
+-rw-rw-r-- 1 baiyifan baiyifan   245 Dec  7 05:23 06-final-git-check.log

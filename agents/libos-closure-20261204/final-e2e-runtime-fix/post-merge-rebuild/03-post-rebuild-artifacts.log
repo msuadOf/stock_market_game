@@ -1,0 +1,35 @@
+captured_at=2026-12-07T05:21:59+08:00
+head=88fb8943f204ef39faf93289f69e065938c35f05
+
+[post-rebuild artifact timestamps]
+2026-12-07 05:21:27.901524303 +0800 1062 apps/web/wasm-pkg/LICENSE
+2026-12-07 05:21:27.901198683 +0800 502 apps/web/wasm-pkg/package.json
+2026-12-07 05:21:27.902931442 +0800 2985 apps/web/wasm-pkg/verified-restore-capability.json
+2026-12-07 05:21:27.901770641 +0800 353 apps/web/wasm-pkg/wasm-build-provenance.json
+2026-12-07 05:21:27.900957095 +0800 19045905 apps/web/wasm-pkg/web_wasm_bg.wasm
+2026-12-07 05:21:27.900679537 +0800 8746 apps/web/wasm-pkg/web_wasm_bg.wasm.d.ts
+2026-12-07 05:21:27.900352076 +0800 21483 apps/web/wasm-pkg/web_wasm.d.ts
+2026-12-07 05:21:27.900073788 +0800 62136 apps/web/wasm-pkg/web_wasm.js
+2026-12-07 05:21:41.409575235 +0800 224 apps/web/dist
+2026-12-07 05:21:41.309343164 +0800 19045905 apps/web/dist/assets/web_wasm_bg-Bmg5UOC5.wasm
+
+[post-rebuild wasm-pkg sha256]
+e57d1f88b21c0b41859a0c884768d168a16bb9924c4681b3eddc6b83b32ad3c8  apps/web/wasm-pkg/LICENSE
+670c5b5a09edbdb042b47df5b216a0a1f4dfbfc25bec65c8123eead0e322c776  apps/web/wasm-pkg/package.json
+049185b3f607347176e1bc46552c911c0375f5feb49ab982a8c4750e6349808d  apps/web/wasm-pkg/verified-restore-capability.json
+7f15436a79e5e7e08df37dad1aa32de7651e0d845e5d95eacb88ec1bf815ae24  apps/web/wasm-pkg/wasm-build-provenance.json
+50382c955579015db76164a0788877f7d2d018a0c43e112eede56de39790f96b  apps/web/wasm-pkg/web_wasm_bg.wasm
+3be40a68dd134f60e17efffbb9393480c184812b655e92d74e2084b5d09ad995  apps/web/wasm-pkg/web_wasm_bg.wasm.d.ts
+b4cc85470b6e4c9b3e63a9b0daad100ce65cd4d9cea176bee1918cdbc37da8e9  apps/web/wasm-pkg/web_wasm.d.ts
+f2f30297c563b08254c47b1aafaf2db69998cd31053f936c6389f0649d61c4db  apps/web/wasm-pkg/web_wasm.js
+
+[post-rebuild dist wasm sha256]
+50382c955579015db76164a0788877f7d2d018a0c43e112eede56de39790f96b  apps/web/dist/assets/web_wasm_bg-Bmg5UOC5.wasm
+
+[source wasm-pkg equals dist wasm]
+cmp_exit_code=0
+
+[git diff --stat]
+
+[git diff --check]
+diff_check_exit_code=0

@@ -1,0 +1,9 @@
+{
+  "schema": "libos-end-to-end-budget-v1",
+  "gates": {
+    "throughputLossPct": 30,
+    "p50RisePct": 30,
+    "p95RisePct": 30,
+    "cpuPerTickRisePct": 30
+  }
+}

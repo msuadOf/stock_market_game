@@ -1,0 +1,671 @@
+started_at=2026-12-07T05:17:08+08:00
+working_directory=/data2/home/baiyifan/data1/stock_market_game
+command=PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH /tmp/node-v24.18.0-linux-x64/bin/node scripts/run-long-validation.mjs 300000 -- /tmp/node-v24.18.0-linux-x64/bin/node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm
+node=v24.18.0
+configured_jobs=8
+supervisor_deadline_ms=300000
+--- command output ---
+[frontend build] jobs=8; shared deadline=300000ms; output=/data1/baiyifan/workplace/stock_market_game/apps/web/dist
+[frontend build] pnpm install --frozen-lockfile
+Scope: all 2 workspace projects
+Already up to date
+Done in 408ms using pnpm v11.19.0
+[frontend build] wasm-pack build apps/web-wasm --target web --release --out-dir /data1/baiyifan/workplace/stock_market_game/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg
+[INFO]: 🎯  Checking for the Wasm target...
+[INFO]: 🌀  Compiling to Wasm...
+warning: explicit `package.readme` can be inferred
+  --> packages/libos/Cargo.toml:11:1
+   |
+11 | readme = "README.md"
+   | ^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `cargo::manual_readme` is set to `warn` by default
+help: consider removing `package.readme`
+warning: `libos` (manifest) generated 1 warning
+   Compiling compiler_builtins v0.1.160 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/compiler-builtins/compiler-builtins)
+   Compiling core v0.0.0 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/core)
+   Compiling libc v0.2.189
+   Compiling object v0.39.1
+   Compiling std v0.0.0 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/std)
+   Compiling proc-macro2 v1.0.106
+   Compiling unicode-ident v1.0.24
+   Compiling quote v1.0.46
+   Compiling wasm-bindgen-shared v0.2.122
+   Compiling rustversion v1.0.22
+   Compiling serde_core v1.0.228
+   Compiling autocfg v1.5.1
+   Compiling bumpalo v3.20.3
+   Compiling thiserror v2.0.18
+   Compiling serde v1.0.228
+   Compiling zmij v1.0.21
+   Compiling libos v0.1.0 (/data1/baiyifan/workplace/stock_market_game/packages/libos)
+   Compiling num-traits v0.2.19
+   Compiling termcolor v1.4.1
+   Compiling serde_json v1.0.150
+   Compiling engine v0.1.0 (/data1/baiyifan/workplace/stock_market_game/packages/engine)
+   Compiling wasm-bindgen v0.2.122
+   Compiling syn v2.0.118
+   Compiling wasm-bindgen-macro-support v0.2.122
+   Compiling serde_derive v1.0.228
+   Compiling thiserror-impl v2.0.18
+   Compiling ts-rs-macros v12.0.1
+   Compiling wasm-bindgen-macro v0.2.122
+   Compiling rustc-std-workspace-core v1.99.0 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/rustc-std-workspace-core)
+   Compiling alloc v0.0.0 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/alloc)
+   Compiling cfg-if v1.0.4
+   Compiling memchr v2.8.3
+   Compiling adler2 v2.0.1
+   Compiling rustc-demangle v0.1.28
+   Compiling rustc-literal-escaper v0.0.8
+   Compiling unwind v0.0.0 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/unwind)
+   Compiling dlmalloc v0.2.14
+   Compiling rustc-std-workspace-alloc v1.99.0 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/rustc-std-workspace-alloc)
+   Compiling panic_abort v0.0.0 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/panic_abort)
+   Compiling panic_unwind v0.0.0 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/panic_unwind)
+   Compiling gimli v0.34.0
+   Compiling std_detect v0.1.5 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/std_detect)
+   Compiling miniz_oxide v0.9.1
+   Compiling hashbrown v0.17.1
+   Compiling addr2line v0.27.1
+   Compiling proc_macro v0.0.0 (/tmp/stock-frontend-build-FCmwib/stock-wasm-sysroot-vpgLTT/sysroot/lib/rustlib/src/rust/library/proc_macro)
+   Compiling once_cell v1.21.4
+   Compiling memchr v2.8.2
+   Compiling itoa v1.0.18
+   Compiling ts-rs v12.0.1
+warning: unstable feature specified for `-Ctarget-feature`: `atomics`
+  |
+  = note: this feature is not stably supported; its behavior can change in the future
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #162235 <https://github.com/rust-lang/rust/issues/162235>
+
+warning: unstable feature specified for `-Ctarget-feature`: `exception-handling`
+  |
+  = note: this feature is not stably supported; its behavior can change in the future
+  = note: this was previously accepted by the compiler but is being phased out; it will become a hard error in a future release!
+  = note: for more information, see issue #162235 <https://github.com/rust-lang/rust/issues/162235>
+
+warning: unused doc comment
+  --> packages/libos/src/clock.rs:39:5
+   |
+39 | /     /// 唯一时间 import（§7.3.2 白名单符号，glue 由 vite alias 'env' →
+40 | |     /// apps/web/src/host/host-clock-env.ts 提供）。返回
+41 | |     /// `performance.timeOrigin + performance.now()`（绝对 ms，§8.3 的 A_w）。
+   | |______________________________________________________________________________^
+42 |       #[link(wasm_import_module = "env")]
+43 | /     extern "C" {
+44 | |         fn host_clock_now() -> f64;
+45 | |     }
+   | |_____- rustdoc does not generate documentation for extern blocks
+   |
+   = help: use `//` for a plain comment
+   = note: `#[warn(unused_doc_comments)]` (part of `#[warn(unused)]`) on by default
+
+warning: type `Task` is more private than the item `libos_pal_task_panicked`
+   --> packages/libos/src/pal/wasm_pool/thread.rs:356:1
+    |
+356 | pub extern "C" fn libos_pal_task_panicked(token: *const Task) -> u32 {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `libos_pal_task_panicked` is reachable at visibility `pub(in crate::pal::wasm_pool)`
+    |
+note: but type `Task` is only usable at visibility `pub(self)`
+   --> packages/libos/src/pal/wasm_pool/thread.rs:109:1
+    |
+109 | struct Task {
+    | ^^^^^^^^^^^
+    = note: `#[warn(private_interfaces)]` on by default
+
+warning: type `Task` is more private than the item `libos_pal_panic_message`
+   --> packages/libos/src/pal/wasm_pool/thread.rs:412:1
+    |
+412 | pub extern "C" fn libos_pal_panic_message(token: *const Task) -> *const u8 {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `libos_pal_panic_message` is reachable at visibility `pub(in crate::pal::wasm_pool)`
+    |
+note: but type `Task` is only usable at visibility `pub(self)`
+   --> packages/libos/src/pal/wasm_pool/thread.rs:109:1
+    |
+109 | struct Task {
+    | ^^^^^^^^^^^
+
+warning: type `Task` is more private than the item `libos_pal_panic_message_len`
+   --> packages/libos/src/pal/wasm_pool/thread.rs:420:1
+    |
+420 | pub extern "C" fn libos_pal_panic_message_len(token: *const Task) -> u32 {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `libos_pal_panic_message_len` is reachable at visibility `pub(in crate::pal::wasm_pool)`
+    |
+note: but type `Task` is only usable at visibility `pub(self)`
+   --> packages/libos/src/pal/wasm_pool/thread.rs:109:1
+    |
+109 | struct Task {
+    | ^^^^^^^^^^^
+
+warning: type `Task` is more private than the item `libos_pal_panic_message_truncated`
+   --> packages/libos/src/pal/wasm_pool/thread.rs:426:1
+    |
+426 | pub extern "C" fn libos_pal_panic_message_truncated(token: *const Task) -> u32 {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ function `libos_pal_panic_message_truncated` is reachable at visibility `pub(in crate::pal::wasm_pool)`
+    |
+note: but type `Task` is only usable at visibility `pub(self)`
+   --> packages/libos/src/pal/wasm_pool/thread.rs:109:1
+    |
+109 | struct Task {
+    | ^^^^^^^^^^^
+
+warning: constant `H1_LOCK` is never used
+  --> packages/libos/src/facade_slot/arena.rs:44:11
+   |
+44 | pub const H1_LOCK: usize = 0;
+   |           ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: constant `H1_WAITERS` is never used
+  --> packages/libos/src/facade_slot/arena.rs:45:11
+   |
+45 | pub const H1_WAITERS: usize = 1;
+   |           ^^^^^^^^^^
+
+warning: constant `BUMP` is never used
+  --> packages/libos/src/facade_slot/arena.rs:46:11
+   |
+46 | pub const BUMP: usize = 2;
+   |           ^^^^
+
+warning: constant `FREE_LEN` is never used
+  --> packages/libos/src/facade_slot/arena.rs:50:11
+   |
+50 | pub const FREE_LEN: usize = 4;
+   |           ^^^^^^^^
+
+warning: constant `RETIRED_FAIL_UNACKED` is never used
+  --> packages/libos/src/facade_slot/arena.rs:51:11
+   |
+51 | pub const RETIRED_FAIL_UNACKED: usize = 5;
+   |           ^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `RETIRED_GEN_EXHAUSTED` is never used
+  --> packages/libos/src/facade_slot/arena.rs:52:11
+   |
+52 | pub const RETIRED_GEN_EXHAUSTED: usize = 6;
+   |           ^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `TIMEOUT_HIT_ANSWERING` is never used
+  --> packages/libos/src/facade_slot/arena.rs:54:11
+   |
+54 | pub const TIMEOUT_HIT_ANSWERING: usize = 8;
+   |           ^^^^^^^^^^^^^^^^^^^^^
+
+warning: constant `FACADE_RA_TOTAL` is never used
+  --> packages/libos/src/facade_slot/arena.rs:57:11
+   |
+57 | pub const FACADE_RA_TOTAL: usize = 11;
+   |           ^^^^^^^^^^^^^^^
+
+warning: constant `FACADE_RB_TOTAL` is never used
+  --> packages/libos/src/facade_slot/arena.rs:58:11
+   |
+58 | pub const FACADE_RB_TOTAL: usize = 12;
+   |           ^^^^^^^^^^^^^^^
+
+warning: constant `SLOT_ANSWER_A` is never used
+  --> packages/libos/src/facade_slot/arena.rs:67:11
+   |
+67 | pub const SLOT_ANSWER_A: usize = 4;
+   |           ^^^^^^^^^^^^^
+
+warning: constant `SLOT_ANSWER_B` is never used
+  --> packages/libos/src/facade_slot/arena.rs:68:11
+   |
+68 | pub const SLOT_ANSWER_B: usize = 5;
+   |           ^^^^^^^^^^^^^
+
+warning: constant `SLOT_FREE_NEXT` is never used
+  --> packages/libos/src/facade_slot/arena.rs:69:11
+   |
+69 | pub const SLOT_FREE_NEXT: usize = 6;
+   |           ^^^^^^^^^^^^^^
+
+warning: variants `AllocExpectedMismatch`, `FreeListCorrupt`, `JoinResetMismatch`, and `RequesterGenerationAdvanced` are never constructed
+  --> packages/libos/src/facade_slot/arena.rs:83:5
+   |
+81 | pub enum TombstoneCode {
+   |          ------------- variants in this enum
+82 |     /// H4 CAS 期望失配（迟到写者 = 分配器 bug，§11.2 H2 纪律）。
+83 |     AllocExpectedMismatch = 1,
+   |     ^^^^^^^^^^^^^^^^^^^^^
+84 |     /// 空闲表/bump 槽位形违约（push 非终态、退休槽在表、bump 槽非零）。
+85 |     FreeListCorrupt = 2,
+   |     ^^^^^^^^^^^^^^^
+86 |     /// join 槽复用时旧代未 CONSUMED（门链破坏）。
+87 |     JoinResetMismatch = 3,
+   |     ^^^^^^^^^^^^^^^^^
+88 |     /// 请求者在途见换代（I5′ 门链破坏绊线）。
+89 |     RequesterGenerationAdvanced = 4,
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: `TombstoneCode` has derived impls for the traits `Clone` and `Debug`, but these are intentionally ignored during dead code analysis
+
+warning: enum `AnswerField` is never used
+  --> packages/libos/src/facade_slot/arena.rs:98:10
+   |
+98 | pub enum AnswerField {
+   |          ^^^^^^^^^^^
+
+warning: struct `SlotAllocation` is never constructed
+   --> packages/libos/src/facade_slot/arena.rs:107:12
+    |
+107 | pub struct SlotAllocation {
+    |            ^^^^^^^^^^^^^^
+
+warning: struct `Exhausted` is never constructed
+   --> packages/libos/src/facade_slot/arena.rs:116:12
+    |
+116 | pub struct Exhausted {
+    |            ^^^^^^^^^
+
+warning: struct `Accounts` is never constructed
+   --> packages/libos/src/facade_slot/arena.rs:123:12
+    |
+123 | pub struct Accounts {
+    |            ^^^^^^^^
+
+warning: methods `available` and `identity_holds` are never used
+   --> packages/libos/src/facade_slot/arena.rs:134:12
+    |
+132 | impl Accounts {
+    | ------------- methods in this implementation
+133 |     /// 可用账 = 空闲表 + bump 未及（§14.1 升格口径）。
+134 |     pub fn available(&self) -> u32 {
+    |            ^^^^^^^^^
+...
+138 |     pub fn identity_holds(&self, arena: &SlotArena) -> bool {
+    |            ^^^^^^^^^^^^^^
+
+warning: multiple methods are never used
+   --> packages/libos/src/facade_slot/arena.rs:280:12
+    |
+211 | impl SlotArena {
+    | -------------- methods in this implementation
+...
+280 |     pub fn slot_field_word(&self, index: usize, field: usize) -> &AtomicU32 {
+    |            ^^^^^^^^^^^^^^^
+...
+289 |     pub fn answer_word(&self, index: u32, field: AnswerField) -> &AtomicU32 {
+    |            ^^^^^^^^^^^
+...
+308 |     pub fn join_result(&self, index: u32) -> usize {
+    |            ^^^^^^^^^^^
+...
+318 |     pub fn join_dead_code(&self, index: u32) -> u32 {
+    |            ^^^^^^^^^^^^^^
+...
+327 |     pub fn set_join_dead_code(&self, index: u32, code: u32) {
+    |            ^^^^^^^^^^^^^^^^^^
+...
+334 |     pub fn retired_fail_unacked_word(&self) -> &AtomicU32 {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+337 |     pub fn retired_gen_exhausted_word(&self) -> &AtomicU32 {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+340 |     pub fn facade_ra_total_word(&self) -> &AtomicU32 {
+    |            ^^^^^^^^^^^^^^^^^^^^
+...
+343 |     pub fn timeout_hit_answering_word(&self) -> &AtomicU32 {
+    |            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+...
+363 |     fn tombstone_panic(&self, code: TombstoneCode, detail: &str) -> ! {
+    |        ^^^^^^^^^^^^^^^
+...
+369 |     pub fn is_free(&self, index: u32) -> bool {
+    |            ^^^^^^^
+...
+388 |     pub fn accounts(&self) -> Accounts {
+    |            ^^^^^^^^
+...
+434 |     fn assert_h1_held(&self, op: &str) {
+    |        ^^^^^^^^^^^^^^
+...
+444 |     pub fn h1_try_lock(&self) -> bool {
+    |            ^^^^^^^^^^^
+...
+451 |     pub fn h1_lock_blocking<P: FacadePlatform>(&self, platform: &P) {
+    |            ^^^^^^^^^^^^^^^^
+...
+468 |     pub fn h1_unlock<P: FacadePlatform>(&self, platform: &P) {
+    |            ^^^^^^^^^
+...
+478 |     pub fn h2_take<P: FacadePlatform>(&self, platform: &P) -> Result<SlotAllocation, Exhausted> {
+    |            ^^^^^^^
+...
+559 |     pub fn h3_h4_publish<P: FacadePlatform>(
+    |            ^^^^^^^^^^^^^
+...
+623 |     pub fn push_free(&self, index: u32) {
+    |            ^^^^^^^^^
+
+warning: function `all_slot_states` is never used
+  --> packages/libos/src/facade_slot/codec.rs:61:14
+   |
+61 | pub const fn all_slot_states() -> [SlotState; 8] {
+   |              ^^^^^^^^^^^^^^^
+
+warning: function `all_join_states` is never used
+  --> packages/libos/src/facade_slot/codec.rs:75:14
+   |
+75 | pub const fn all_join_states() -> [JoinState; 6] {
+   |              ^^^^^^^^^^^^^^^
+
+warning: multiple methods are never used
+  --> packages/libos/src/facade_slot/platform.rs:42:8
+   |
+29 | pub trait FacadePlatform: Sync {
+   |           -------------- methods in this trait
+...
+42 |     fn notify_spawn(&self, slot: u32, gen: u32, name: &str);
+   |        ^^^^^^^^^^^^
+43 |     #[cfg(target_arch = "wasm32")]
+44 |     fn notify_spawn_v2(&self, slot: u32, gen: u32, name: &str, record_addr: u32);
+   |        ^^^^^^^^^^^^^^^
+...
+49 |     fn terminate_child(&self, worker_id: u32);
+   |        ^^^^^^^^^^^^^^^
+...
+57 |     fn seam_host_fail_seen(&self, _slot: u32) {}
+   |        ^^^^^^^^^^^^^^^^^^^
+58 |     /// SEAM-C0：supervisor 消息处理入口、A1 前。
+59 |     fn seam_supervisor_msg_entry(&self, _slot: u32) {}
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+60 |     /// SEAM-C1：supervisor A1 成功后、A2 首次载荷 store 前（§13.1）。
+61 |     fn seam_supervisor_after_acquire(&self, _slot: u32) {}
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+62 |     /// D5 已领 join 载荷写权、尚未写 code（仅确定性交错测试）。
+63 |     fn seam_dead_after_acquire(&self, _join: u32) {}
+   |        ^^^^^^^^^^^^^^^^^^^^^^^
+64 |     /// 回收门链初检完成，H1取锁之前。
+65 |     fn seam_recovery_before_lock(&self) {}
+   |        ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+warning: struct `NullPlatform` is never constructed
+  --> packages/libos/src/facade_slot/platform.rs:69:12
+   |
+69 | pub struct NullPlatform;
+   |            ^^^^^^^^^^^^
+
+warning: function `facade_spawn_notify` is never used
+   --> packages/libos/src/facade_slot/platform.rs:106:12
+    |
+106 |         fn facade_spawn_notify(slot_index: u32, gen: u32, name_ptr: u32, name_len: u32);
+    |            ^^^^^^^^^^^^^^^^^^^
+
+warning: function `facade_spawn_notify_v2` is never used
+   --> packages/libos/src/facade_slot/platform.rs:107:12
+    |
+107 |         fn facade_spawn_notify_v2(
+    |            ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: function `facade_terminate_child` is never used
+   --> packages/libos/src/facade_slot/platform.rs:117:12
+    |
+117 |         fn facade_terminate_child(worker_id: u32);
+    |            ^^^^^^^^^^^^^^^^^^^^^^
+
+warning: fields `drop_fn` and `name` are never read
+  --> packages/libos/src/facade_slot/roles.rs:27:9
+   |
+21 | pub struct SpawnJob {
+   |            -------- fields in this struct
+...
+27 |     pub drop_fn: unsafe fn(*mut u8),
+   |         ^^^^^^^
+...
+31 |     pub name: String,
+   |         ^^^^
+
+warning: associated function `from_closure` is never used
+  --> packages/libos/src/facade_slot/roles.rs:41:12
+   |
+39 | impl SpawnJob {
+   | ------------- associated function in this implementation
+40 |     /// 泛型闭包擦除（invoke/drop 单态化 fn 指针，无 vtable）。
+41 |     pub fn from_closure<F, T>(f: F, name: String) -> Box<SpawnJob>
+   |            ^^^^^^^^^^^^
+
+warning: function `drop_job` is never used
+  --> packages/libos/src/facade_slot/roles.rs:71:4
+   |
+71 | fn drop_job(job: *mut SpawnJob) {
+   |    ^^^^^^^^
+
+warning: enum `SpawnFailure` is never used
+  --> packages/libos/src/facade_slot/roles.rs:81:10
+   |
+81 | pub enum SpawnFailure {
+   |          ^^^^^^^^^^^^
+
+warning: struct `PublishedSpawn` is never constructed
+  --> packages/libos/src/facade_slot/roles.rs:94:12
+   |
+94 | pub struct PublishedSpawn {
+   |            ^^^^^^^^^^^^^^
+
+warning: function `publish_spawn` is never used
+   --> packages/libos/src/facade_slot/roles.rs:102:8
+    |
+102 | pub fn publish_spawn<P: FacadePlatform>(
+    |        ^^^^^^^^^^^^^
+
+warning: struct `FacadeJoinHandle` is never constructed
+   --> packages/libos/src/facade_slot/roles.rs:135:12
+    |
+135 | pub struct FacadeJoinHandle<T> {
+    |            ^^^^^^^^^^^^^^^^
+
+warning: function `request_spawn` is never used
+   --> packages/libos/src/facade_slot/roles.rs:162:8
+    |
+162 | pub fn request_spawn<T, P>(
+    |        ^^^^^^^^^^^^^
+
+warning: enum `CancelOutcome` is never used
+   --> packages/libos/src/facade_slot/roles.rs:317:10
+    |
+317 | pub enum CancelOutcome {
+    |          ^^^^^^^^^^^^^
+
+warning: function `host_cancel` is never used
+   --> packages/libos/src/facade_slot/roles.rs:324:8
+    |
+324 | pub fn host_cancel<P: FacadePlatform>(
+    |        ^^^^^^^^^^^
+
+warning: function `join_typed` is never used
+   --> packages/libos/src/facade_slot/roles.rs:477:8
+    |
+477 | pub fn join_typed<T, P>(arena: &SlotArena, platform: &P, join_index: u32, gen: u32) -> io::Result<T>
+    |        ^^^^^^^^^^
+
+warning: variant `HardTrap` is never constructed
+  --> packages/libos/src/wasm_tombstone.rs:35:5
+   |
+33 | pub enum DeathKind {
+   |          --------- variant in this enum
+34 |     Panic = 1,
+35 |     HardTrap = 2,
+   |     ^^^^^^^^
+   |
+   = note: `DeathKind` has derived impls for the traits `Debug` and `Clone`, but these are intentionally ignored during dead code analysis
+
+warning: struct `TombstoneSnapshot` is never constructed
+  --> packages/libos/src/wasm_tombstone.rs:44:12
+   |
+44 | pub struct TombstoneSnapshot {
+   |            ^^^^^^^^^^^^^^^^^
+
+warning: enum `TombstoneRead` is never used
+  --> packages/libos/src/wasm_tombstone.rs:52:10
+   |
+52 | pub enum TombstoneRead {
+   |          ^^^^^^^^^^^^^
+
+warning: enum `TombstoneInvalid` is never used
+  --> packages/libos/src/wasm_tombstone.rs:59:10
+   |
+59 | pub enum TombstoneInvalid {
+   |          ^^^^^^^^^^^^^^^^
+
+warning: method `read` is never used
+   --> packages/libos/src/wasm_tombstone.rs:110:12
+    |
+ 73 | impl TombstoneRecord {
+    | -------------------- method in this implementation
+...
+110 |     pub fn read(&self) -> TombstoneRead {
+    |            ^^^^
+
+   Compiling num-integer v0.1.47
+   Compiling num-bigint v0.4.8
+warning: `libos` (lib) generated 49 warnings
+   Compiling js-sys v0.3.70
+   Compiling serde-wasm-bindgen v0.6.5
+warning: unused import: `thread_facade`
+  --> packages/engine/src/lib.rs:79:31
+   |
+79 | pub(crate) use libos::{clock, thread_facade};
+   |                               ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency
+  --> packages/engine/src/session/company_corrections.rs:80:14
+   |
+80 |             .fetch_update(
+   |              ^^^^^^^^^^^^
+   |
+   = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+   |
+80 -             .fetch_update(
+80 +             .try_update(
+   |
+
+warning: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency
+   --> packages/engine/src/session/publication.rs:246:14
+    |
+246 |             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+    |              ^^^^^^^^^^^^
+    |
+help: replace the use of the deprecated method
+    |
+246 -             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+246 +             .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+    |
+
+warning: function `produce_decision_output` is never used
+   --> packages/engine/src/session/pipeline/npc_tick_preparation.rs:932:27
+    |
+932 | pub(in crate::session) fn produce_decision_output(
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `can_prepare` is never used
+  --> packages/engine/src/session/pipeline/read_only_start.rs:35:15
+   |
+35 | pub(super) fn can_prepare(session: &GameSession) -> bool {
+   |               ^^^^^^^^^^^
+
+warning: function `prepare` is never used
+  --> packages/engine/src/session/pipeline/read_only_start.rs:45:15
+   |
+45 | pub(super) fn prepare(session: &GameSession) -> ReadOnlyStart {
+   |               ^^^^^^^
+
+warning: function `prepare_with_observer` is never used
+   --> packages/engine/src/session/pipeline/read_only_start.rs:134:4
+    |
+134 | fn prepare_with_observer(
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+warning: `engine` (lib) generated 9 warnings (2 duplicates) (run `cargo fix --lib -p engine` to apply 3 suggestions)
+   Compiling web-wasm v0.1.0 (/data1/baiyifan/workplace/stock_market_game/apps/web-wasm)
+warning: use of deprecated method `std::sync::atomic::Atomic::<u32>::fetch_update`: renamed to `try_update` for consistency
+   --> apps/web-wasm/src/lib.rs:324:10
+    |
+324 |     next.fetch_update(
+    |          ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+324 -     next.fetch_update(
+324 +     next.try_update(
+    |
+
+warning: `web-wasm` (lib) generated 3 warnings (2 duplicates) (run `cargo fix --lib -p web-wasm` to apply 1 suggestion)
+    Finished `release` profile [optimized] target(s) in 2m 25s
+[INFO]: ⬇️  Installing wasm-bindgen...
+[INFO]: found wasm-opt at "/data1/baiyifan/workplace/stock_market_game/target/binaryen-132-linux-x64/wasm-opt"
+[INFO]: Optimizing wasm binaries with `wasm-opt`...
+[INFO]: ✨   Done in 3m 38s
+[INFO]: 📦   Your wasm pkg is ready to publish at /data1/baiyifan/workplace/stock_market_game/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg.
+[WARN]: ⚠️   There's a newer version of wasm-pack available, the new version is: 0.15.1, you are using: 0.13.1. To update, navigate to: https://rustwasm.github.io/wasm-pack/installer/
+[frontend build] /tmp/node-v24.18.0-linux-x64/bin/node /data1/baiyifan/workplace/stock_market_game/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg
+release WASM verified: web_wasm_bg.wasm
+[frontend build] copy-wasm /data1/baiyifan/workplace/stock_market_game/apps/web
+[frontend build] /tmp/node-v24.18.0-linux-x64/bin/node /data1/baiyifan/workplace/stock_market_game/apps/web/node_modules/typescript/bin/tsc --build --force
+[frontend build] /tmp/node-v24.18.0-linux-x64/bin/node /data1/baiyifan/workplace/stock_market_game/apps/web/node_modules/vite/bin/vite.js build --outDir /data1/baiyifan/workplace/stock_market_game/apps/web/dist
+vite v8.1.0 building client environment for production...
+[2Ktransforming...✓ 1880 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/wasm-build-provenance.json                      0.35 kB │ gzip:     0.25 kB
+dist/index.html                                      0.55 kB │ gzip:     0.36 kB
+dist/assets/pal-executor-C03jKSk9.js                 1.99 kB
+dist/verified-restore-capability.json                2.98 kB │ gzip:     1.00 kB
+dist/assets/pal-control-DoAzHpVS.js                  5.78 kB
+dist/assets/facade-child-worker-CJkqV5NZ.js         38.90 kB
+dist/assets/wasm-ingress-worker-BbTZMcah.js         39.18 kB
+dist/assets/wasm-publisher-worker-DB-GC-WW.js       42.55 kB
+dist/assets/libos-pool.mjs                          62.01 kB
+dist/assets/engine-control-worker-ByOWupF9.js       63.80 kB
+dist/assets/wasm-checkpoint-worker-BBEseo4O.js     196.30 kB
+dist/assets/wasm-worker-CiNwt7ND.js                275.39 kB
+dist/assets/web_wasm_bg-Bmg5UOC5.wasm           19,045.90 kB │ gzip: 5,496.83 kB
+dist/assets/index-FC5JHvYZ.css                       2.61 kB │ gzip:     1.12 kB
+dist/assets/vendor-Cb7KG80W.css                      3.66 kB │ gzip:     0.96 kB
+dist/assets/render-app-u10Kslg_.css                 94.52 kB │ gzip:    17.64 kB
+dist/assets/grid-vendor-DrAt1yOU.css               245.06 kB │ gzip:    40.94 kB
+dist/assets/blueprint-vendor-xqCzfOvi.js             0.03 kB │ gzip:     0.05 kB
+dist/assets/blueprint-vendor-ClKIJ1oS.js             0.40 kB │ gzip:     0.24 kB
+dist/assets/blueprint-vendor-vE1LGIC5.js             0.59 kB │ gzip:     0.38 kB
+dist/assets/rolldown-runtime-QTnfLwEv.js             0.69 kB │ gzip:     0.42 kB
+dist/assets/blueprint-vendor-Dwh4f5ok.js             0.72 kB │ gzip:     0.38 kB
+dist/assets/blueprint-vendor-CZgWQFsJ.js             1.25 kB │ gzip:     0.70 kB
+dist/assets/blueprint-vendor-CfTxMWcW.js             1.58 kB │ gzip:     0.74 kB
+dist/assets/blueprint-vendor-CCPgjYc8.js             2.05 kB │ gzip:     0.98 kB
+dist/assets/blueprint-vendor-DwDQRIWa.js             2.30 kB │ gzip:     0.95 kB
+dist/assets/blueprint-vendor-BCxvJqV9.js             2.56 kB │ gzip:     1.13 kB
+dist/assets/index-BfsdnTKI.js                        4.36 kB │ gzip:     2.28 kB
+dist/assets/vendor-CuWnIiZS.js                       9.90 kB │ gzip:     4.31 kB
+dist/assets/blueprint-vendor-DODRJlH4.js            15.17 kB │ gzip:     5.11 kB
+dist/assets/blueprint-vendor-DckdGNe1.js            19.65 kB │ gzip:     7.24 kB
+dist/assets/react-vendor-CFLA-42v.js                22.41 kB │ gzip:     8.59 kB
+dist/assets/blueprint-vendor-Dw2BVuM2.js            37.45 kB │ gzip:    12.60 kB
+dist/assets/grid-vendor-D374D5k1.js                 63.13 kB │ gzip:    18.16 kB
+dist/assets/chart-vendor-M3CCIuLJ.js               167.94 kB │ gzip:    54.41 kB
+dist/assets/grid-vendor-Ct6g1hOU.js                203.84 kB │ gzip:    65.90 kB
+dist/assets/blueprint-vendor-DWg8-l-Y.js           304.37 kB │ gzip:   102.54 kB
+dist/assets/blueprint-vendor-DZhT_Wmf.js           319.19 kB │ gzip:   108.67 kB
+dist/assets/grid-vendor-HJ3pwYdX.js                542.13 kB │ gzip:   150.48 kB
+dist/assets/render-app-CSXtS1Su.js                 782.10 kB │ gzip:   230.39 kB
+
+✓ built in 1.84s
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 550 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[frontend build] /tmp/node-v24.18.0-linux-x64/bin/node /data1/baiyifan/workplace/stock_market_game/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/apps/web/dist
+release WASM verified: assets/web_wasm_bg-Bmg5UOC5.wasm
+--- end command output ---
+finished_at=2026-12-07T05:21:52+08:00
+EXIT_CODE=0

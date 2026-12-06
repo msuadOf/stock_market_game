@@ -1,0 +1,870 @@
+{
+  "sampleCount": 303,
+  "firstSample": "2026-12-05T05:56:10.061Z",
+  "lastSample": "2026-12-05T06:01:09.676Z",
+  "lastElapsedMs": 299736,
+  "rustcSampleCount": 365,
+  "maxRustcCpuPercent": 3543.9,
+  "maxRustcRssBytes": 4634279936,
+  "maxObservedRssBytes": 4634279936,
+  "last20": [
+    {
+      "elapsedMs": 276006,
+      "stage": "release-check",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197681152
+        },
+        {
+          "pid": 865129,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 40.4,
+          "rssBytes": 2897121280
+        }
+      ]
+    },
+    {
+      "elapsedMs": 276931,
+      "stage": "release-check",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197681152
+        },
+        {
+          "pid": 865129,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "futex_do_wait",
+          "cpuPercent": 50.8,
+          "rssBytes": 2912321536
+        }
+      ]
+    },
+    {
+      "elapsedMs": 277870,
+      "stage": "release-check",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197681152
+        },
+        {
+          "pid": 865129,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 60.6,
+          "rssBytes": 3073609728
+        }
+      ]
+    },
+    {
+      "elapsedMs": 278823,
+      "stage": "release-check",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197681152
+        },
+        {
+          "pid": 865129,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 71.2,
+          "rssBytes": 3002535936
+        }
+      ]
+    },
+    {
+      "elapsedMs": 279784,
+      "stage": "release-check",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197681152
+        },
+        {
+          "pid": 865129,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 80.2,
+          "rssBytes": 3101134848
+        }
+      ]
+    },
+    {
+      "elapsedMs": 280651,
+      "stage": "release-check",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197681152
+        },
+        {
+          "pid": 865129,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 89.5,
+          "rssBytes": 3172642816
+        }
+      ]
+    },
+    {
+      "elapsedMs": 282495,
+      "stage": "release-check",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197681152
+        },
+        {
+          "pid": 865129,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 110.7,
+          "rssBytes": 3130982400
+        }
+      ]
+    },
+    {
+      "elapsedMs": 284620,
+      "stage": "other",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197685248
+        }
+      ]
+    },
+    {
+      "elapsedMs": 286882,
+      "stage": "tsc",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197685248
+        },
+        {
+          "pid": 869347,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 48.6,
+          "rssBytes": 509304832
+        }
+      ]
+    },
+    {
+      "elapsedMs": 288774,
+      "stage": "tsc",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197685248
+        },
+        {
+          "pid": 869347,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 87.7,
+          "rssBytes": 685600768
+        }
+      ]
+    },
+    {
+      "elapsedMs": 291136,
+      "stage": "tsc",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197685248
+        },
+        {
+          "pid": 869347,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 118.4,
+          "rssBytes": 764162048
+        }
+      ]
+    },
+    {
+      "elapsedMs": 292581,
+      "stage": "tsc",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197685248
+        },
+        {
+          "pid": 869347,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 144.7,
+          "rssBytes": 824680448
+        }
+      ]
+    },
+    {
+      "elapsedMs": 293624,
+      "stage": "tsc",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197685248
+        },
+        {
+          "pid": 869347,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 155.6,
+          "rssBytes": 855117824
+        }
+      ]
+    },
+    {
+      "elapsedMs": 294524,
+      "stage": "tsc",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197685248
+        },
+        {
+          "pid": 869347,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 173.1,
+          "rssBytes": 939298816
+        }
+      ]
+    },
+    {
+      "elapsedMs": 295443,
+      "stage": "tsc",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197685248
+        },
+        {
+          "pid": 869347,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 187.5,
+          "rssBytes": 979165184
+        }
+      ]
+    },
+    {
+      "elapsedMs": 296349,
+      "stage": "tsc",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.8,
+          "rssBytes": 197685248
+        },
+        {
+          "pid": 869347,
+          "ppid": 763114,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "R",
+          "wchan": "0",
+          "cpuPercent": 200.7,
+          "rssBytes": 1024933888
+        }
+      ]
+    },
+    {
+      "elapsedMs": 297243,
+      "stage": "other",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.6,
+          "rssBytes": 63873024
+        },
+        {
+          "pid": 763114,
+          "ppid": 763098,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 23.9,
+          "rssBytes": 197685248
+        }
+      ]
+    },
+    {
+      "elapsedMs": 298137,
+      "stage": "other",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 0.5,
+          "rssBytes": 61988864
+        },
+        {
+          "pid": 763098,
+          "ppid": 763078,
+          "pgid": 763098,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 3.9,
+          "rssBytes": 75907072
+        }
+      ]
+    },
+    {
+      "elapsedMs": 299083,
+      "stage": "other",
+      "processes": [
+        {
+          "pid": 763078,
+          "ppid": 763059,
+          "pgid": 763078,
+          "comm": "node-MainThread",
+          "stat": "S",
+          "wchan": "ep_poll",
+          "cpuPercent": 3,
+          "rssBytes": 73756672
+        }
+      ]
+    },
+    {
+      "elapsedMs": 299736,
+      "stage": "other",
+      "processes": []
+    }
+  ],
+  "stageTransitions": [
+    {
+      "elapsedMs": 0,
+      "timestamp": "2026-12-05T05:56:10.061Z",
+      "stage": "other"
+    },
+    {
+      "elapsedMs": 3251,
+      "timestamp": "2026-12-05T05:56:13.241Z",
+      "stage": "wasm-pack"
+    },
+    {
+      "elapsedMs": 223152,
+      "timestamp": "2026-12-05T05:59:53.095Z",
+      "stage": "wasm-opt"
+    },
+    {
+      "elapsedMs": 271955,
+      "timestamp": "2026-12-05T06:00:41.838Z",
+      "stage": "other"
+    },
+    {
+      "elapsedMs": 272866,
+      "timestamp": "2026-12-05T06:00:42.776Z",
+      "stage": "release-check"
+    },
+    {
+      "elapsedMs": 284620,
+      "timestamp": "2026-12-05T06:00:54.896Z",
+      "stage": "other"
+    },
+    {
+      "elapsedMs": 286882,
+      "timestamp": "2026-12-05T06:00:56.926Z",
+      "stage": "tsc"
+    },
+    {
+      "elapsedMs": 297243,
+      "timestamp": "2026-12-05T06:01:06.942Z",
+      "stage": "other"
+    }
+  ],
+  "sampleIntervalMs": {
+    "min": 456,
+    "median": 958,
+    "p95": 1218,
+    "max": 2544,
+    "note": "采样循环标称 2000ms；完整 /proc 扫描耗时使实际间隔高于 2000ms。"
+  }
+}

@@ -1,0 +1,82 @@
+{
+  "banner": "烟测汇总：跨端性能仅供观察",
+  "native": {
+    "runs": [
+      {
+        "pairId": "pair-1",
+        "p50Ns": 3168015,
+        "p95Ns": 14339626,
+        "throughput": 88.44232544569809,
+        "elapsedNs": 587953785,
+        "startupNs": 88425381
+      },
+      {
+        "pairId": "pair-2",
+        "p50Ns": 3381136,
+        "p95Ns": 14169476,
+        "throughput": 97.14956088958957,
+        "elapsedNs": 535257180,
+        "startupNs": 85338518
+      },
+      {
+        "pairId": "pair-3",
+        "p50Ns": 12912862,
+        "p95Ns": 14155939,
+        "throughput": 71.50803109378765,
+        "elapsedNs": 727191047,
+        "startupNs": 102166669
+      }
+    ],
+    "median": {
+      "p50Ns": 3381136,
+      "p95Ns": 14169476,
+      "throughput": 88.44232544569809,
+      "elapsedNs": 587953785,
+      "startupNs": 88425381
+    },
+    "throughputCvPct": 15.214567124112534
+  },
+  "browser": {
+    "runs": [
+      {
+        "pairId": "pair-1",
+        "p50Ns": 7645000,
+        "p95Ns": 10970000,
+        "throughput": 53.170277814701585,
+        "elapsedNs": 977990000,
+        "startupNs": 927385000
+      },
+      {
+        "pairId": "pair-2",
+        "p50Ns": 8390000,
+        "p95Ns": 14245000,
+        "throughput": 49.59418603542169,
+        "elapsedNs": 1048510000,
+        "startupNs": 1219070000
+      },
+      {
+        "pairId": "pair-3",
+        "p50Ns": 8465000,
+        "p95Ns": 10475000,
+        "throughput": 50.347592029588895,
+        "elapsedNs": 1032820000,
+        "startupNs": 968395000
+      }
+    ],
+    "median": {
+      "p50Ns": 8390000,
+      "p95Ns": 10970000,
+      "throughput": 50.347592029588895,
+      "elapsedNs": 1032820000,
+      "startupNs": 968395000
+    },
+    "throughputCvPct": 3.6937422511094495
+  },
+  "browserRelativePct": {
+    "p50Ns": 148.14145305009916,
+    "p95Ns": -22.58005871212174,
+    "throughput": -43.07296673186034,
+    "elapsedNs": 75.66346647466517,
+    "startupNs": 995.1550211584612
+  }
+}

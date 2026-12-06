@@ -1,0 +1,36 @@
+number	step	status	conclusion	startedAt	completedAt
+1	Set up job	completed	success	2026-12-06T10:26:13Z	2026-12-06T10:26:16Z
+2	Initialize shared performance deadline	completed	success	2026-12-06T10:26:16Z	2026-12-06T10:26:16Z
+3	Guard shared performance deadline before checkout	completed	success	2026-12-06T10:26:16Z	2026-12-06T10:26:16Z
+4	Checkout	completed	success	2026-12-06T10:26:16Z	2026-12-06T10:26:23Z
+5	Freeze approved end-to-end budget	completed	success	2026-12-06T10:26:23Z	2026-12-06T10:26:26Z
+6	Guard shared performance deadline before Node setup	completed	success	2026-12-06T10:26:26Z	2026-12-06T10:26:26Z
+7	Setup Node	completed	success	2026-12-06T10:26:26Z	2026-12-06T10:26:29Z
+8	Guard shared performance deadline before Rust setup	completed	success	2026-12-06T10:26:29Z	2026-12-06T10:26:29Z
+9	Install pinned nightly-2026-09-05	completed	success	2026-12-06T10:26:29Z	2026-12-06T10:26:41Z
+10	Guard shared performance deadline before pnpm setup	completed	success	2026-12-06T10:26:41Z	2026-12-06T10:26:41Z
+11	Setup pinned pnpm	completed	success	2026-12-06T10:26:41Z	2026-12-06T10:26:42Z
+12	Guard shared performance deadline before wasm-pack setup	completed	success	2026-12-06T10:26:42Z	2026-12-06T10:26:42Z
+13	Install pinned wasm-pack	completed	success	2026-12-06T10:26:42Z	2026-12-06T10:26:43Z
+14	Install locked Node dependencies	completed	success	2026-12-06T10:26:43Z	2026-12-06T10:26:46Z
+15	Verify locked tool versions	completed	success	2026-12-06T10:26:46Z	2026-12-06T10:26:46Z
+16	Install Playwright Chromium	completed	success	2026-12-06T10:26:46Z	2026-12-06T10:27:17Z
+17	Record runner and CPU contract	completed	success	2026-12-06T10:27:17Z	2026-12-06T10:27:18Z
+18	Test collectors and adjudicators	completed	success	2026-12-06T10:27:18Z	2026-12-06T10:27:18Z
+19	Prepare Native performance dependencies and server library	completed	success	2026-12-06T10:27:18Z	2026-12-06T10:29:59Z
+20	Build Native performance artifact	completed	success	2026-12-06T10:29:59Z	2026-12-06T10:31:26Z
+21	Build Browser Cargo target library	completed	success	2026-12-06T10:31:26Z	2026-12-06T10:34:52Z
+22	Build Browser product WASM	completed	success	2026-12-06T10:34:52Z	2026-12-06T10:37:01Z
+23	Build Native boundary probe	completed	success	2026-12-06T10:37:01Z	2026-12-06T10:37:33Z
+24	Build Browser boundary probe	completed	success	2026-12-06T10:37:33Z	2026-12-06T10:37:54Z
+25	Collect product Native and Browser receipts	completed	success	2026-12-06T10:37:54Z	2026-12-06T10:38:27Z
+26	Summarize product receipts	completed	success	2026-12-06T10:38:27Z	2026-12-06T10:38:28Z
+27	Collect Native boundary costs	completed	success	2026-12-06T10:38:28Z	2026-12-06T10:38:30Z
+28	Collect Browser boundary costs	completed	success	2026-12-06T10:38:30Z	2026-12-06T10:38:32Z
+29	Verify Browser boundary contracts	completed	success	2026-12-06T10:38:32Z	2026-12-06T10:38:33Z
+30	Judge product end-to-end budget	completed	failure	2026-12-06T10:38:33Z	2026-12-06T10:38:33Z
+31	Upload performance receipts and logs	completed	success	2026-12-06T10:38:33Z	2026-12-06T10:38:34Z
+60	Post Setup pinned pnpm	completed	success	2026-12-06T10:38:34Z	2026-12-06T10:38:34Z
+61	Post Setup Node	completed	skipped	2026-12-06T10:38:34Z	2026-12-06T10:38:34Z
+62	Post Checkout	completed	success	2026-12-06T10:38:34Z	2026-12-06T10:38:35Z
+63	Complete job	completed	success	2026-12-06T10:38:35Z	2026-12-06T10:38:35Z

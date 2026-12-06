@@ -11,7 +11,7 @@ Escrow 的阶段安排和九条分歧以 ADR-0017 为已决契约，不因验证
 `47638427299` 的 30% 门槛 `pass=false`；5% boundary 因尚无经批准的
 `libos-boundary-budget-v1` 为 `not-asserted`，不能宣称达标。WS2 combo/reuse 与
 最终宿主门禁仍待通过，Stage 进度不等于发布验收。当前完整门禁为 BLOCKED，
-详见 [work-status.md](work-status.md#2026-12-06-libos-最终门禁预审blocked--不可收口)。
+详见 [work-status.md](work-status.md#2026-12-07-libos-最终门禁状态blocked--不可收口)。
 缺失历史见证应列为证据缺口，不得补写旧输出、重命名为通过或伪造零现金接受经历。
 
 ---

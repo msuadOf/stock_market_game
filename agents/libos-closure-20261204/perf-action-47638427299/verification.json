@@ -1,0 +1,217 @@
+{
+  "run": "47638427299",
+  "headSha": "261db6417c9f0aef2d4e9a61f24cbd23f0d14a21",
+  "finalStatus": {
+    "status": "completed",
+    "conclusion": "failure",
+    "updatedAt": "2026-12-06T10:38:37Z"
+  },
+  "failureStep": {
+    "name": "Judge product end-to-end budget",
+    "startedAt": "2026-12-06T10:38:33Z",
+    "completedAt": "2026-12-06T10:38:33Z",
+    "processExitCode": 1
+  },
+  "evidence": {
+    "productNativeBrowserPairs": true,
+    "pairEvidenceFiles": true,
+    "summary": true,
+    "nativeBoundary": true,
+    "browserBoundary": true,
+    "browserContracts": true,
+    "comparison30Pct": true,
+    "boundary5PctNotAsserted": true
+  },
+  "pairEvidenceAuthority": {
+    "browser-pair-1-evidence.json": {
+      "firstCommittedTick": 9,
+      "lastCommittedTick": 60,
+      "lastCommittedSeq": 942,
+      "activeGroups": 1,
+      "deskExchanges": [
+        "Shanghai",
+        "Shenzhen"
+      ],
+      "playerAccepts": 5,
+      "npcOrders": 288,
+      "factsSha256": "89d4ed25d3b703e398294f7ce12b8d885d913adb6aae88757191911616694fa5",
+      "readyReceiptSha256": "b9274e20f39dd5343f4dfb01d72bf443872b8bf4d807d963b4347a80ed59f4c5"
+    },
+    "browser-pair-2-evidence.json": {
+      "firstCommittedTick": 9,
+      "lastCommittedTick": 60,
+      "lastCommittedSeq": 942,
+      "activeGroups": 1,
+      "deskExchanges": [
+        "Shanghai",
+        "Shenzhen"
+      ],
+      "playerAccepts": 5,
+      "npcOrders": 288,
+      "factsSha256": "89d4ed25d3b703e398294f7ce12b8d885d913adb6aae88757191911616694fa5",
+      "readyReceiptSha256": "b9274e20f39dd5343f4dfb01d72bf443872b8bf4d807d963b4347a80ed59f4c5"
+    },
+    "browser-pair-3-evidence.json": {
+      "firstCommittedTick": 9,
+      "lastCommittedTick": 60,
+      "lastCommittedSeq": 942,
+      "activeGroups": 1,
+      "deskExchanges": [
+        "Shanghai",
+        "Shenzhen"
+      ],
+      "playerAccepts": 5,
+      "npcOrders": 288,
+      "factsSha256": "89d4ed25d3b703e398294f7ce12b8d885d913adb6aae88757191911616694fa5",
+      "readyReceiptSha256": "b9274e20f39dd5343f4dfb01d72bf443872b8bf4d807d963b4347a80ed59f4c5"
+    },
+    "native-pair-1-evidence.json": {
+      "firstCommittedTick": 9,
+      "lastCommittedTick": 60,
+      "lastCommittedSeq": 942,
+      "activeGroups": 1,
+      "deskExchanges": [
+        "Shanghai",
+        "Shenzhen"
+      ],
+      "playerAccepts": 5,
+      "npcOrders": 288,
+      "factsSha256": "89d4ed25d3b703e398294f7ce12b8d885d913adb6aae88757191911616694fa5",
+      "readyReceiptSha256": "b9274e20f39dd5343f4dfb01d72bf443872b8bf4d807d963b4347a80ed59f4c5"
+    },
+    "native-pair-2-evidence.json": {
+      "firstCommittedTick": 9,
+      "lastCommittedTick": 60,
+      "lastCommittedSeq": 942,
+      "activeGroups": 1,
+      "deskExchanges": [
+        "Shanghai",
+        "Shenzhen"
+      ],
+      "playerAccepts": 5,
+      "npcOrders": 288,
+      "factsSha256": "89d4ed25d3b703e398294f7ce12b8d885d913adb6aae88757191911616694fa5",
+      "readyReceiptSha256": "b9274e20f39dd5343f4dfb01d72bf443872b8bf4d807d963b4347a80ed59f4c5"
+    },
+    "native-pair-3-evidence.json": {
+      "firstCommittedTick": 9,
+      "lastCommittedTick": 60,
+      "lastCommittedSeq": 942,
+      "activeGroups": 1,
+      "deskExchanges": [
+        "Shanghai",
+        "Shenzhen"
+      ],
+      "playerAccepts": 5,
+      "npcOrders": 288,
+      "factsSha256": "89d4ed25d3b703e398294f7ce12b8d885d913adb6aae88757191911616694fa5",
+      "readyReceiptSha256": "b9274e20f39dd5343f4dfb01d72bf443872b8bf4d807d963b4347a80ed59f4c5"
+    }
+  },
+  "nativePairMetrics": {
+    "pair-1": {
+      "throughput": 88.44232544569809,
+      "p50Ns": 3168015,
+      "p95Ns": 14339626,
+      "cpuPerTickNs": 2884615.3846153845
+    },
+    "pair-2": {
+      "throughput": 97.14956088958957,
+      "p50Ns": 3381136,
+      "p95Ns": 14169476,
+      "cpuPerTickNs": 3076923.076923077
+    },
+    "pair-3": {
+      "throughput": 71.50803109378765,
+      "p50Ns": 12912862,
+      "p95Ns": 14155939,
+      "cpuPerTickNs": 4038461.5384615385
+    }
+  },
+  "browserPairMetrics": {
+    "pair-1": {
+      "throughput": 53.170277814701585,
+      "p50Ns": 7645000,
+      "p95Ns": 10970000,
+      "cpuPerTickNs": 61923076.92307692
+    },
+    "pair-2": {
+      "throughput": 49.59418603542169,
+      "p50Ns": 8390000,
+      "p95Ns": 14245000,
+      "cpuPerTickNs": 52500000
+    },
+    "pair-3": {
+      "throughput": 50.347592029588895,
+      "p50Ns": 8465000,
+      "p95Ns": 10475000,
+      "cpuPerTickNs": 66730769.23076923
+    }
+  },
+  "nativeMedian": {
+    "p50Ns": 3381136,
+    "p95Ns": 14169476,
+    "throughput": 88.44232544569809,
+    "cpuPerTickNs": 3076923.076923077
+  },
+  "browserMedian": {
+    "p50Ns": 8390000,
+    "p95Ns": 10970000,
+    "throughput": 50.347592029588895,
+    "cpuPerTickNs": 61923076.92307692
+  },
+  "summaryBrowserMedian": {
+    "p50Ns": 8390000,
+    "p95Ns": 10970000,
+    "throughput": 50.347592029588895,
+    "elapsedNs": 1032820000,
+    "startupNs": 968395000
+  },
+  "comparisonMedianRegressionPct": {
+    "throughputLossPct": 39.881411364124375,
+    "p50RisePct": 141.3183018388486,
+    "p95RisePct": -23.498702127935555,
+    "cpuPerTickRisePct": 1606.2499999999998
+  },
+  "gateStatus": {
+    "throughputLossPct": {
+      "observedPct": 39.881411364124375,
+      "limitPct": 30,
+      "status": "fail"
+    },
+    "p50RisePct": {
+      "observedPct": 141.3183018388486,
+      "limitPct": 30,
+      "status": "fail"
+    },
+    "p95RisePct": {
+      "observedPct": -23.498702127935555,
+      "limitPct": 30,
+      "status": "pass"
+    },
+    "cpuPerTickRisePct": {
+      "observedPct": 1606.2499999999998,
+      "limitPct": 30,
+      "status": "fail"
+    }
+  },
+  "comparisonPass": false,
+  "context": {
+    "platform": "linux-x64 7.0.0-1018-aws",
+    "machineId": "92346b788d8a7f1fa81afa698d9693aae40cb2b453053743eee876e718378d81",
+    "toolchain": "rustc 1.100.0-nightly (0ed41eb41 2026-09-04);commit-hash: 0ed41eb4142dda2df61eb1145a312c1a9d62eb56;host: x86_64-unknown-linux-gnu",
+    "profile": "release",
+    "cpuSet": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "workerCount": 3,
+    "workloadSha256": "0d60f8c9b2d0f551d24cde667f400f5bba73dad1d5ce35c673446a692f8b8697",
+    "warmupTicks": 8,
+    "measuredTicks": 52,
+    "executionVersion": "946e1f3ac9b8482e3819062ea0c05ae2d535d21baa320f37fbcce060453199e7"
+  },
+  "archiveCompletedAt": "2026-12-06T10:42:38Z"
+}

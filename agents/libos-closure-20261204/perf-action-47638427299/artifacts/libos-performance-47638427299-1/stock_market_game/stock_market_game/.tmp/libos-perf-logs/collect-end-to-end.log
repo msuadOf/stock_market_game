@@ -1,0 +1,11 @@
+已完成 native pair-1
+[2m10:37:58 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m Re-optimizing dependencies because vite config has changed
+已完成 browser pair-1
+已完成 browser pair-2
+[2m10:38:14 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m Re-optimizing dependencies because vite config has changed
+已完成 native pair-2
+已完成 native pair-3
+[2m10:38:18 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m Re-optimizing dependencies because vite config has changed
+[2m10:38:19 AM[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [optimizer] bundling dependencies...
+已完成 browser pair-3
+收据已写出：/home/runner/work/_temp/libos-performance/end-to-end

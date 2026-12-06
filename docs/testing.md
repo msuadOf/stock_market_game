@@ -292,7 +292,20 @@ NPC 策略的现金/股份估算只用于减少无效候选，不能替代 T 时
 - 关停与恢复：`verify-wasm-thread-combo.mjs --browser` 将正式包运行和独立 `verification-harness` 证据分开。后者包含部分构造、提前停止、重复释放及私有候选回收检查；通用协议测试与诊断单测不能替代两端逐阶段的端到端关停证明。对每项验收分别记录已提交市场事实与确已回收的资源；离开调用不代表一定已 join，也不代表所有应发布事实均已发布。
 - 性能：见 [`scripts/performance/README.md`](../scripts/performance/README.md)。采集器在同一平台交错运行前后两份制品；比较器只读取已采集记录，不拿 Native 与 Browser 的绝对速度互相比。采集与比较脚本的单测通过，不代表性能达标。
 
-### 2026-12-06 当前证据状态（未通过）
+### 2026-12-07 当前证据状态（BLOCKED / 不可收口）
+
+当前基准为 `dev` / `88fb8943`。后续修复与合并后验证已覆盖预审中的部分红门，
+但最终全量验收尚未完成，不能用聚焦通过代替全量结果：
+
+- Quickfix 的 `types:check`、`frontend-build.test.mjs` 11/11、Web lint 与 Clippy
+  已在提交 `6f668d50` 通过；全仓 `cargo fmt --all --check` 仍红，聚合 lint 不等于全绿。
+- E2E/runtime 修复后完整 E2E 73/73、V1 测试环境 6/6、5 个 runtime 聚焦用例与
+  `deferred_drop` 并行 8/8 通过。合并后当前 `dev` 的 WASM/dist 重建、quick-load
+  2/2 与新游戏 1/1 通过，旧 WASM 胶水不兼容问题已消除。
+- engine lib 全量并行运行仍不稳定，失败项会变化；聚焦用例和 `deferred_drop`
+  并行通过不能证明全量稳定。Rust workspace 与规范完整回归仍须在修复后重跑。
+- 当前 `dev` 的最终 `types:check` 结果等待任务 37；Quickfix 的历史通过不代表
+  当前最终结果已确认。scripts 全套与全 workflow actionlint 也仍待完整重跑。
 
 性能报告**已经产生**，不是证据缺失。[Actions `47638427299`](https://github.com/msuadOf/stock_market_game/actions/runs/47638427299)
 已运行并以 `completed/failure` 结束；`comparison.json` 的 `pass=false`。30% 门槛中，
@@ -300,16 +313,16 @@ NPC 策略的现金/股份估算只用于减少无效候选，不能替代 T 时
 `cpuPerTickRisePct=1606.2500%` 失败，只有 `p95RisePct=-23.4987%` 通过。
 Native 与 Browser boundary 虽已采集，两者 `budgetEvaluation.verdict` 均为
 `not-asserted`；没有经批准的 `libos-boundary-budget-v1`，不能宣称 5% 达标。
-WS2 combo/reuse 尚未最终通过，正式构建重试在 300000ms 截止且未发布 receipt。
-详见[性能归档摘要](../agents/libos-closure-20261204/perf-action-47638427299/summary.md)
-和[最终门禁预审](../agents/libos-closure-20261204/final-gate-preaudit.md)。
+WS2 combo/reuse / transport 阻塞保持，正式构建重试在 300000ms 截止且未发布
+receipt。详见[性能归档摘要](../agents/libos-closure-20261204/perf-action-47638427299/summary.md)、
+[WS2 最终验收 brief](../agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md)
+与[重试结果](../agents/libos-closure-20261204/ws2-final-acceptance-retry/result.json)。
 
-完整回归也不是全绿：规范入口 `scripts/run-full-regression.mjs all` 已实际运行，
-但被已知 runtime case 阻断；engine lib 为 3527 passed / 6 failed / 14 ignored，其中
-5 项是已知既有 runtime 失败，另 1 项 `deferred_drop` 为并发可疑失败，不能凭单项
-复跑通过忽略。当前红门还包括 6 个 stale/untracked 生成绑定导致的 `types:check`
-失败、格式/Web lint/Clippy 失败、scripts 3 个 fixture 用例失败、E2E 15 个失败，
-以及全 workflow actionlint 的 7 条诊断；性能 workflow 单独 actionlint 通过不等于
-全仓 actionlint 全绿。生产构建与前端 2298/2298 通过也不替代这些门禁。
-因此当前结论是 **BLOCKED / 不可收口**；Stage 进度不等于发布验收，修复后须重跑
-完整回归并完成独立复核。
+上述后续证据见
+[Quickfix 复核](../agents/libos-closure-20261204/final-gate-quickfix/review.md)、
+[E2E/runtime 复核修复复审](../agents/libos-closure-20261204/final-e2e-runtime-fix/review-fix/review.md)、
+[V1 复核](../agents/libos-closure-20261204/final-e2e-runtime-fix/gate-fix/v1-review.md)
+和[合并后重建验证](../agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/validation.md)；
+预审原文见[最终门禁预审](../agents/libos-closure-20261204/final-gate-preaudit.md)。
+当前结论仍为 **BLOCKED / 不可收口**；Stage 进度不等于发布验收，剩余红门关闭后须
+重跑完整回归并完成独立复核。

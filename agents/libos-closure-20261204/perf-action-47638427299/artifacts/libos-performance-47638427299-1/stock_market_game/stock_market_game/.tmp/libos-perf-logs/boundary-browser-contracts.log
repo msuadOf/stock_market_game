@@ -1,0 +1,38 @@
+{
+  "schema": "libos-browser-contracts-v1",
+  "target": "browser-contracts",
+  "artifactSha256": "bed9c1f3c9958f21c1447bf1c2900849791304a733efca371a336706d2088330",
+  "clockWitness": {
+    "probeVersion": 2,
+    "operations": 32,
+    "observations": [
+      {
+        "caseId": 0,
+        "facade": false,
+        "hostClockReads": 33
+      },
+      {
+        "caseId": 0,
+        "facade": true,
+        "hostClockReads": 33
+      },
+      {
+        "caseId": 1,
+        "facade": false,
+        "hostClockReads": 64
+      },
+      {
+        "caseId": 1,
+        "facade": true,
+        "hostClockReads": 64
+      }
+    ],
+    "contractsPassed": [
+      "clock-duration",
+      "worker-delivery",
+      "coordinator-delivery"
+    ]
+  },
+  "hostVersion": "153.0.8010.12",
+  "workerKind": "cross-origin-isolated-dedicated-worker"
+}

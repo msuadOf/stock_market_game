@@ -1,0 +1,142 @@
+{
+  "batchId": "6094ba2e-0b07-4dcd-a394-c1416e721e25",
+  "workloadSha256": "0d60f8c9b2d0f551d24cde667f400f5bba73dad1d5ce35c673446a692f8b8697",
+  "affinityLine": "Cpus_allowed_list:\t0-3",
+  "cpuSet": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "observations": [
+    {
+      "side": "native",
+      "pairId": "pair-1",
+      "loadBefore": {
+        "at": "2026-12-06T10:37:55.959Z",
+        "load": "3.78 3.76 2.18 1/306 18579"
+      },
+      "loadAfter": {
+        "at": "2026-12-06T10:37:57.876Z",
+        "load": "3.55 3.71 2.17 1/317 18605"
+      }
+    },
+    {
+      "side": "browser",
+      "pairId": "pair-1",
+      "loadBefore": {
+        "at": "2026-12-06T10:37:57.900Z",
+        "load": "3.55 3.71 2.17 4/317 18605"
+      },
+      "loadAfter": {
+        "at": "2026-12-06T10:38:06.855Z",
+        "load": "3.78 3.75 2.20 2/316 18733"
+      }
+    },
+    {
+      "side": "browser",
+      "pairId": "pair-2",
+      "loadBefore": {
+        "at": "2026-12-06T10:38:06.884Z",
+        "load": "3.78 3.75 2.20 3/316 18733"
+      },
+      "loadAfter": {
+        "at": "2026-12-06T10:38:14.758Z",
+        "load": "3.88 3.77 2.22 1/316 18865"
+      }
+    },
+    {
+      "side": "native",
+      "pairId": "pair-2",
+      "loadBefore": {
+        "at": "2026-12-06T10:38:14.799Z",
+        "load": "3.88 3.77 2.22 3/316 18865"
+      },
+      "loadAfter": {
+        "at": "2026-12-06T10:38:16.409Z",
+        "load": "3.88 3.77 2.22 1/316 18878"
+      }
+    },
+    {
+      "side": "native",
+      "pairId": "pair-3",
+      "loadBefore": {
+        "at": "2026-12-06T10:38:16.443Z",
+        "load": "3.88 3.77 2.22 3/316 18878"
+      },
+      "loadAfter": {
+        "at": "2026-12-06T10:38:18.143Z",
+        "load": "3.65 3.73 2.21 1/315 18891"
+      }
+    },
+    {
+      "side": "browser",
+      "pairId": "pair-3",
+      "loadBefore": {
+        "at": "2026-12-06T10:38:18.168Z",
+        "load": "3.65 3.73 2.21 3/315 18891"
+      },
+      "loadAfter": {
+        "at": "2026-12-06T10:38:26.378Z",
+        "load": "3.76 3.75 2.23 1/314 19036"
+      }
+    }
+  ],
+  "buildArgs": {
+    "native": [
+      "+nightly-2026-09-05",
+      "build",
+      "--locked",
+      "--release",
+      "-p",
+      "server",
+      "--bin",
+      "server",
+      "--features",
+      "host-parity",
+      "--jobs",
+      "4"
+    ],
+    "browser": [
+      "build",
+      "apps/web-wasm",
+      "--target",
+      "web",
+      "--release",
+      "--out-dir",
+      "/home/runner/work/stock_market_game/stock_market_game/apps/web-wasm/wasm-pack-output/libos-perf/wasm/pkg",
+      "--locked"
+    ]
+  },
+  "toolchain": {
+    "native": {
+      "raw": "rustc 1.100.0-nightly (0ed41eb41 2026-09-04)\nbinary: rustc\ncommit-hash: 0ed41eb4142dda2df61eb1145a312c1a9d62eb56\ncommit-date: 2026-09-04\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0-nightly\nLLVM version: 23.1.1\n",
+      "normalized": "rustc 1.100.0-nightly (0ed41eb41 2026-09-04);commit-hash: 0ed41eb4142dda2df61eb1145a312c1a9d62eb56;host: x86_64-unknown-linux-gnu"
+    },
+    "browser": {
+      "raw": "rustc 1.100.0-nightly (0ed41eb41 2026-09-04)\nbinary: rustc\ncommit-hash: 0ed41eb4142dda2df61eb1145a312c1a9d62eb56\ncommit-date: 2026-09-04\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.0-nightly\nLLVM version: 23.1.1\n",
+      "normalized": "rustc 1.100.0-nightly (0ed41eb41 2026-09-04);commit-hash: 0ed41eb4142dda2df61eb1145a312c1a9d62eb56;host: x86_64-unknown-linux-gnu"
+    }
+  },
+  "hostVersion": {
+    "native": "v24.18.0",
+    "browser": "153.0.8010.12"
+  },
+  "concurrency": {
+    "warmupTicks": 8,
+    "measuredTicks": 52,
+    "expectedGroups": 1,
+    "serialRuns": 6,
+    "workerCount": 3,
+    "workerCountNote": "业务 runtime topology：1 Group + 2 Desk；不是进程/Worker 总数"
+  },
+  "source": {
+    "sourceRoot": "/home/runner/work/stock_market_game/stock_market_game",
+    "sourceSha": "261db6417c9f0aef2d4e9a61f24cbd23f0d14a21",
+    "sourceTreeSha256": "2df0f6b645625f2189a557f1a93d771028d2b605b3644e2f49c0f25116e48b86",
+    "lockSha256": "cb641b2b2753e393d3f5a363542cc22514199372e84c7481b5331a4dda9f923a",
+    "clean": true
+  },
+  "serverSha256": "fb7a2ec13402947cf27799ecdff64f72637e6dc9530eac37314abf71c956956d",
+  "browserExecutable": "/home/runner/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome"
+}

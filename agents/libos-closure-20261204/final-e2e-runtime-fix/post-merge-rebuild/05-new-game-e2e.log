@@ -1,0 +1,23 @@
+started_at=2026-12-07T05:22:53+08:00
+working_directory=/data1/baiyifan/workplace/stock_market_game/apps/web
+command=PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH /tmp/node-v24.18.0-linux-x64/bin/node ../../scripts/run-long-validation.mjs 300000 -- pnpm exec playwright test e2e/company-information.spec.ts -g "新游戏默认 2030" --workers=1
+node=v24.18.0
+pnpm=11.19.0
+workers=1
+supervisor_deadline_ms=300000
+--- command output ---
+[WebServer] [plugin builtin:vite-reporter] 
+[WebServer] (!) Some chunks are larger than 550 kB after minification. Consider:
+[WebServer] - Using dynamic import() to code-split the application
+[WebServer] - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+[WebServer] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[WebServer] $ vite preview --host 127.0.0.1 --port 4173
+
+Running 1 test using 1 worker
+
+  ✓  1 e2e/company-information.spec.ts:185:1 › 新游戏默认 2030，拒绝无效日期并在有效日期重新创建真实 WASM 会话 (3.3s)
+
+  1 passed (20.1s)
+--- end command output ---
+finished_at=2026-12-07T05:23:15+08:00
+EXIT_CODE=0

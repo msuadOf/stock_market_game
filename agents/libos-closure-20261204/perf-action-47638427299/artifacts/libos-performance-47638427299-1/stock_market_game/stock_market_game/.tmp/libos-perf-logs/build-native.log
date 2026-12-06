@@ -1,0 +1,67 @@
+[1m[33mwarning[0m[1m: explicit `package.readme` can be inferred[0m
+  [1m[94m--> [0mpackages/libos/Cargo.toml:11:1
+   [1m[94m|[0m
+[1m[94m11[0m [1m[94m|[0m readme = "README.md"
+   [1m[94m|[0m [1m[33m^^^^^^^^^^^^^^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `cargo::manual_readme` is set to `warn` by default
+[1m[96mhelp[0m: consider removing `package.readme`
+[1m[33mwarning[0m: `libos` (manifest) generated 1 warning
+[1m[33mwarning[0m[1m: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency[0m
+  [1m[94m--> [0mpackages/engine/src/session/company_corrections.rs:80:14
+   [1m[94m|[0m
+[1m[94m80[0m [1m[94m|[0m             .fetch_update(
+   [1m[94m|[0m              [1m[33m^^^^^^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(deprecated)]` on by default
+[1m[96mhelp[0m: replace the use of the deprecated method
+   [1m[94m|[0m
+[1m[94m80[0m [91m- [0m            .[91mfetch_update[0m(
+[1m[94m80[0m [92m+ [0m            .[92mtry_update[0m(
+   [1m[94m|[0m
+
+[1m[33mwarning[0m[1m: use of deprecated method `std::sync::atomic::Atomic::<u64>::fetch_update`: renamed to `try_update` for consistency[0m
+   [1m[94m--> [0mpackages/engine/src/session/verify_metrics.rs:108:14
+    [1m[94m|[0m
+[1m[94m108[0m [1m[94m|[0m             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+    [1m[94m|[0m              [1m[33m^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+[1m[96mhelp[0m: replace the use of the deprecated method
+    [1m[94m|[0m
+[1m[94m108[0m [91m- [0m            .[91mfetch_update[0m(Ordering::AcqRel, Ordering::Acquire, |current| {
+[1m[94m108[0m [92m+ [0m            .[92mtry_update[0m(Ordering::AcqRel, Ordering::Acquire, |current| {
+    [1m[94m|[0m
+
+[1m[33mwarning[0m[1m: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency[0m
+   [1m[94m--> [0mpackages/engine/src/session/publication.rs:246:14
+    [1m[94m|[0m
+[1m[94m246[0m [1m[94m|[0m             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+    [1m[94m|[0m              [1m[33m^^^^^^^^^^^^[0m
+    [1m[94m|[0m
+[1m[96mhelp[0m: replace the use of the deprecated method
+    [1m[94m|[0m
+[1m[94m246[0m [91m- [0m            .[91mfetch_update[0m(Ordering::AcqRel, Ordering::Acquire, |used| {
+[1m[94m246[0m [92m+ [0m            .[92mtry_update[0m(Ordering::AcqRel, Ordering::Acquire, |used| {
+    [1m[94m|[0m
+
+[1m[33mwarning[0m: `engine` (lib) generated 3 warnings (run `cargo fix --lib -p engine` to apply 3 suggestions)
+[1m[33mwarning[0m[1m: use of deprecated method `std::sync::atomic::Atomic::<usize>::fetch_update`: renamed to `try_update` for consistency[0m
+    [1m[94m--> [0mapps/server/src/actor.rs:1454:14
+     [1m[94m|[0m
+[1m[94m1454[0m [1m[94m|[0m             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+     [1m[94m|[0m              [1m[33m^^^^^^^^^^^^[0m
+     [1m[94m|[0m
+     [1m[94m= [0m[1mnote[0m: `#[warn(deprecated)]` on by default
+[1m[96mhelp[0m: replace the use of the deprecated method
+     [1m[94m|[0m
+[1m[94m1454[0m [91m- [0m            .[91mfetch_update[0m(Ordering::AcqRel, Ordering::Acquire, |current| {
+[1m[94m1454[0m [92m+ [0m            .[92mtry_update[0m(Ordering::AcqRel, Ordering::Acquire, |current| {
+     [1m[94m|[0m
+
+[1m[33mwarning[0m: `server` (lib) generated 1 warning (run `cargo fix --lib -p server` to apply 1 suggestion)
+[1m[92m   Compiling[0m server v0.1.0 (/home/runner/work/stock_market_game/stock_market_game/apps/server)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 26s
+{
+  "server": "/home/runner/work/stock_market_game/stock_market_game/.tmp/libos-perf-target/native/release/server",
+  "receiptPath": "/home/runner/work/stock_market_game/stock_market_game/.tmp/libos-perf-target/native/release/server.libos-build.json"
+}

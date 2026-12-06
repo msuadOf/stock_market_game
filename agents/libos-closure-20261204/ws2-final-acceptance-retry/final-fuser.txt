@@ -1,0 +1,2 @@
+exit=1
+指定的文件名 /tmp/stock-frontend-build-* 不存在。
