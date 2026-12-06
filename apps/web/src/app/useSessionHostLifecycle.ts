@@ -19,6 +19,7 @@ import { validateDayEndArchive } from "../save/day-end-candidate.ts";
 import type { InitialSaveSource, SessionReplacementGate } from "../save/session-replacement.ts";
 import type { DayEndPersistence } from "../save/day-end-persistence.ts";
 import type { InitialAllocation } from "../host/initial-allocation.ts";
+import { stepOnceAcrossCivilBoundaryForE2E } from "./e2e-tick-stepping.ts";
 
 export interface SessionHostLifecyclePorts extends MemoryHandoverUI {
   hostRef: MutableRefObject<EngineHost | null>;
@@ -55,6 +56,7 @@ export interface SessionHostLifecyclePorts extends MemoryHandoverUI {
   setDeliveryModes(modes: readonly DeliveryMode[]): void;
   setDeliveryModeState(mode: DeliveryMode | null): void;
   setNotice(notice: string): void;
+  pendingSessionNoticeRef: MutableRefObject<string | null>;
   setReady(ready: boolean): void;
   setError(error: string | HostFailure): void;
   onRunning(running: boolean): void;
@@ -70,7 +72,7 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
     hostRef, initialSaveSourceRef, dayEndPersistenceRef, autoOrderMgrRef, sessionReplacementGateRef,
     saveSelectionGenerationRef, playerOrderRefreshGateRef, startupTarget, sessionSetup, speed, pauseAfterClose,
     pauseBeforeOpen, TRADING_E2E_MODE, setIndicatorCalculator, setActiveSetup, configureMarketTiming, setStartDateDraft,
-    setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setDeliveryModes, setDeliveryModeState, setNotice, setReady, setError,
+    setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setDeliveryModes, setDeliveryModeState, setNotice, pendingSessionNoticeRef, setReady, setError,
     hostUpdateRef, fatalHostErrorRef, connectProtocol, disconnectProtocol, hostSession,
     isDocumentHidden, getQuickArchive, onRunning, onAutoTriggered, malformedProtocolFixture,
     createSeed = createNewSessionSeed,
@@ -325,8 +327,8 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       if (cancelled) return;
       if (TRADING_E2E_MODE) {
         const controlledHost = host as EngineHost & Partial<WorkerE2EHost>;
-        if (typeof controlledHost.stepOnceForE2E !== "function") {
-          throw new Error("交易 E2E 模式需要本地 Worker 单步能力");
+        if (typeof controlledHost.stepOnceForE2E !== "function" || typeof controlledHost.endCivilForE2E !== "function") {
+          throw new Error("交易 E2E 模式需要本地 Worker 单步与显式日界能力");
         }
         let controlledTick = host.tick();
         window.__STOCK_GAME_E2E__ = {
@@ -339,7 +341,12 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
             if (!Number.isSafeInteger(target) || target < controlledTick) {
               throw new Error(`E2E target tick ${target} is before current tick ${controlledTick}`);
             }
-            while (controlledTick < target) controlledTick = await controlledHost.stepOnceForE2E!();
+            while (controlledTick < target) {
+              controlledTick = await stepOnceAcrossCivilBoundaryForE2E({
+                stepOnceForE2E: () => controlledHost.stepOnceForE2E!(),
+                endCivilForE2E: () => controlledHost.endCivilForE2E!(),
+              });
+            }
             return controlledTick;
           },
           snapshot: () => {
@@ -373,6 +380,11 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       if (!cancelled) {
         if (sharedMarket === undefined) initialSaveSourceRef.current.complete();
         if (initialSlot !== null) setNotice(`已读档（第 ${host.day() + 1} 个交易日）`);
+        const pendingSessionNotice = pendingSessionNoticeRef.current;
+        if (pendingSessionNotice !== null) {
+          pendingSessionNoticeRef.current = null;
+          setNotice(pendingSessionNotice);
+        }
         setReady(true);
       }
     } catch (e) {
@@ -381,6 +393,7 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
         try { await releaseOwnedHost(); } catch (error) { setNotice(`旧会话 Memory 释放未确认：${error instanceof Error ? error.message : String(error)}；请反馈此错误。`); }
       }
       if (!cancelled) {
+        pendingSessionNoticeRef.current = null;
         try { await releaseOwnedHost(); } catch (cleanupFailure) {
           setNotice(`初始化资源释放失败：${cleanupFailure instanceof Error ? cleanupFailure.message : String(cleanupFailure)}；请反馈此错误。`);
         }

@@ -35,6 +35,34 @@ function seq(value: unknown): bigint {
   return BigInt(value);
 }
 
+// 仅 E2E 构建开放写入闸门；正式构建不创建 BroadcastChannel，也不改变归档顺序。
+function createE2EWriteGate() {
+  const channel = new BroadcastChannel("stock-game-save-write-test");
+  let armed = false;
+  let release: ((fail: boolean) => void) | null = null;
+  channel.onmessage = (event: MessageEvent<unknown>) => {
+    const data = event.data;
+    if (data === null || typeof data !== "object" || !("type" in data)) return;
+    if (data.type === "arm") { armed = true; return; }
+    if (data.type !== "release") return;
+    const done = release;
+    release = null;
+    if (done === null) throw new Error("没有正在等待的归档写入");
+    done("fail" in data && data.fail === true);
+  };
+  return {
+    async beforeWrite() {
+      if (!armed) return;
+      armed = false;
+      channel.postMessage({ type: "entered" });
+      const fail = await new Promise<boolean>(resolve => { release = resolve; });
+      if (fail) throw new Error("浏览器快速槽更新失败：写入浏览器存档失败：验收压缩写入失败");
+    },
+  };
+}
+
+const e2eWriteGate = import.meta.env.MODE === "e2e" ? createE2EWriteGate() : null;
+
 let booted = false;
 let clean = false;
 async function bootstrap(raw: unknown): Promise<void> {
@@ -85,6 +113,7 @@ async function bootstrap(raw: unknown): Promise<void> {
       const sequence = seq(packet.seq);
       let applied: boolean;
       try {
+        await e2eWriteGate?.beforeWrite();
         const archive = validateDayEndArchive(parseSaveSlot(normalizeSerdeMaps(packet.slot)));
         if (BigInt(archive.snapshot.seq) !== sequence) throw new Error("归档候选与市场序号不一致");
         applied = await repo.write(sequence, archive);

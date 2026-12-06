@@ -44,6 +44,7 @@ export interface SaveCommandPorts {
   setNotice(notice: string): void;
   setError(error: string | HostFailure | null): void;
   setReady(ready: boolean): void;
+  pendingSessionNoticeRef: MutableRefObject<string | null>;
   setSessionSetup: Dispatch<SetStateAction<SessionSetup>>;
   setActiveSetup(setup: SessionSetup): void;
   setStartDateDraft(date: string): void;
@@ -63,7 +64,7 @@ export function createSaveCommands(ports: SaveCommandPorts) {
     saveSelectionGenerationRef, dayEndFileTargetRef, playerOrderRefreshGateRef, speedMetricsLoadInProgressRef,
     speedMetricsRequestGateRef, fatalHostErrorRef, activeSetup, startDateDraft, priceCageEnabledDraft, floatAllocationDraft,
     loadFromFile, selectDayEndFileTarget, getQuickArchive, resetMarketHistory, configureMarketTiming, refreshPlayerOrders,
-    clearPlayerOrders, setNotice, setError, setReady, setSessionSetup, setActiveSetup, setStartDateDraft,
+    clearPlayerOrders, setNotice, setError, setReady, pendingSessionNoticeRef, setSessionSetup, setActiveSetup, setStartDateDraft,
     setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setStartDateError, setSpeedMetricsPollingGeneration, setSpeedMetrics,
     setSpeedMetricsError,
   } = ports;
@@ -291,7 +292,8 @@ export function createSaveCommands(ports: SaveCommandPorts) {
         config: { ...activeSetup.config, price_cage_enabled: priceCageEnabledDraft },
         float_allocation: floatAllocationDraft,
       });
-      setNotice(`已按 ${result.value} 创建新模拟会话`);
+      pendingSessionNoticeRef.current = `已按 ${result.value} 创建新模拟会话`;
+      setNotice("正在创建新模拟会话；新宿主就绪后将确认创建结果。");
     } finally {
       sessionReplacementGateRef.current.finish(newGameGeneration);
     }

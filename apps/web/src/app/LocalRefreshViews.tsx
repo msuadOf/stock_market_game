@@ -58,16 +58,19 @@ function usePortfolio() {
 }
 
 export function ClockMarker() {
+  const generation = useSelector((state: RootState) => state.snapshot.generation);
   const day = useSelector((state: RootState) => state.snapshot.snapshot?.day ?? 0);
   const tick = useSelector((state: RootState) => state.snapshot.snapshot?.tick ?? 0);
   const markerRef = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const root = markerRef.current?.parentElement;
     if (!root) throw new Error("游戏时钟诊断标记必须直接挂载在应用根节点");
+    if (generation === null) delete root.dataset.gameGeneration;
+    else root.dataset.gameGeneration = generation;
     root.dataset.gameDay = String(day);
     root.dataset.gameTick = String(tick);
-  }, [day, tick]);
-  return <span ref={markerRef} hidden data-game-day={day} data-game-tick={tick} />;
+  }, [day, generation, tick]);
+  return <span ref={markerRef} hidden data-game-generation={generation} data-game-day={day} data-game-tick={tick} />;
 }
 
 export function ConnectedMobileGameClock() {

@@ -10,6 +10,8 @@ export interface FatalHostErrorProps {
   readonly clipboard?: FeedbackClipboard | null;
   readonly title?: string;
   readonly description?: string;
+  readonly gameTick?: number;
+  readonly gameGeneration?: string;
 }
 
 export function FeedbackCopyButton({ onCopy }: { onCopy: (report: (status: FeedbackCopyStatus) => void) => Promise<void> }) {
@@ -20,8 +22,8 @@ export function FeedbackCopyButton({ onCopy }: { onCopy: (report: (status: Feedb
   </div>;
 }
 
-export function FatalHostError({ error, onRetry, clipboard, title = "游戏已崩溃", description = "行情引擎或协议无法继续。请查看真实错误详情并反馈；刷新重试不保证解决原因，且会丢失未保存的日内进度。" }: FatalHostErrorProps) {
-  return <div className="app-error" role="alert" aria-live="assertive">
+export function FatalHostError({ error, onRetry, clipboard, title = "游戏已崩溃", description = "行情引擎或协议无法继续。请查看真实错误详情并反馈；刷新重试不保证解决原因，且会丢失未保存的日内进度。", gameTick, gameGeneration }: FatalHostErrorProps) {
+  return <div className="app-error" role="alert" aria-live="assertive" data-game-tick={gameTick} data-game-generation={gameGeneration}>
     <h2>{title}</h2>
     <p>{description}</p>
     <Button intent="primary" onClick={onRetry}>刷新页面重试</Button>
