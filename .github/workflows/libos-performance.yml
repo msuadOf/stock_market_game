@@ -156,11 +156,17 @@ jobs:
           remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
           node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs native "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-native.log
 
+      - name: Build Browser Cargo target library
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs browser-compile "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-browser-compile.log
+
       - name: Build Browser product WASM
         run: |
           set -o pipefail
           remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
-          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs browser "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-browser.log
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs browser-package "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-browser.log
 
       - name: Build Native boundary probe
         run: |
@@ -213,19 +219,9 @@ jobs:
           if test "$remaining" -gt 10000; then remaining=10000; fi
           node scripts/run-with-deadline.mjs "$remaining" -- node scripts/performance/libos-end-to-end-performance.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/comparison.json"
 
-      - name: Guard shared performance deadline before artifact upload
-        id: artifact-deadline
-        if: always()
-        run: |
-          set -euo pipefail
-          if node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null; then
-            echo "allowed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "allowed=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Upload performance receipts and logs
-        if: always() && steps.artifact-deadline.outputs.allowed == 'true'
+        if: always()
+        timeout-minutes: 5
         uses: actions/upload-artifact@v4
         with:
           name: libos-performance-${{ github.run_id }}-${{ github.run_attempt }}
