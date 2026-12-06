@@ -150,14 +150,18 @@ export async function executeScenario(host, groupCount = 1) {
   const inputs = [];
   const tradedDesks = new Set();
   const playerDesks = new Set();
+  // 每 8 tick 重试双 Desk，避免真实成交全部落在预热窗内；仍只提交普通限价委托。
+  const playerTradeInterval = 8;
+  const nextPlayerTradeTick = new Map();
   const phases = new Set([first.phase]);
   const tradedAccounts = new Set();
   const unwind = { id: null, placed: false, sent: false, done: false };
+  let nextUnwindTick = 0;
   const player = "0", shanghai = SCENARIO.codes[0];
   const unwindPrice = "1008";
   const stockIds = new Map([...SCENARIO.codes].sort().map((code, id) => [code, id]));
   const shanghaiId = stockIds.get(shanghai);
-  let lastTick = 0, lastSeq = first.seq, playerTradeCount = 0, npcTradeCount = 0;
+  let lastTick = 0, lastSeq = first.seq, playerTradeCount = 0, npcTradeCount = 0, unwindCompletions = 0;
 
   const observe = (entry) => {
     verifyAuthoritySpan(entry, lastSeq);
@@ -183,7 +187,11 @@ export async function executeScenario(host, groupCount = 1) {
       }
       if (unwind.sent && key?.source === "Sealed" && entry.tick < SCENARIO.ticksPerDay - SCENARIO.closingAuctionTicks
         && event.OrderCanceled?.account === player
-        && event.OrderCanceled.code === shanghaiId && event.OrderCanceled.id === unwind.id) unwind.done = true;
+        && event.OrderCanceled.code === shanghaiId && event.OrderCanceled.id === unwind.id) {
+        if (!unwind.done) unwindCompletions++;
+        unwind.done = true;
+        nextUnwindTick = entry.tick + playerTradeInterval;
+      }
     }
     trace.push(entry);
     lastTick = entry.tick;
@@ -207,7 +215,9 @@ export async function executeScenario(host, groupCount = 1) {
     demand(state.tick === lastTick && state.seq === lastSeq, "权威快照与已交付的 tick/seq 不一致");
     phases.add(state.phase);
     if (state.phase === "Continuous") {
-      if (!unwind.placed) {
+      const completedUnwind = unwind.done;
+      if (completedUnwind) Object.assign(unwind, { id: null, placed: false, sent: false, done: false });
+      if (!unwind.placed && lastTick >= nextUnwindTick) {
         // 连续竞价内留在簿上的限价余量才有 OrderAccepted；不假定开盘竞价队列会发它。
         // 买入申报按价格档位向下取整，直接用 1120 分昨收的有效跌停价。
         await submit({ PlaceLimit: { code: shanghai, side: "Buy", price: { Fixed: unwindPrice }, qty: 1000 } });
@@ -217,14 +227,15 @@ export async function executeScenario(host, groupCount = 1) {
         await submit({ Cancel: { code: shanghai, id: unwind.id } });
         unwind.sent = true;
       }
-      if (unwind.done) {
+      if (completedUnwind) {
         // 先完成独立的真实撤单，再用当拍允许的最高买价尝试撮合上一拍看到的卖量。
         for (const code of SCENARIO.codes) {
           const market = state.markets[code];
           demand(market, `快照缺少 ${code} 盘口`);
-          if (!playerDesks.has(stockIds.get(code)) && typeof market.best_ask === "string"
-            && market.asks[0]?.[1] > 0) {
+          if ((!playerDesks.has(stockIds.get(code)) || lastTick >= (nextPlayerTradeTick.get(code) ?? 0))
+            && typeof market.best_ask === "string" && market.asks[0]?.[1] > 0) {
             await submit({ PlaceLimit: { code, side: "Buy", price: "Highest", qty: 100 } });
+            nextPlayerTradeTick.set(code, lastTick + playerTradeInterval);
           }
         }
       }
@@ -234,7 +245,7 @@ export async function executeScenario(host, groupCount = 1) {
   for (const phase of ["CallAuction", "PreOpen", "Continuous", "ClosingAuction"]) {
     demand(phases.has(phase), `未观察到交易阶段 ${phase}`);
   }
-  if (!unwind.sent || !unwind.done) {
+  if (unwindCompletions === 0) {
     const playerOrderFacts = trace.flatMap(({ tick, facts }) => facts.flatMap(({ event }) =>
       ((event.OrderAccepted ?? event.OrderCanceled ?? event.IntentRejected)?.account === player
         || event.Trade?.maker === player || event.Trade?.taker === player)
