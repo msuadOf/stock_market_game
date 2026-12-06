@@ -57,6 +57,8 @@ node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" node script
 
 既有 `production_entry_performance`、`production_actor_performance` 与浏览器 UI 探针仅供对照各层耗时与资源口径，不能代替同一产品入口配对。
 
+Browser 产品夹具的 publication 等待使用事件驱动 waiter：已入队消息直接返回，后续发布立即唤醒等待者，并保留 10 秒硬超时。`publicationDiagnostics` 记录单步请求与发布等待的分段耗时及轮询次数（固定为 0）；该优化只消除测试探针的固定 10ms 轮询，不代表生产 publisher、协议或 engine 运行时获得同等优化，也不改变 30% 判定门槛。
+
 ## LibOS 端到端 Native/WASM 口径（不同于同平台配对）
 
 `libos-end-to-end-performance.mjs` 比较**同一份源码树**下 Native Server API/WS 与浏览器真实
