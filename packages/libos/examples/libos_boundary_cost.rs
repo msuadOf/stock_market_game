@@ -382,6 +382,23 @@ fn run_case(
     }
 }
 
+#[cfg(all(not(target_family = "wasm"), feature = "verification-harness"))]
+fn run_queued_drop_case(name: &str, mut batch: impl FnMut(bool, u32) -> f64, resolution: f64) {
+    assert!(matches!(
+        name,
+        "queued-drop-return" | "queued-drop-complete"
+    ));
+    if name == "queued-drop-return" {
+        // 该探针不进入报告或预算；两段验证排队、FIFO 完成和实际析构，不要求 submit-only 超出计时分辨率。
+        for facade in [false, true] {
+            batch(facade, 2 * DROP_SEGMENT);
+        }
+        eprintln!("queued-drop-return：未报告探针，已跳过计时校准，仅保留两臂有界合同验证");
+        return;
+    }
+    run_case(name, batch, resolution, Some(DROP_SEGMENT));
+}
+
 #[cfg(not(target_family = "wasm"))]
 fn main() {
     #[cfg(feature = "verification-harness")]
@@ -454,12 +471,43 @@ fn main() {
             ("queued-drop-return", false),
             ("queued-drop-complete", true),
         ] {
-            run_case(
+            run_queued_drop_case(
                 name,
                 |facade, n| measure_queued_drop(n, facade, completion),
                 resolution,
-                Some(DROP_SEGMENT),
             );
+        }
+    }
+}
+
+#[cfg(all(not(target_family = "wasm"), feature = "verification-harness"))]
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn queued_drop_return_skips_timing_calibration_but_checks_both_arms() {
+        let mut calls = Vec::new();
+        run_queued_drop_case(
+            "queued-drop-return",
+            |facade, operations| {
+                calls.push((facade, operations));
+                0.0
+            },
+            20.0,
+        );
+        assert_eq!(
+            calls,
+            vec![(false, 2 * DROP_SEGMENT), (true, 2 * DROP_SEGMENT)],
+            "未报告探针只应运行两臂有界合同，不应进入计时校准"
+        );
+    }
+
+    #[test]
+    fn queued_drop_return_contract_delivers_and_drops_both_arms() {
+        deferred_drop::verify_reclamation().expect("先预热真实 Native 后端");
+        for facade in [false, true] {
+            measure_queued_drop(2 * DROP_SEGMENT, facade, false);
         }
     }
 }
