@@ -79,6 +79,51 @@ function freeRestartContract({ checkpoint, freeRestart: { uninterrupted, restart
 }
 
 const now = () => Number(process.hrtime.bigint());
+
+export function createPublicationQueue({
+  timeoutMs = 10_000, now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout,
+  isCurrent = () => true, getFailure = () => undefined,
+} = {}) {
+  const queue = [];
+  const waiters = [];
+  const finish = (waiter, error, value) => {
+    cancel(waiter.timer);
+    const index = waiters.indexOf(waiter);
+    if (index >= 0) waiters.splice(index, 1);
+    if (error === undefined) waiter.resolve(value);
+    else waiter.reject(error);
+  };
+  const failureError = () => {
+    const failure = getFailure();
+    return failure === undefined ? undefined : new Error(`Browser Worker 故障：${JSON.stringify(failure)}`);
+  };
+  const publish = (update) => {
+    if (!isCurrent(update)) return;
+    const waiter = waiters.shift();
+    if (waiter === undefined) queue.push(update);
+    else finish(waiter, undefined, update);
+  };
+  const fail = (error) => {
+    const failure = failureError() ?? error;
+    for (const waiter of [...waiters]) finish(waiter, failure);
+  };
+  const take = async () => {
+    const failure = failureError();
+    if (failure !== undefined) throw failure;
+    while (queue.length > 0) {
+      const update = queue.shift();
+      if (isCurrent(update)) return update;
+    }
+    return new Promise((resolve, reject) => {
+      const waiter = { resolve, reject };
+      waiter.timer = schedule(() => finish(waiter,
+        new Error("Browser Worker 未发布已单步提交的协议更新")), timeoutMs);
+      waiters.push(waiter);
+    });
+  };
+  return { publish, take, fail };
+}
+
 let linuxClockTick;
 async function nativeResources(serverPid) {
   linuxClockTick ??= Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).trim());
@@ -297,17 +342,19 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
         return { cpuNs: Math.round(cpuSeconds * 1e9) };
       });
     }
-    return await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, warmupTicks, expectedGroups }) => {
+    return await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, warmupTicks, expectedGroups, publicationQueueSource }) => {
       if (!crossOriginIsolated || location.search !== "") throw new Error("真实 Worker 必须启用隔离且不携带 runtime override");
+      const createPublicationQueue = (0, eval)("(" + publicationQueueSource + ")");
       const { demand, executeScenario, fixtureFacts, SCENARIO } = await import(fixtureModule);
       const { observeAuthorityPort } = await import(fixtureModule.replace("libos-product-scenario.mjs", "session-authority-happy-scenario.mjs"));
       const { createWorkerHost } = await import("/src/host/worker-host.ts");
       const { normalizeSerdeValue } = await import("/src/host/protocol/guards.ts");
       let failure;
       let baseline;
-      const queue = [];
       const spawnNames = new Set();
       let finalRelease;
+      const publicationDiagnostics = { stepRequestNs: [], publicationWaitNs: [], pollCount: 0 };
+      const publications = createPublicationQueue({ getFailure: () => failure });
       const now = () => Math.round(performance.now() * 1e6);
       const { instrumentWindow } = warmupTicks === undefined ? {} : await import(measurementModule);
       const startupAt = now();
@@ -318,7 +365,7 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
           if (observation.type === "childSpawn") spawnNames.add(observation.runtimeName);
           if (observation.type === "finalRelease") finalRelease = observation;
         },
-        onSpawnFailure(value) { failure = value; },
+        onSpawnFailure(value) { failure = value; publications.fail(); },
       });
       const observeTopology = () => {
         const groups = [...spawnNames].filter((name) => /^rt-group-\d+$/.test(name)).sort();
@@ -331,18 +378,10 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
       try {
         await host.start((update) => {
           if (update.type === "baseline") baseline = update;
-          else queue.push(normalizeSerdeValue(update.update, "product-parity.WASM"));
-        }, (value) => { failure = value; });
+          else publications.publish(normalizeSerdeValue(update.update, "product-parity.WASM"));
+        }, (value) => { failure = value; publications.fail(); });
         await host.stop();
-        const take = async () => {
-          const end = performance.now() + 10_000;
-          while (performance.now() < end) {
-            if (failure !== undefined) throw new Error(`Browser Worker 故障：${JSON.stringify(failure)}`);
-            if (queue.length > 0) return queue.shift();
-            await new Promise((resolve) => setTimeout(resolve, 10));
-          }
-          throw new Error("Browser Worker 未发布已单步提交的协议更新");
-        };
+        const take = () => publications.take();
         const scenarioHost = {
           async state() {
             await host.refreshBaseline();
@@ -351,8 +390,13 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
           },
           submit: (intent) => host.submitIntent(intent),
           async step() {
+            const requestedAt = now();
             const tick = await host.stepOnceForE2E();
+            const stepRequestNs = now() - requestedAt;
+            const waitingAt = now();
             const update = await take();
+            publicationDiagnostics.stepRequestNs.push(stepRequestNs);
+            publicationDiagnostics.publicationWaitNs.push(now() - waitingAt);
             demand(fixtureFacts(update).tick === tick, "Browser Worker 单步与发布游标不一致");
             return update;
           },
@@ -401,10 +445,13 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
           "Browser 没有 shared WASM 线性内存最终释放数据");
         metrics.memoryPeak = finalRelease.finalBytes / 65536;
       }
-      return { ...result, authorityLifecycle, groups: groups.length, desks: desks.length, path: "browser-worker-shared-wasm", metrics };
+      publicationDiagnostics.pollCount = 0;
+      return { ...result, authorityLifecycle, groups: groups.length, desks: desks.length,
+        path: "browser-worker-shared-wasm", metrics, publicationDiagnostics };
     }, {
       setup, seed: SCENARIO.seed, fixtureModule: "/@fs" + fixture,
       measurementModule: "/@fs" + measurementModule, warmupTicks, expectedGroups,
+      publicationQueueSource: createPublicationQueue.toString(),
     });
   } finally {
     await cdp?.detach();
