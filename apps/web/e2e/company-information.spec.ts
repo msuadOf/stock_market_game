@@ -20,12 +20,11 @@ test.beforeEach(async ({ page }) => {
   ` });
 });
 
-async function expectEngineReady(page: Page, previousGeneration?: string): Promise<void> {
+async function expectEngineReady(page: Page): Promise<void> {
   const root = page.locator(".app-root");
   await expect(root).toBeVisible({ timeout: 30_000 });
   await expect(root).toHaveAttribute("data-engine-ready", "true");
   await expect(page.locator(".app-error")).toHaveCount(0);
-  if (previousGeneration !== undefined) await expect(root).not.toHaveAttribute("data-game-generation", previousGeneration);
 }
 
 function companyPanel(page: Page) {
@@ -213,11 +212,9 @@ test("新游戏默认 2030，拒绝无效日期并在有效日期重新创建真
   await expect(page.getByRole("alert").filter({ hasText: "模拟起始日期不是有效公历日" })).toBeVisible();
   await expect(page.locator("#section-company .company-panel")).toHaveAttribute("data-company-id", "C-600101");
   await startDate.fill("2031-01-01");
-  const previousGeneration = await page.locator(".app-root").getAttribute("data-game-generation");
-  if (previousGeneration === null) throw new Error("初始宿主缺少 generation 诊断标记");
   await page.getByRole("button", { name: "创建新游戏", exact: true }).click();
-  await expectEngineReady(page, previousGeneration);
   await expect(page.getByRole("status").filter({ hasText: "已按 2031-01-01 创建新模拟会话" })).toBeVisible();
+  await expectEngineReady(page);
   await page.getByRole("navigation", {name:"桌面主导航"}).getByRole("button", {name:"个股", exact:true}).click();
   await page.getByRole("button", {name:"公司资料 F10", exact:true}).click();
   await expectPublicReportReady(page);

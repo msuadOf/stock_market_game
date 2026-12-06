@@ -8,13 +8,14 @@ async function preparePendingWrite(page: Page) {
   // 归档写入发生在独立 Worker；通过同源 BroadcastChannel 延迟真实写入，不替换档案或 IndexedDB 输出。
   await page.addInitScript({ content: `(() => {
     const channel = new BroadcastChannel("stock-game-save-write-test");
-    let entered = false;
-    channel.onmessage = event => { if (event.data?.type === "entered") entered = true; };
+    let stage = null;
+    channel.onmessage = event => { if (event.data?.type === "entered") stage = event.data.stage; };
     globalThis.__STOCK_GAME_SAVE_WRITE_TEST__ = {
-      arm() { entered = false; channel.postMessage({ type: "arm" }); },
-      entered() { return entered; },
+      arm() { stage = null; channel.postMessage({ type: "arm" }); },
+      entered() { return stage !== null; },
+      compressed() { return stage === "compressed"; },
       release(fail) {
-        if (!entered) throw new Error("没有正在等待的压缩写入");
+        if (stage === null) throw new Error("没有正在等待的压缩写入");
         channel.postMessage({ type: "release", fail });
       }
     };
@@ -35,6 +36,7 @@ async function preparePendingWrite(page: Page) {
   await page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.arm()`);
   await page.evaluate(`globalThis.__STOCK_GAME_E2E__.advanceToTick(31)`);
   await expect.poll(() => page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.entered()`)).toBe(true);
+  await expect.poll(() => page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.compressed()`)).toBe(true);
   expect(await readQuickArchive(page)).toBe(previous);
   await page.getByRole("button", { name: "游戏与存档", exact: true }).click();
   await page.getByRole("button", { name: "读取本地进度", exact: true }).click();
@@ -58,7 +60,7 @@ test("读档等待的真实压缩写入失败时保留当前局与上一有效�
   const previous = await preparePendingWrite(page);
   await expect(page.locator(".notice")).toContainText("正在读取日终快速存档");
   await page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.release(true)`);
-  await expect(page.getByRole("status").filter({ hasText: "读取日终存档失败" })).toHaveText(/^读取日终存档失败：日终归档 \d+ 写入失败：浏览器快速槽更新失败：写入浏览器存档失败：验收压缩写入失败$/);
+  await expect(page.getByRole("status").filter({ hasText: "读取日终存档失败" })).toHaveText(/^读取日终存档失败：日终归档 \d+ 写入失败：写入浏览器存档失败：验收压缩写入失败$/);
   await expect(page.locator(".app-error")).toHaveAttribute("data-game-tick", "31");
   expect(await readQuickArchive(page)).toBe(previous);
 });

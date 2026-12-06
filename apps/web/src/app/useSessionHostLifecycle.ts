@@ -380,12 +380,12 @@ export function createSessionHostLifecycle(ports: SessionHostLifecyclePorts) {
       if (!cancelled) {
         if (sharedMarket === undefined) initialSaveSourceRef.current.complete();
         if (initialSlot !== null) setNotice(`已读档（第 ${host.day() + 1} 个交易日）`);
+        setReady(true);
         const pendingSessionNotice = pendingSessionNoticeRef.current;
         if (pendingSessionNotice !== null) {
           pendingSessionNoticeRef.current = null;
           setNotice(pendingSessionNotice);
         }
-        setReady(true);
       }
     } catch (e) {
       if (cancelled) {

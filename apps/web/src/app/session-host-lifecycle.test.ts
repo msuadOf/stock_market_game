@@ -81,7 +81,7 @@ test("新局成功通知保留到新宿主就绪后发布，并与初始化进�
   assert.equal(f.ports.pendingSessionNoticeRef.current, null);
   const noticeIndex = f.calls.indexOf("已按 2031-01-01 创建新模拟会话");
   assert.ok(noticeIndex >= 0, "新宿主就绪后必须发布待确认的新局通知");
-  assert.ok(noticeIndex < f.calls.indexOf("ready"), "业务成功通知必须在 setReady(true) 前发布");
+  assert.ok(f.calls.indexOf("ready") < noticeIndex, "业务成功通知必须在 setReady(true) 后发布");
   await f.runtime.dispose();
 });
 

@@ -51,12 +51,12 @@ function createE2EWriteGate() {
     done("fail" in data && data.fail === true);
   };
   return {
-    async beforeWrite() {
+    async afterCompression() {
       if (!armed) return;
       armed = false;
-      channel.postMessage({ type: "entered" });
+      channel.postMessage({ type: "entered", stage: "compressed" });
       const fail = await new Promise<boolean>(resolve => { release = resolve; });
-      if (fail) throw new Error("浏览器快速槽更新失败：写入浏览器存档失败：验收压缩写入失败");
+      if (fail) throw new Error("验收压缩写入失败");
     },
   };
 }
@@ -88,7 +88,15 @@ async function bootstrap(raw: unknown): Promise<void> {
     installFacadeSlotLayout(substrate.layout);
     getArenaView();
     const signal = sharedControlWord(substrate.memory, bindings.market_archive_signal());
-    repo = new WorkerCheckpointRepository(scope.indexedDB, message.lease, gzipSaveCodec);
+    const checkpointCodec = e2eWriteGate === null ? gzipSaveCodec : {
+      ...gzipSaveCodec,
+      async encode(text: string) {
+        const compressed = await gzipSaveCodec.encode(text);
+        await e2eWriteGate.afterCompression();
+        return compressed;
+      },
+    };
+    repo = new WorkerCheckpointRepository(scope.indexedDB, message.lease, checkpointCodec);
     await repo.activate();
 
     const waitAsync = readWaitAsync();
@@ -113,7 +121,6 @@ async function bootstrap(raw: unknown): Promise<void> {
       const sequence = seq(packet.seq);
       let applied: boolean;
       try {
-        await e2eWriteGate?.beforeWrite();
         const archive = validateDayEndArchive(parseSaveSlot(normalizeSerdeMaps(packet.slot)));
         if (BigInt(archive.snapshot.seq) !== sequence) throw new Error("归档候选与市场序号不一致");
         applied = await repo.write(sequence, archive);
