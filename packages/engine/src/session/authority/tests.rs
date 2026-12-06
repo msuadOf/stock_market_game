@@ -71,6 +71,9 @@ struct Fixture {
     authority: Authority,
     blocked: bool,
     delivered: usize,
+    staged: Vec<super::super::protocol::TickBatch>,
+    staged_frames_ptr: Option<*const super::super::protocol::TickFrame>,
+    stage_failure: Option<HostFailure>,
 }
 impl Fixture {
     fn new() -> Self {
@@ -81,6 +84,9 @@ impl Fixture {
             authority: Authority::new(1_000, 0, Instant::now()),
             blocked: false,
             delivered: 0,
+            staged: Vec::new(),
+            staged_frames_ptr: None,
+            stage_failure: None,
         }
     }
 }
@@ -97,10 +103,12 @@ impl DrivePort for Fixture {
     }
     fn stage_tick_batch(
         &mut self,
-        _: super::super::protocol::TickBatch,
+        batch: super::super::protocol::TickBatch,
     ) -> Result<(), HostFailure> {
         self.delivered += 1;
-        Ok(())
+        self.staged_frames_ptr = Some(batch.frames.as_ptr());
+        self.staged.push(batch);
+        self.stage_failure.clone().map_or(Ok(()), Err)
     }
     fn stage_civil(
         &mut self,
@@ -125,6 +133,7 @@ fn shared_manual_commands_reject_without_advancing_or_publishing() {
     let before = (fixture.session.tick(), fixture.session.seq());
     fixture.blocked = true;
     assert!(manual_tick(&mut fixture).result.is_err());
+    assert!(manual_tick_without_update(&mut fixture).result.is_err());
     assert!(manual_civil(&mut fixture, Default::default())
         .result
         .is_err());
@@ -132,8 +141,67 @@ fn shared_manual_commands_reject_without_advancing_or_publishing() {
     let tick = fixture.session.tick();
     fixture.authority.set_running(true, tick, Instant::now());
     assert!(manual_tick(&mut fixture).result.is_err());
+    assert!(manual_tick_without_update(&mut fixture).result.is_err());
     assert_eq!((fixture.session.tick(), fixture.session.seq()), before);
     assert_eq!(fixture.delivered, 0);
+    assert!(fixture.staged.is_empty());
+}
+
+#[test]
+fn shared_manual_tick_stages_the_observed_batch_without_cloning() {
+    let mut fixture = Fixture::new();
+    let mut observed_frames_ptr = None;
+    let outcome = manual_tick_with(&mut fixture, |batch| {
+        observed_frames_ptr = Some(batch.frames.as_ptr());
+    });
+
+    assert!(outcome.result.is_ok());
+    assert_eq!(outcome.failure, None);
+    assert_eq!(fixture.delivered, 1);
+    assert_eq!(fixture.staged.len(), 1);
+    assert_eq!(observed_frames_ptr, fixture.staged_frames_ptr);
+}
+
+#[test]
+fn no_update_manual_tick_matches_manual_tick_stage_and_cursor() {
+    let mut legacy = Fixture::new();
+    let mut direct = Fixture::new();
+
+    let legacy_outcome = manual_tick(&mut legacy);
+    let direct_outcome = manual_tick_without_update(&mut direct);
+
+    assert_eq!(legacy.session.tick(), direct.session.tick());
+    assert_eq!(legacy.session.seq(), direct.session.seq());
+    assert_eq!(legacy.delivered, 1);
+    assert_eq!(direct.delivered, 1);
+    assert_eq!(legacy.staged, direct.staged);
+    assert_eq!(legacy_outcome.failure, direct_outcome.failure);
+    let super::super::protocol::EngineUpdate::TickBatch(returned) = legacy_outcome.result.unwrap()
+    else {
+        panic!("manual_tick 必须继续返回 TickBatch");
+    };
+    assert_eq!(&*returned, &direct.staged[0]);
+    assert!(direct_outcome.result.is_ok());
+}
+
+#[test]
+fn no_update_manual_tick_preserves_stage_failure_classification() {
+    let mut legacy = Fixture::new();
+    let mut direct = Fixture::new();
+    let failure = HostFailure::archive("测试 stage 失败");
+    legacy.stage_failure = Some(failure.clone());
+    direct.stage_failure = Some(failure.clone());
+
+    let legacy_outcome = manual_tick(&mut legacy);
+    let direct_outcome = manual_tick_without_update(&mut direct);
+
+    assert!(legacy_outcome.result.is_ok());
+    assert!(direct_outcome.result.is_ok());
+    assert_eq!(legacy_outcome.failure, Some(failure.clone()));
+    assert_eq!(direct_outcome.failure, Some(failure));
+    assert_eq!(legacy.delivered, 1);
+    assert_eq!(direct.delivered, 1);
+    assert_eq!(legacy.staged, direct.staged);
 }
 
 #[test]

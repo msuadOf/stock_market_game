@@ -482,8 +482,10 @@ fn require_port<P: AuthorityPort>(port: &mut P) -> Result<(), SessionError> {
         .require_control(blocked.then_some("日终归档阻塞"))
 }
 
-/// 手动 tick 的拒绝、冻结、交接与错误分类均由共享权威负责。
-pub fn manual_tick<P: AuthorityPort>(port: &mut P) -> ManualOutcome<super::protocol::EngineUpdate>
+fn manual_tick_with<P: AuthorityPort, T>(
+    port: &mut P,
+    result: impl FnOnce(&super::protocol::TickBatch) -> T,
+) -> ManualOutcome<T>
 where
     P::Error: Into<HostFailure>,
 {
@@ -497,10 +499,10 @@ where
     let running = port.authority().is_running();
     match runner::manual::manual_tick(port.session_mut(), running) {
         Ok(batch) => {
-            let update = super::protocol::EngineUpdate::TickBatch(Box::new(batch.clone()));
+            let result = result(&batch);
             let failure = port.stage_tick_batch(batch).err().map(Into::into);
             ManualOutcome {
-                result: Ok(update),
+                result: Ok(result),
                 failure,
             }
         }
@@ -513,6 +515,24 @@ where
             reject_manual(error, failure)
         }
     }
+}
+
+/// 手动 tick 的拒绝、冻结、交接与错误分类均由共享权威负责。
+pub fn manual_tick<P: AuthorityPort>(port: &mut P) -> ManualOutcome<super::protocol::EngineUpdate>
+where
+    P::Error: Into<HostFailure>,
+{
+    manual_tick_with(port, |batch| {
+        super::protocol::EngineUpdate::TickBatch(Box::new(batch.clone()))
+    })
+}
+
+/// 手工提交一个 tick，不构造供调用方消费的 `EngineUpdate` 副本。
+pub fn manual_tick_without_update<P: AuthorityPort>(port: &mut P) -> ManualOutcome<()>
+where
+    P::Error: Into<HostFailure>,
+{
+    manual_tick_with(port, |_| ())
 }
 
 /// 手工日结保留已提交响应；归档交接失败另以有序权威失败交付，不重做日结。

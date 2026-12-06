@@ -576,14 +576,11 @@ pub fn market_runner_turn(handle: u32) -> Result<JsValue, JsValue> {
 #[wasm_bindgen]
 pub fn market_runner_step_once(handle: u32) -> Result<(), JsValue> {
     with_manual_authority(handle, |session, drive| {
-        let outcome = authority::manual_tick(&mut DriverPort { session, drive });
+        let outcome = authority::manual_tick_without_update(&mut DriverPort { session, drive });
         if let Some(failure) = outcome.failure {
             publish_authority_failure(session, drive, failure)?;
         }
-        outcome
-            .result
-            .map(|_| ())
-            .map_err(|source| error(&source.to_string()))
+        outcome.result.map_err(|source| error(&source.to_string()))
     })
 }
 
@@ -1081,6 +1078,59 @@ pub fn market_runner_contract_fail(handle: u32) -> Result<(), JsValue> {
         )
         .map(|_| ())
     })
+}
+
+#[cfg(test)]
+mod manual_step_tests {
+    use super::*;
+
+    #[test]
+    fn manual_step_publishes_exactly_one_tick_batch() {
+        let setup =
+            crate::session_fixture::civil_setup(engine::CivilDate::from_iso("2030-01-02").unwrap());
+        let handle = REGISTRY.with(|registry| registry.borrow_mut().create(setup, 17).unwrap());
+        market_runner_enable(handle).unwrap();
+
+        market_runner_step_once(handle).unwrap();
+
+        REGISTRY.with(|registry| {
+            let registry = registry.borrow();
+            let session = registry.sessions.get(&handle).unwrap();
+            assert_eq!(session.tick(), 1);
+        });
+        DRIVES.with(|drives| {
+            let drives = drives.borrow();
+            let drive = drives.get(&handle).unwrap();
+            assert_eq!(drive.output.published_ordinal(), 1);
+        });
+        let outbound = OUTBOUND
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .get(&handle)
+            .unwrap()
+            .clone();
+        let mut binding = outbound.lock().unwrap();
+        let PumpRead::Ready(Read::Item {
+            ordinal: 1,
+            value:
+                WorkerOutput::Update {
+                    update: EngineUpdate::TickBatch(batch),
+                    barrier_paused: false,
+                },
+        }) = binding.pump.poll()
+        else {
+            panic!("手工单步必须按序发布唯一 TickBatch");
+        };
+        assert_eq!(batch.frames.len(), 1);
+        assert_eq!(batch.frames[0].tick, 1);
+        assert!(matches!(binding.pump.poll(), PumpRead::Ready(Read::Empty)));
+        drop(binding);
+
+        REGISTRY.with(|registry| registry.borrow_mut().remove(handle).unwrap());
+        OUTBOUND.lock().unwrap().as_mut().unwrap().remove(&handle);
+    }
 }
 
 #[cfg(test)]
