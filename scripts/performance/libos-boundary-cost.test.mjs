@@ -1,6 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BOUNDARY_CASES, evaluateBoundaryCosts, summarizeBoundarySamples } from "./libos-boundary-cost.mjs";
+import { readFileSync } from "node:fs";
+import {
+  BOUNDARY_CASES, BROWSER_BOUNDARY_IMPORTS, evaluateBoundaryCosts, summarizeBoundarySamples,
+  validateBrowserBoundaryImports,
+} from "./libos-boundary-cost.mjs";
+
+const actualFailedImports = [
+  { module: "env", name: "memory", kind: "memory" },
+  { module: "env", name: "host_clock_now", kind: "function" },
+  { module: "env", name: "pal_blocking_worker", kind: "function" },
+  { module: "env", name: "benchmark_relative_now", kind: "function" },
+];
+
+test("Run 47621388893 的真实四项 import 必须被合同接受，缺失或额外项仍拒绝", () => {
+  assert.deepEqual(validateBrowserBoundaryImports(actualFailedImports), actualFailedImports);
+  assert.throws(() => validateBrowserBoundaryImports(actualFailedImports.slice(1)), /WASM 探针 import 边界漂移/);
+  assert.throws(() => validateBrowserBoundaryImports([...actualFailedImports,
+    { module: "env", name: "pal_submit", kind: "function" }]), /WASM 探针 import 边界漂移/);
+});
+
+test("Worker 与采集器使用同一份四项合同，两个实例都提供真实阻塞角色", () => {
+  const source = readFileSync(new URL("./libos-boundary-worker.mjs", import.meta.url), "utf8");
+  const workerImports = [...source.matchAll(/"(env:[a-z_]+:(?:memory|function))"/g)].map((match) => match[1]);
+  assert.deepEqual(workerImports, BROWSER_BOUNDARY_IMPORTS);
+  assert.match(source, /function palBlockingWorker\(\)/);
+  assert.match(source, /Number\(self instanceof DedicatedWorkerGlobalScope &&\s*Reflect\.get\(self, "name"\) !== "libos-control"\)/);
+  assert.equal((source.match(/palBlockingWorker,|pal_blocking_worker: palBlockingWorker/g) ?? []).length, 2,
+    "契约实例和正式计时实例必须装配同一实现");
+});
 
 test("只保留有判定价值的边界操作", () => {
   assert.deepEqual(BOUNDARY_CASES, {

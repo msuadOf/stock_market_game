@@ -17,6 +17,20 @@ export const BOUNDARY_CASES = Object.freeze({
   native: Object.freeze(["clock-now", "buffered-recv", "spawn-join", "shutdown-wake"]),
   browser: Object.freeze(["clock-now", "buffered-recv"]),
 });
+export const BROWSER_BOUNDARY_IMPORTS = Object.freeze([
+  "env:memory:memory", "env:host_clock_now:function", "env:pal_blocking_worker:function",
+  "env:benchmark_relative_now:function",
+]);
+
+export function validateBrowserBoundaryImports(imports) {
+  const entries = imports.map(({ module, name, kind }) => [module, name, kind].join(":"));
+  if (imports.length !== BROWSER_BOUNDARY_IMPORTS.length ||
+    !BROWSER_BOUNDARY_IMPORTS.every((entry) => entries.includes(entry))) {
+    throw new Error("WASM 探针 import 边界漂移：" + JSON.stringify(imports));
+  }
+  return imports;
+}
+
 const ALL_CASES = new Set(["clock-now", "buffered-recv", "idle-deadline", "spawn-join",
   "message-handoff", "shutdown-wake", "queued-drop-return", "queued-drop-complete"]);
 
@@ -169,6 +183,8 @@ async function main(args) {
   const budget = budgetBytes === undefined ? undefined : JSON.parse(budgetBytes);
   const cpuSet = parseCpuSet(await readFile("/proc/self/status", "utf8"));
   const bytes = await readFile(artifact);
+  // Node 预检只校验 import 合同；浏览器实测仍必须由真实 DedicatedWorker 完成。
+  if (browser) validateBrowserBoundaryImports(WebAssembly.Module.imports(await WebAssembly.compile(bytes)));
   const result = browser ? await inBrowser(chromium, bytes, contractsOnly) : await inNative(artifact);
   assert.deepEqual(await readFile(artifact), bytes, "探针制品在采样期间被替换");
   if (browser) assert.equal(result.clockWitness?.probeVersion, 2, "不能读取旧 Browser 性能制品");
