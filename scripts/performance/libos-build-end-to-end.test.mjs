@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  buildBrowser, buildNative, nativeArgs, browserArgs,
-  validateBrowserBuildReceipt, validateNativeBuildReceipt,
+  browserArgs, browserCompileArgs, buildBrowserCompile, buildBrowserPackage, buildNative,
+  loadBrowserEnvironment, nativeArgs, validateBrowserBuildReceipt, validateNativeBuildReceipt,
 } from "./libos-build-end-to-end.mjs";
 import { exactJson, sha } from "./libos-collect-performance.mjs";
 
@@ -96,23 +96,166 @@ test("Native 构建期间源码变化时拒绝发布收据", async (t) => {
   await assert.rejects(() => readFile(path.join(root, ".tmp/libos-perf-target/native/release/server.libos-build.json")), { code: "ENOENT" });
 });
 
-test("Browser 构建期间源码变化时拒绝发布收据", async (t) => {
+test("Browser Cargo 编译期间源码变化时拒绝发布阶段收据", async (t) => {
   const root = await tempRoot(t);
   let captures = 0;
-  await assert.rejects(() => buildBrowser(root, 1, {
+  await assert.rejects(() => buildBrowserCompile(root, 1, {
     captureSource: async () => ({ capture: ++captures }),
     sourceSha: (snapshot) => snapshot.capture === 1 ? sourceSha256 : "e".repeat(64),
-    configure: async (command) => command,
-    execute: async ({ args }) => {
-      const outDir = args[args.indexOf("--out-dir") + 1];
-      await mkdir(outDir, { recursive: true });
-      await writeFile(path.join(outDir, "package.json"), "{}");
+    prepareEnvironment: async () => ({}),
+    execute: async ({ env }) => {
+      const directory = path.join(env.CARGO_TARGET_DIR, "wasm32-unknown-unknown/release");
+      await mkdir(directory, { recursive: true });
+      await writeFile(path.join(directory, "web_wasm.wasm"), "raw-wasm");
     },
-    metadata: async () => browserMetadata(),
+  }), /构建期间源码改变/);
+  await assert.rejects(() => readFile(path.join(root, ".tmp/libos-perf-target/browser/.libos-browser-compile.json")), { code: "ENOENT" });
+});
+
+test("Browser Cargo 与 wasm-pack 是独立阶段，包装阶段复用同一目标库且内容不变", async (t) => {
+  const root = await tempRoot(t);
+  const targetDirectory = path.join(root, ".tmp/libos-perf-target/browser");
+  const rawWasm = path.join(targetDirectory, "wasm32-unknown-unknown/release/web_wasm.wasm");
+  const environment = { CARGO_TARGET_DIR: targetDirectory, WASM_PANIC_SYSROOT: path.join(root, "shared-sysroot") };
+  const commands = [];
+  let prepareCalls = 0;
+  const compiled = await buildBrowserCompile(root, 2, {
+    captureSource: async () => ({}),
+    sourceSha: () => sourceSha256,
+    prepareEnvironment: async () => { prepareCalls++; return environment; },
+    execute: async (command) => {
+      commands.push(command);
+      assert.equal(command.command, "cargo");
+      assert.equal(command.cwd, path.join(root, "apps/web-wasm"), "Cargo 必须从产品 crate 目录加载共享内存配置");
+      assert.deepEqual(command.args, browserCompileArgs(2));
+      await mkdir(path.dirname(rawWasm), { recursive: true });
+      await writeFile(rawWasm, "raw-wasm");
+    },
+  });
+  assert.equal(compiled.targetDirectory, targetDirectory);
+  const before = await readFile(rawWasm);
+  const packaged = await buildBrowserPackage(root, 2, {
+    captureSource: async () => ({}),
+    sourceSha: () => sourceSha256,
+    loadEnvironment: async (receivedRoot, receipt) => {
+      assert.equal(receivedRoot, root);
+      assert.equal(receipt.targetDirectory, targetDirectory);
+      return environment;
+    },
+    configure: async (command, run) => run(command),
+    execute: async (command) => {
+      commands.push(command);
+      assert.equal(command.command, "wasm-pack");
+      assert.equal(command.env.CARGO_TARGET_DIR, targetDirectory);
+      assert.equal(command.env.WASM_PANIC_SYSROOT, environment.WASM_PANIC_SYSROOT);
+      assert.equal(command.env.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS, undefined, "rustflags 必须由产品 crate 的 Cargo config 提供");
+      assert.equal(command.env.CARGO_ENCODED_RUSTFLAGS, undefined, "WASM rustflags 不得泄漏到宿主 wasm-bindgen CLI 安装");
+      assert.ok(!command.args.includes("--features"), "产品包装阶段不得启用 verification-harness");
+      const outDir = command.args[command.args.indexOf("--out-dir") + 1];
+      await mkdir(outDir, { recursive: true });
+      await writeFile(path.join(outDir, "web_wasm_bg.wasm"), "optimized-wasm");
+      await writeFile(path.join(outDir, "web_wasm.js"), "// glue\n");
+    },
+    metadata: async () => browserMetadata({ wasmSha256, glueSha256: sha("// glue\n") }),
     verify: async () => {},
     rustc: async () => rustc,
-  }), /构建期间源码改变/);
-  await assert.rejects(() => readFile(path.join(root, "apps/web/wasm-pkg/.libos-build.json")), { code: "ENOENT" });
+  });
+  assert.equal(packaged.packageDirectory, path.join(root, "apps/web/wasm-pkg"));
+  assert.equal(prepareCalls, 1);
+  assert.deepEqual(commands.map(({ command }) => command), ["cargo", "wasm-pack"]);
+  assert.deepEqual(await readFile(rawWasm), before, "包装阶段不得重编译或改写第一阶段目标库");
+});
+
+test("Browser 包装期间源码变化时拒绝发布最终收据和 provenance", async (t) => {
+  const root = await tempRoot(t);
+  const targetDirectory = path.join(root, ".tmp/libos-perf-target/browser");
+  const rawWasm = path.join(targetDirectory, "wasm32-unknown-unknown/release/web_wasm.wasm");
+  await mkdir(path.dirname(rawWasm), { recursive: true });
+  await writeFile(rawWasm, "raw-wasm");
+  await buildBrowserCompile(root, 1, {
+    captureSource: async () => ({}), sourceSha: () => sourceSha256,
+    prepareEnvironment: async () => ({}), execute: async () => {},
+  });
+  let captures = 0;
+  let rustcCalls = 0;
+  await assert.rejects(() => buildBrowserPackage(root, 1, {
+    captureSource: async () => ({ capture: ++captures }),
+    sourceSha: (snapshot) => snapshot.capture === 1 ? sourceSha256 : "e".repeat(64),
+    loadEnvironment: async () => ({}),
+    configure: async (command, run) => run(command),
+    execute: async (command) => {
+      const outDir = command.args[command.args.indexOf("--out-dir") + 1];
+      await mkdir(outDir, { recursive: true });
+      await writeFile(path.join(outDir, "web_wasm_bg.wasm"), "optimized-wasm");
+      await writeFile(path.join(outDir, "web_wasm.js"), "// glue\n");
+    },
+    metadata: async () => browserMetadata({ wasmSha256, glueSha256: sha("// glue\n") }),
+    verify: async () => {},
+    rustc: async () => { rustcCalls++; return rustc; },
+  }), /Browser 构建期间源码改变/);
+  assert.equal(captures, 2, "必须在包装后重新读取源码，不能只检查包装前或 provenance");
+  assert.equal(rustcCalls, 0, "源码漂移必须在读取工具链和生成最终收据前失败");
+  const destination = path.join(root, "apps/web/wasm-pkg");
+  await assert.rejects(() => lstat(destination), { code: "ENOENT" });
+  await assert.rejects(() => readFile(path.join(destination, ".libos-build.json")), { code: "ENOENT" });
+});
+
+test("Browser 环境加载只共享 wrapper/sysroot，不向宿主命令注入 rustflags", async (t) => {
+  const root = await tempRoot(t);
+  const directory = path.join(root, ".tmp/libos-perf-target/browser-environment");
+  const wrapper = path.join(directory, "rustc-wrapper");
+  const sysroot = path.join(directory, "sysroot");
+  await mkdir(sysroot, { recursive: true });
+  await writeFile(wrapper, "wrapper-fixture");
+  await writeFile(path.join(directory, "environment.json"), JSON.stringify({
+    toolchain: "nightly-2026-09-05", wrapperSha256: sha("wrapper-fixture"), rustflags: "fixture-flags",
+  }));
+  const environment = await loadBrowserEnvironment(root, { readRustflags: async () => "fixture-flags" });
+  assert.deepEqual(environment, { RUSTC_WRAPPER: wrapper, WASM_PANIC_SYSROOT: sysroot });
+  assert.equal(environment.CARGO_ENCODED_RUSTFLAGS, undefined);
+  assert.equal(environment.CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS, undefined);
+});
+
+test("Browser 包装阶段缺少 Cargo 阶段收据时显式失败", async (t) => {
+  const root = await tempRoot(t);
+  await assert.rejects(() => buildBrowserPackage(root, 1, {
+    captureSource: async () => ({}),
+  }), /Browser Cargo 编译阶段/);
+});
+
+test("Browser 包装阶段拒绝已被改写的 Cargo 目标库", async (t) => {
+  const root = await tempRoot(t);
+  const targetDirectory = path.join(root, ".tmp/libos-perf-target/browser");
+  const rawWasm = path.join(targetDirectory, "wasm32-unknown-unknown/release/web_wasm.wasm");
+  await mkdir(path.dirname(rawWasm), { recursive: true });
+  await writeFile(rawWasm, "raw-wasm");
+  await buildBrowserCompile(root, 1, {
+    captureSource: async () => ({}), sourceSha: () => sourceSha256,
+    prepareEnvironment: async () => ({}), execute: async () => {},
+  });
+  await writeFile(rawWasm, "tampered-wasm");
+  await assert.rejects(() => buildBrowserPackage(root, 1, {
+    captureSource: async () => ({}), sourceSha: () => sourceSha256,
+  }), /目标库.*(改变|不匹配)/);
+});
+
+test("Browser 包装阶段在环境加载前失败也清理私有 sysroot", async (t) => {
+  const root = await tempRoot(t);
+  const targetDirectory = path.join(root, ".tmp/libos-perf-target/browser");
+  const rawWasm = path.join(targetDirectory, "wasm32-unknown-unknown/release/web_wasm.wasm");
+  const environmentDirectory = path.join(root, ".tmp/libos-perf-target/browser-environment");
+  await mkdir(path.dirname(rawWasm), { recursive: true });
+  await mkdir(environmentDirectory, { recursive: true });
+  await writeFile(rawWasm, "raw-wasm");
+  await buildBrowserCompile(root, 1, {
+    captureSource: async () => ({}), sourceSha: () => sourceSha256,
+    prepareEnvironment: async () => ({}), execute: async () => {},
+  });
+  await writeFile(rawWasm, "tampered-wasm");
+  await assert.rejects(() => buildBrowserPackage(root, 1, {
+    captureSource: async () => ({}), sourceSha: () => sourceSha256,
+  }), /目标库.*(改变|不匹配)/);
+  await assert.rejects(() => lstat(environmentDirectory), { code: "ENOENT" });
 });
 
 test("Browser 构建收据拒绝 provenance、glue 和制品清单漂移", () => {
