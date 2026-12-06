@@ -25,27 +25,11 @@ async function tempRoot(t) {
   return root;
 }
 
-function nativeArtifacts(targetDir) {
-  return ["engine", "libos", "native_store"].map((name) => ({ target: { name, kind: [name === "engine" ? "rlib" : "lib"] }, fresh: true,
-    filenames: [path.join(targetDir, "release/deps", `lib${name}.rlib`)] }));
-}
-
-async function writeNativeDependencies(targetDir) {
-  for (const artifact of nativeArtifacts(targetDir)) {
-    await mkdir(path.dirname(artifact.filenames[0]), { recursive: true });
-    await writeFile(artifact.filenames[0], `${artifact.target.name}-library`);
-  }
-  return nativeArtifacts(targetDir).map((artifact) => ({ ...artifact, fresh: false }));
-}
-
 async function prepareNativeFixture(root, deps = {}) {
   await buildNativePrepare(root, 1, { source: async () => sourceSha256,
     execute: async ({ env }) => {
-      const directory = path.join(env.CARGO_TARGET_DIR, "release");
-      await mkdir(directory, { recursive: true });
-      await writeFile(path.join(directory, "libserver.rlib"), "library");
-      return writeNativeDependencies(env.CARGO_TARGET_DIR);
-    }, rustc: async () => rustc, ...deps });
+      await mkdir(path.join(env.CARGO_TARGET_DIR, "release"), { recursive: true });
+    }, ...deps });
 }
 
 function nativeReceipt(root) {
@@ -92,61 +76,66 @@ test("Native 构建收据拒绝参数、源码、制品和工具链漂移", () =
   }
 });
 
-test("Native 预编译只构建 server library，最终阶段复用目标目录并校验 Fresh", async (t) => {
+test("Native 预编译只构建 server library，最终阶段复用目标目录", async (t) => {
   const root = await tempRoot(t);
   const target = path.join(root, ".tmp/libos-perf-target/native");
-  const library = path.join(target, "release/libserver.rlib");
   const server = path.join(target, "release/server");
   const commands = [];
   const execute = async (command) => {
     commands.push(command);
-    assert.deepEqual(command.args, command === commands[0] ? nativePrepareArgs(2) : nativeArgs(2));
+    assert.equal(command.command, "cargo");
+    assert.deepEqual(command.args, commands.length === 1 ? nativePrepareArgs(2) : nativeArgs(2));
     assert.equal(command.env.CARGO_TARGET_DIR, target);
-    await mkdir(path.dirname(library), { recursive: true });
-    if (commands.length === 1) {
-      await writeFile(library, "prepared-library");
-      return writeNativeDependencies(target);
-    }
-    await writeFile(server, "server");
-    return nativeArtifacts(target);
+    await mkdir(path.dirname(server), { recursive: true });
+    if (commands.length === 2) await writeFile(server, "server");
   };
-  let artifacts;
-  const prepareExecute = async (command) => { artifacts = await execute(command); return artifacts; };
-  const prepared = await buildNativePrepare(root, 2, { source: async () => sourceSha256, execute: prepareExecute, rustc: async () => rustc });
+  const prepared = await buildNativePrepare(root, 2, { source: async () => sourceSha256, execute });
   assert.equal(prepared.targetDirectory, target);
   const result = await buildNative(root, 2, { source: async () => sourceSha256, execute, rustc: async () => rustc });
   assert.deepEqual(result, { server, receiptPath: `${server}.libos-build.json` });
   assert.equal(commands.length, 2);
   const prepareReceipt = JSON.parse(await readFile(prepared.receiptPath, "utf8"));
-  assert.equal(prepareReceipt.dependencies.engine.sha256, sha("engine-library"), "冷预编译必须记录实际 rlib，而不要求它已经 Fresh");
+  assert.deepEqual(prepareReceipt, {
+    args: nativePrepareArgs(2), toolchain: "nightly-2026-09-05", sourceSha256, targetDirectory: target,
+  });
   const receipt = JSON.parse(await readFile(result.receiptPath, "utf8"));
-  assert.deepEqual(receipt.args, nativeArgs(2));
-  assert.equal(receipt.nativeSha256, sha("server"));
+  assert.deepEqual(receipt, {
+    args: nativeArgs(2), toolchain: "nightly-2026-09-05", rustc, sourceSha256, nativeSha256: sha("server"),
+  });
 });
 
-test("Native 最终阶段拒绝覆盖、源码漂移及被改写的预编译库", async (t) => {
+test("Native 预编译期间源码变化时拒绝发布阶段收据", async (t) => {
   const root = await tempRoot(t);
-  const target = path.join(root, ".tmp/libos-perf-target/native");
   let captures = 0;
   await assert.rejects(() => buildNativePrepare(root, 1, {
     source: async () => ++captures === 1 ? sourceSha256 : "e".repeat(64),
-    execute: async () => {}, rustc: async () => rustc,
+    execute: async () => {},
   }), /构建期间源码改变/);
-  captures = 0;
-  await assert.rejects(() => buildNative(root, 1, { source: async () => sourceSha256 }), /预编译阶段收据/);
-  await prepareNativeFixture(root);
-  await writeFile(path.join(target, "release/deps/libengine.rlib"), "tampered");
-  await assert.rejects(() => buildNative(root, 1, { source: async () => sourceSha256,
-    rustc: async () => rustc, execute: async () => nativeArtifacts(target) }), /核心依赖.*不匹配|重编译或改写/);
+  await assert.rejects(() => readFile(path.join(root, ".tmp/libos-perf-target/native/.libos-native-prepare.json")), { code: "ENOENT" });
 });
 
-test("Native 最终阶段拒绝核心依赖重编译及 rustc 漂移", async (t) => {
+test("Native 最终阶段要求预编译收据并校验参数、工具链、目标目录和源码", async (t) => {
   const root = await tempRoot(t);
+  await assert.rejects(() => buildNative(root, 1, { source: async () => sourceSha256 }), /预编译阶段收据/);
   await prepareNativeFixture(root);
-  await assert.rejects(() => buildNative(root, 1, { source: async () => sourceSha256,
-    rustc: async () => `${rustc}drifted\n`, execute: async () => [] }), /rustc 工具链漂移/);
-  await assert.rejects(() => buildNative(root, 1, { source: async () => sourceSha256,
-    rustc: async () => rustc, execute: async () => [{ target: { name: "engine", kind: ["lib"] }, fresh: false, filenames: [] }] }), /不是 Fresh/);
+  const receiptPath = path.join(root, ".tmp/libos-perf-target/native/.libos-native-prepare.json");
+  const valid = JSON.parse(await readFile(receiptPath, "utf8"));
+  for (const [mutate, pattern] of [
+    [(receipt) => { receipt.args = [...receipt.args, "--wrong"]; }, /参数/],
+    [(receipt) => { receipt.toolchain = "stable"; }, /工具链/],
+    [(receipt) => { receipt.targetDirectory = path.join(root, "wrong-target"); }, /目标目录/],
+    [(receipt) => { receipt.sourceSha256 = "e".repeat(64); }, /源码/],
+  ]) {
+    const receipt = structuredClone(valid);
+    mutate(receipt);
+    await writeFile(receiptPath, JSON.stringify(receipt));
+    let calls = 0;
+    await assert.rejects(() => buildNative(root, 1, {
+      source: async () => sourceSha256,
+      execute: async () => { calls++; },
+    }), pattern);
+    assert.equal(calls, 0);
+  }
 });
 
 test("Native 构建拒绝覆盖既有收据，且不启动构建", async (t) => {
@@ -158,7 +147,7 @@ test("Native 构建拒绝覆盖既有收据，且不启动构建", async (t) => 
   let calls = 0;
   await assert.rejects(() => buildNative(root, 1, {
     source: async () => sourceSha256,
-    execute: async () => { calls++; }, rustc: async () => rustc,
+    execute: async () => { calls++; },
   }), /拒绝覆盖/);
   assert.equal(calls, 0);
 });
@@ -172,7 +161,7 @@ test("Native 构建拒绝覆盖既有输出制品", async (t) => {
   let calls = 0;
   await assert.rejects(() => buildNative(root, 1, {
     source: async () => sourceSha256,
-    execute: async () => { calls++; }, rustc: async () => rustc,
+    execute: async () => { calls++; },
   }), /拒绝覆盖/);
   assert.equal(calls, 0);
 });
