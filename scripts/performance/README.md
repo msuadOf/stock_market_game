@@ -123,8 +123,12 @@ runner、实际 CPU 集与原始收据，不能脱离本次环境记录外推。
 经批准的 30% 预算在采样前复制到 `$RUNNER_TEMP/libos-performance/budget.json`，校验 SHA-256 后只使用该外部副本，
 并上传预算副本、摘要和比较结果。workflow 串行完成构建、产品采集、边界采集和判定，保留跨侧 `pairId`
 配对、跨侧一致 `batchId` 与跨侧不复用 `measurementId` 的收据合同；边界成本在预算确认前只标记
-5% `not-asserted`。失败时仍上传收据、摘要、构建日志、
-环境与负载记录。该 workflow 未推送前不得声称已运行；本地 fake-runner 冒烟不是性能结论。
+5% `not-asserted`。诊断 artifact 上传不读取或等待性能 shared deadline：同一 job 的最终上传步骤使用
+`always()`，性能失败或 shared deadline 耗尽后仍尝试上传已存在的收据、预算、摘要、构建日志与环境记录，
+不依赖跨 job 的 runner 临时目录。上传步骤单独设置 5 分钟上限，为诊断保留明确的执行空间；该上限仍受
+Job 的 30 分钟硬上限约束。手动取消或 Job 被硬终止时，Actions 可能没有机会执行后续上传，因此只承诺
+在 runner 仍可调度步骤时尽量上传，不保证取消后必然成功。该 workflow 未推送前不得声称已运行；本地
+fake-runner 冒烟不是性能结论。
 
 ## LibOS 边界局部成本（不同于产品前后性能比较）
 

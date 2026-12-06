@@ -143,15 +143,14 @@ test("截止时间耗尽时前置 guard 失败且后续命令不启动", () => {
   }
 });
 
-test("artifact 上传仅在最终 guard 确认仍有预算时执行", () => {
+test("artifact 上传始终尝试且不受共享 deadline 阻断，并有独立执行空间", () => {
   const upload = steps.find((step) => step.includes("uses: actions/upload-artifact@v4"));
   assert.ok(upload);
-  const guard = steps[steps.indexOf(upload) - 1];
-  assert.match(guard, /^        id: artifact-deadline$/m);
-  assert.match(guard, /^        if: always\(\)$/m);
-  const body = blockRun(guard);
-  assert.match(body, /libos-remaining-budget\.mjs "\$LIBOS_PERF_DEADLINE"/);
-  assert.match(body, /allowed=true/);
-  assert.match(body, /allowed=false/);
-  assert.match(upload, /if: always\(\) && steps\.artifact-deadline\.outputs\.allowed == 'true'/);
+  assert.doesNotMatch(workflow, /artifact-deadline/);
+  assert.match(upload, /^        if: always\(\)$/m);
+  assert.doesNotMatch(upload, /LIBOS_PERF_DEADLINE|outputs\.allowed/);
+  assert.match(upload, /^        timeout-minutes: 5$/m, "上传必须有独立且明确的 step 执行空间");
+  assert.equal((workflow.match(/^  [a-z][a-z0-9-]*:$/gm) ?? []).length, 1, "诊断文件必须留在同一 job，避免跨 job 临时目录假设");
+  assert.match(upload, /\$\{\{ runner\.temp \}\}\/libos-performance/);
+  assert.match(upload, /\.tmp\/libos-perf-logs/);
 });
