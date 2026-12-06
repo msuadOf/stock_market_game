@@ -156,11 +156,17 @@ jobs:
           remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
           node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs native "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-native.log
 
+      - name: Build Browser Cargo target library
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs browser-compile "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-browser-compile.log
+
       - name: Build Browser product WASM
         run: |
           set -o pipefail
           remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
-          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs browser "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-browser.log
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs browser-package "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-browser.log
 
       - name: Build Native boundary probe
         run: |

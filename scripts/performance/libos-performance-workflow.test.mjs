@@ -47,6 +47,21 @@ test("整批只建立一个共享截止时间，所有长命令使用剩余预�
   assert.doesNotMatch(workflow, /run-long-validation\.mjs 300000 --/);
 });
 
+test("Browser 构建拆成独立受监督的 Cargo 与 wasm-pack 阶段", () => {
+  const compile = steps.find((step) => step.includes("Build Browser Cargo target library"));
+  const pack = steps.find((step) => step.includes("Build Browser product WASM"));
+  assert.ok(compile && pack, "Browser 必须拆成 Cargo 与 wasm-pack 两个步骤");
+  assert.ok(steps.indexOf(compile) < steps.indexOf(pack));
+  for (const step of [compile, pack]) {
+    assert.match(step, /libos-remaining-budget\.mjs "\$LIBOS_PERF_DEADLINE"/);
+    assert.match(step, /run-long-validation\.mjs "\$remaining" --/);
+    assert.doesNotMatch(step, /run-long-validation\.mjs 300000 --/);
+  }
+  assert.match(blockRun(compile), /libos-build-end-to-end\.mjs browser-compile "\$CARGO_BUILD_JOBS"/);
+  assert.match(blockRun(pack), /libos-build-end-to-end\.mjs browser-package "\$CARGO_BUILD_JOBS"/);
+  assert.doesNotMatch(workflow, /libos-build-end-to-end\.mjs browser /);
+});
+
 test("采集与判定串行，批准预算在采样前复制到外部且失败也上传原始收据", () => {
   const freeze = workflow.indexOf("Freeze approved end-to-end budget");
   const collect = workflow.indexOf("libos-collect-end-to-end.mjs");
