@@ -12,7 +12,7 @@ export type SharedRetainedDay = {
    */
   date: CivilDate;
   /**
-   * 每证券当日分钟会话（键=股索引）。
+   * 每证券开市状态（键=股索引，休市证券也留条目）。
    */
   securities: { [key in number]: RetainedMinuteSession };
 };

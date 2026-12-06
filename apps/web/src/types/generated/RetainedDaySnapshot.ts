@@ -3,13 +3,9 @@ import type { CivilDate } from "./CivilDate";
 import type { RetainedMinuteSession } from "./RetainedMinuteSession";
 
 /**
- * 一日分钟K历史快照（B2：日结冻结的不可变块——保留链节点）。
+ * 已完成自然日的证券开市状态；日 K 由独立的日级蜡烛序列持有。
  *
- * 语义合同（对照 18725d07 `RetainedHistoryDay`/`SharedHistoryDay`）：
- * - `securities` 覆盖**全部**在册证券（开市与休市日都留条目——休市
- *   `trading=false` 且 bars 恒空）；
- * - bars 为封闭块共享（`Arc`——冻结后不可变；发布/查询零复制）；
- * - ADR-0034：保留链**全部保留**（五日窗只是显示语义，非存储窗）。
+ * 盘中分钟桶只用于当日读面和日结前对账，历史链只记录证券是否开市。
  */
 export type RetainedDaySnapshot = {
   /**
@@ -17,7 +13,7 @@ export type RetainedDaySnapshot = {
    */
   date: CivilDate;
   /**
-   * 每证券当日分钟会话（键=股索引）。
+   * 每证券开市状态（键=股索引，休市证券也留条目）。
    */
   securities: { [key in number]: RetainedMinuteSession };
 };

@@ -22,7 +22,7 @@ const CONTROL_CAPACITY: usize = 8;
 
 pub(super) enum Packet {
     Update(EngineEventPayload),
-    Failure(EngineFailurePayload),
+    Failure(Box<EngineFailurePayload>),
 }
 
 struct Terminal {
@@ -64,7 +64,7 @@ struct AckRequest {
 }
 
 enum Control {
-    #[cfg(any(test, feature = "host-parity"))]
+    #[cfg(feature = "host-parity")]
     Inspect(oneshot::Sender<publication::lifecycle::ObserverEvidence>),
     Resume(ResumeRequest),
     Ack(AckRequest),
@@ -138,22 +138,32 @@ impl AckRoute {
 enum DeliveryAction<T> {
     Item { ordinal: u64, value: T },
     Gap(u64),
-    Terminal(EngineFailurePayload),
+    Terminal(Box<EngineFailurePayload>),
 }
 
-async fn consume<T, F>(
-    observer: Observer<T>,
+struct ConsumeContext {
     generation: u64,
     lease_counter: Arc<AtomicU64>,
     final_evidence: Arc<std::sync::Mutex<Option<publication::lifecycle::ObserverEvidence>>>,
-    mut send: F,
     signal: Arc<WakeEpoch>,
-    mut controlled: mpsc::Receiver<Control>,
+    controlled: mpsc::Receiver<Control>,
     window: NonZeroUsize,
     terminal_record: Arc<OnceLock<Terminal>>,
-) where
+}
+
+async fn consume<T, F>(observer: Observer<T>, mut send: F, context: ConsumeContext)
+where
     F: FnMut(DeliveryAction<T>, u64) -> bool,
 {
+    let ConsumeContext {
+        generation,
+        lease_counter,
+        final_evidence,
+        signal,
+        mut controlled,
+        window,
+        terminal_record,
+    } = context;
     let mut announced_gap = false;
     let mut lifecycle = ObserverLifecycle::default();
     let initial = lifecycle.hold(generation);
@@ -174,7 +184,7 @@ async fn consume<T, F>(
                 break;
             };
             match control {
-                #[cfg(any(test, feature = "host-parity"))]
+                #[cfg(feature = "host-parity")]
                 Control::Inspect(reply) => {
                     let _ = reply.send(lifecycle.snapshot());
                 }
@@ -255,7 +265,7 @@ async fn consume<T, F>(
                     failure.note_missing_publications(from, through);
                 }
                 // The sideband is never an acknowledgement-bearing mailbox packet.
-                send(DeliveryAction::Terminal(failure), lease);
+                send(DeliveryAction::Terminal(Box::new(failure)), lease);
             };
         if let Some(terminal) = terminal {
             if let Some(missing) = terminal_delivery.take(
@@ -382,7 +392,7 @@ fn emit<R: Runtime>(
             app.emit(
                 "engine-failure",
                 ObservedFailure {
-                    payload,
+                    payload: *payload,
                     observer_lease: lease.map(|value| value.to_string()),
                 },
             )
@@ -473,9 +483,6 @@ impl<R: Runtime> Delivery<R> {
         self.resume = Some(resume);
         self.lane = Some(native_async::spawn_io_lane(consume(
             observer,
-            generation,
-            lease_counter,
-            Arc::clone(&self.final_evidence),
             move |action, lease| {
                 let result = match action {
                     DeliveryAction::Item { ordinal, value } => {
@@ -502,10 +509,15 @@ impl<R: Runtime> Delivery<R> {
                 }
                 true
             },
-            signal,
-            requests,
-            publication::OBSERVER_IN_FLIGHT_LIMIT,
-            terminal,
+            ConsumeContext {
+                generation,
+                lease_counter,
+                final_evidence: Arc::clone(&self.final_evidence),
+                signal,
+                controlled: requests,
+                window: publication::OBSERVER_IN_FLIGHT_LIMIT,
+                terminal_record: terminal,
+            },
         )));
         self.producer = Some(producer);
     }
@@ -528,7 +540,7 @@ impl<R: Runtime> Delivery<R> {
     pub(super) fn stage_terminal(&self, failure: EngineFailurePayload) {
         #[cfg(test)]
         if self.inline_test {
-            emit(&self.app, Packet::Failure(failure), None, None)
+            emit(&self.app, Packet::Failure(Box::new(failure)), None, None)
                 .expect("测试用 inline sink 必须成功");
             return;
         }
@@ -545,7 +557,7 @@ impl<R: Runtime> Delivery<R> {
         }
     }
 
-    #[cfg(any(test, feature = "host-parity"))]
+    #[cfg(feature = "host-parity")]
     pub(super) async fn inspect_observer(
         &self,
     ) -> Result<publication::lifecycle::ObserverEvidence, String> {

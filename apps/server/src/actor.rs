@@ -1823,7 +1823,7 @@ impl SessionActor {
     fn publish_civil_update(
         &mut self,
         update: engine::session::protocol::CivilUpdate,
-    ) -> Result<(), HostFailure> {
+    ) -> Result<(), Box<HostFailure>> {
         let archive = self.stage_day_end(&update);
         self.public_revision = self.public_revision.saturating_add(1);
         let date = update.civil_date.clone();
@@ -1846,7 +1846,7 @@ impl SessionActor {
     fn stage_day_end(
         &mut self,
         update: &engine::session::protocol::CivilUpdate,
-    ) -> Result<(), HostFailure> {
+    ) -> Result<(), Box<HostFailure>> {
         let Some(writer) = self.archive.clone() else {
             self.game.discard_pending_save_candidates();
             return Ok(());
@@ -1869,7 +1869,7 @@ impl SessionActor {
                     None => Err("会话没有初始化存档任务".into()),
                 }
             })
-            .map_err(|error| HostFailure::archive(&error))?;
+            .map_err(|error| Box::new(HostFailure::archive(&error)))?;
         #[cfg(test)]
         if self.archive_lane.is_none() {
             let key = self.archive_order.latest_staged().expect("同步归档已交接");
@@ -3098,7 +3098,7 @@ impl SessionActor {
 }
 
 impl DrivePort for SessionActor {
-    type Error = HostFailure;
+    type Error = Box<HostFailure>;
 
     fn session(&self) -> &ProtocolSession {
         &self.game

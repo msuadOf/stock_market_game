@@ -2,18 +2,15 @@
 import type { MinuteBarFact } from "./MinuteBarFact";
 
 /**
- * 单证券一日分钟会话（开市/休市状态+bars）。
- *
- * serde 手写（`Arc` 委托内值——旧 `SharedHistoryDay` 同式：存档序列化
- * 按值，恢复重建 `Arc`；`Arc` 是进程内共享形态而非 wire 形态）。
+ * 单证券的日级开市状态。类型名和 JSON 字段延续旧档合同。
  */
 export type RetainedMinuteSession = {
   /**
-   * 开市=true（Trading）/休市=false（Closed）——旧 `HistorySessionStatus` 二值。
+   * 开市=true，休市=false；是否有成交由已完成日 K 的成交量判定。
    */
   trading: boolean;
   /**
-   * 当日分钟K桶（零成交开市日为空——NoTrades 语义；休市恒空）。
+   * 兼容旧 wire 的空字段；在新历史中不是分钟序列，不持有分配。
    */
   bars: Array<MinuteBarFact>;
 };

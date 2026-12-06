@@ -190,7 +190,7 @@ impl CommittedRange {
 #[derive(Debug)]
 pub enum CycleError<E> {
     Advance {
-        source: SessionError,
+        source: Box<SessionError>,
         unpublished: Option<CommittedRange>,
     },
     Batch {
@@ -283,7 +283,7 @@ pub fn run_cycle<P: DrivePort>(
         .game()
         .require_healthy()
         .map_err(|error| CycleError::Advance {
-            source: error.into(),
+            source: Box::new(error.into()),
             unpublished: None,
         })?;
     let started = port.now();
@@ -363,7 +363,7 @@ fn fault_with_prefix<P: DrivePort>(
         }
     }
     CycleError::Advance {
-        source,
+        source: Box::new(source),
         unpublished,
     }
 }
