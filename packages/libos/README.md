@@ -103,6 +103,14 @@ TypeScript 侧对应实现在本仓库 `packages/libos/browser/`（Worker 装配
 | `tests/` | 四合同 + 术语守卫 + 通用库品质守卫 |
 | `consumer-probe/` | workspace 外的独立消费证明（最小 crate） |
 
+## 验证边界
+
+本仓库的 LibOS 最终验收尚未收口：性能 30% 门槛未通过，5% boundary 为
+`not-asserted`，WS2 combo/reuse 与完整宿主门禁仍待通过。Stage 进度不代表发布验收；
+当前证据与红门见 [testing.md §9](../../docs/testing.md#9-libos-跨宿主验收的证据边界)
+和 [work-status.md 最终门禁台账](../../docs/work-status.md#2026-12-06-libos-最终门禁预审blocked--不可收口)。
+这些是本仓库的验证状态，不改变本文描述的公开 API 或执行契约。
+
 ## 相关文档
 
 - 各模块的 `//!`  rustdoc：`cargo doc -p libos --no-deps --open`

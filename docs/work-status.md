@@ -3,6 +3,67 @@
 核对日期：2026-10-01。本页区分已实现、未验收、已撤销的历史要求和需要新决策的工作；
 不以计划复选框或协调器的 `completed` 状态代替运行证据。旧日志与密封证据不改写。
 
+## 2026-12-06 LIBOS 最终门禁预审（BLOCKED / 不可收口）
+
+基准 `dev` / `82c49e10` 的只读预审结论为 **BLOCKED**：性能报告已经产生，
+但 30% 门槛未通过；5% boundary 为 `not-asserted`；WS2 combo/reuse 尚无最终通过证据。
+Stage 进度、脚本单测或历史阶段勾选均不等于当前发布验收。完整依据见
+[最终门禁预审](../agents/libos-closure-20261204/final-gate-preaudit.md)。
+
+### 性能与 WS2 外部门禁
+
+[Actions `47638427299`](https://github.com/msuadOf/stock_market_game/actions/runs/47638427299)
+已运行，最终状态为 `completed/failure`，失败步骤是
+`Judge product end-to-end budget`；`comparison.json` 的 `pass=false`。本 Run 实测
+`medianRegressionPct` 与 30% 上限比较如下：
+
+| 指标 | 观测值 | 上限 | 结果 |
+| --- | ---: | ---: | --- |
+| `throughputLossPct` | `39.8814%` | `30%` | 失败 |
+| `p50RisePct` | `141.3183%` | `30%` | 失败 |
+| `p95RisePct` | `-23.4987%` | `30%` | 通过 |
+| `cpuPerTickRisePct` | `1606.2500%` | `30%` | 失败 |
+
+Native 与 Browser boundary 均已采集，但两者
+`budgetEvaluation.verdict=not-asserted`；仓库尚无经批准的
+`libos-boundary-budget-v1`，不能宣称 5% 达标。WS2 combo/reuse 仍未最终通过：
+正式构建重试在 300000ms 截止，未发布 receipt，现有证据不满足 exit 0、
+`frontend_dist_reuse=true`、无 `FRONTEND_DIST_GATE_RED`、glue 匹配和无残留进程的
+收口标准。详见[性能归档摘要](../agents/libos-closure-20261204/perf-action-47638427299/summary.md)、
+[WS2 最终验收 brief](../agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md)
+与[重试结果](../agents/libos-closure-20261204/ws2-final-acceptance-retry/result.json)。
+
+### 本地完整门禁
+
+生产构建和前端 2298/2298 通过，但以下红门仍未解决，不能宣称完整回归通过：
+
+| 门禁 | 当前证据 |
+| --- | --- |
+| engine runtime | 5 个已知既有失败全部复现；另有 1 个 `deferred_drop` 并发可疑失败，单项复跑 1/1 通过不足以证明全量稳定 |
+| Rust workspace | 300000ms 截止，测试尚未完成，不能记为通过 |
+| 完整回归 | `scripts/run-full-regression.mjs all` 已运行，被已知 runtime case 阻断 |
+| 类型检查 | 热运行检出 6 个 tracked 生成绑定 stale/untracked，形成真实契约漂移 |
+| lint | `cargo fmt`、Web lint 与 Clippy 均红；聚合 lint 在格式检查处停止 |
+| scripts | `frontend-build.test.mjs` 3 个 fixture 用例稳定失败，复跑 8 pass / 3 fail |
+| 浏览器 E2E | 58 passed / 15 failed |
+| actionlint | 全 workflow 7 条诊断；仅性能 workflow 单独检查通过，不代表全仓全绿 |
+
+5 个已知 engine 失败为：
+
+```text
+runtime::calendar_drain_tests::reopen_partial_desk_start_preserves_prior_day_end_and_joins_without_replaying_drain
+runtime::day_end_public_views_tests::partial_desk_start_failure_closes_day_end_abort_and_stops_world
+runtime::day_end_public_views_tests::partial_group_start_failure_closes_day_end_abort_and_stops_world
+runtime::day_end_public_views_tests::partial_start_cleanup_joins_workers_before_resuming_the_original_panic
+runtime::day_end_public_views_tests::partial_start_cleanup_reports_unknown_messages_after_joining_every_worker
+```
+
+“既有”只表示已有证据表明它们不是本次 LibOS 性能改动引入，不构成 CI 豁免。
+预审日志位于审计工作树 `.tmp/final-gate-preaudit/`，退出码、命令与文件索引见上述预审。
+`docs/trading-rules.md` 的简化/不支持登记已核对通过，本批不修改；ADR-0044 保持
+`draft`，不把瞬时门禁状态写进 ADR 决策正文。修复后仍须重跑规范完整回归并完成
+未实施改动的独立 diff 复核，才能关闭收口门禁。
+
 ## 2026-10-02 三平台未签名 CI 分发（实际编译打包通过）
 
 最终第四轮 [Actions `36924009961`](https://github.com/msuadOf/stock_market_game/actions/runs/36924009961)
