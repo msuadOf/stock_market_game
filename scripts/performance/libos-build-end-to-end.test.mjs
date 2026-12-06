@@ -166,6 +166,40 @@ test("Browser Cargo 与 wasm-pack 是独立阶段，包装阶段复用同一目�
   assert.deepEqual(await readFile(rawWasm), before, "包装阶段不得重编译或改写第一阶段目标库");
 });
 
+test("Browser 包装期间源码变化时拒绝发布最终收据和 provenance", async (t) => {
+  const root = await tempRoot(t);
+  const targetDirectory = path.join(root, ".tmp/libos-perf-target/browser");
+  const rawWasm = path.join(targetDirectory, "wasm32-unknown-unknown/release/web_wasm.wasm");
+  await mkdir(path.dirname(rawWasm), { recursive: true });
+  await writeFile(rawWasm, "raw-wasm");
+  await buildBrowserCompile(root, 1, {
+    captureSource: async () => ({}), sourceSha: () => sourceSha256,
+    prepareEnvironment: async () => ({}), execute: async () => {},
+  });
+  let captures = 0;
+  let rustcCalls = 0;
+  await assert.rejects(() => buildBrowserPackage(root, 1, {
+    captureSource: async () => ({ capture: ++captures }),
+    sourceSha: (snapshot) => snapshot.capture === 1 ? sourceSha256 : "e".repeat(64),
+    loadEnvironment: async () => ({}),
+    configure: async (command, run) => run(command),
+    execute: async (command) => {
+      const outDir = command.args[command.args.indexOf("--out-dir") + 1];
+      await mkdir(outDir, { recursive: true });
+      await writeFile(path.join(outDir, "web_wasm_bg.wasm"), "optimized-wasm");
+      await writeFile(path.join(outDir, "web_wasm.js"), "// glue\n");
+    },
+    metadata: async () => browserMetadata({ wasmSha256, glueSha256: sha("// glue\n") }),
+    verify: async () => {},
+    rustc: async () => { rustcCalls++; return rustc; },
+  }), /Browser 构建期间源码改变/);
+  assert.equal(captures, 2, "必须在包装后重新读取源码，不能只检查包装前或 provenance");
+  assert.equal(rustcCalls, 0, "源码漂移必须在读取工具链和生成最终收据前失败");
+  const destination = path.join(root, "apps/web/wasm-pkg");
+  await assert.rejects(() => lstat(destination), { code: "ENOENT" });
+  await assert.rejects(() => readFile(path.join(destination, ".libos-build.json")), { code: "ENOENT" });
+});
+
 test("Browser 环境加载只共享 wrapper/sysroot，不向宿主命令注入 rustflags", async (t) => {
   const root = await tempRoot(t);
   const directory = path.join(root, ".tmp/libos-perf-target/browser-environment");
