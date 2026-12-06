@@ -96,6 +96,9 @@ toolchain 和一次性私有 sysroot 编译 Cargo 目标库并写阶段收据，
 `libos-collect-end-to-end.mjs` 在恰好 4 个逻辑 CPU 上串行交错运行三对，预热 8 tick、测量 52 tick，
 输出 `native.json`、`browser.json`、`parameters.json` 和每次运行的原始 evidence。采集器只采集，不读取预算。
 `workerCount: 3` 表示业务 runtime topology（1 Group + 2 Desk），不是进程数或 Worker 总数。
+产品驱动在连续竞价中每 8 tick 为沪深两个 Desk 各重试一次以最高买价成交的普通限价买单，并按同样节奏重复真实挂单与撤单。
+立即成交不会产生 `OrderAccepted`，因此挂单与撤单必须覆盖预热后的测量窗，不能只保留开盘阶段的受理证据。
+成交仍由真实订单簿和 NPC 对手盘产生，不用预热期事实、伪造成交或放宽权威校验补齐活动。NPC 活动继续来自固定 seed 下的真实策略。
 
 ```bash
 ROOT="$PWD"
