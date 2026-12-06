@@ -3,9 +3,13 @@ try {
   if (!(self instanceof DedicatedWorkerGlobalScope) || !crossOriginIsolated) {
     throw new Error("需要 crossOriginIsolated DedicatedWorker");
   }
+  // 与产品 host-clock-env 的角色判定一致；本探针只运行在非 Control 的 DedicatedWorker。
+  function palBlockingWorker() {
+    return Number(self instanceof DedicatedWorkerGlobalScope && Reflect.get(self, "name") !== "libos-control");
+  }
   const module = await WebAssembly.compileStreaming(fetch("/probe.wasm"));
   const imports = WebAssembly.Module.imports(module);
-  if (imports.length !== 3 || !["env:memory:memory", "env:host_clock_now:function", "env:benchmark_relative_now:function"]
+  if (imports.length !== 4 || !["env:memory:memory", "env:host_clock_now:function", "env:pal_blocking_worker:function", "env:benchmark_relative_now:function"]
     .every((entry) => imports.some(({ module, name, kind }) => [module, name, kind].join(":") === entry))) {
     throw new Error("WASM 探针 import 边界漂移：" + JSON.stringify(imports));
   }
@@ -17,6 +21,7 @@ try {
     const probe = await WebAssembly.instantiate(module, { env: {
       memory: new WebAssembly.Memory({ initial: 256, maximum: 32768, shared: true }),
       host_clock_now: () => { reads++; return performance.timeOrigin + performance.now(); },
+      pal_blocking_worker: palBlockingWorker,
       benchmark_relative_now: () => performance.now(),
     } });
     const {
@@ -50,6 +55,7 @@ try {
     if (!(memory.buffer instanceof SharedArrayBuffer)) throw new Error("探针没有实际共享线性内存");
     const instance = await WebAssembly.instantiate(module, { env: {
       memory, host_clock_now: () => performance.timeOrigin + performance.now(),
+      pal_blocking_worker: palBlockingWorker,
       benchmark_relative_now: () => performance.now(),
     } });
     const { libos_benchmark_init: init, libos_benchmark_batch: batch } = instance.exports;

@@ -151,7 +151,7 @@ fake-runner 冒烟不是性能结论。
 - 当前采集器只保留 `clock-now`、`buffered-recv`，以及 Native 的 `spawn-join`、`shutdown-wake`。`idle-deadline`、`message-handoff` 与 queued-drop 探针仍由 Rust example 输出，但不会进入性能报告或预算判定。
 - 仓库尚无经批准的 `libos-boundary-budget-v1` 文件，因此 workflow 只上传原始配对区间并标记 `not-asserted`；在预算文件确认前不得宣称 5% 边界达标。
 - 计时前校准同一 batch 操作数，目标至少 2ms / 200 个观察间隔，正式样本拒绝低于 100 个观察间隔。每项 AB/BA 交替 31 对，输出两臂中位数、配对差中位数、名义覆盖率至少 95% 的符号区间和另加两倍观察计时间隔的区间。该区间不是实测平台的一般上界；计时噪声和相邻批次相关性不保证符合独立模型。区间包含 0 时表示本采样未能分辨，不宣称数学上零开销。这里不设隐含合格阈值。
-- Browser 需要实际 Chromium DedicatedWorker + COOP/COEP，使用同一实例真实 shared WASM 线性内存。裸 Browser 探针在计时之外验证时钟和 worker/coordinator 收件；使用独立实例，正式计时不装 probe。将 artifact 单独在 Node WebAssembly import/instantiate 做 smoke 不算获得浏览器运行结果。此探针不是产品 WASM 也不注入测试导出到产品。
+- Browser 需要实际 Chromium DedicatedWorker + COOP/COEP，使用同一实例真实 shared WASM 线性内存。WASM import 合同固定为 `memory`、`host_clock_now`、`pal_blocking_worker`、`benchmark_relative_now` 四项；`pal_blocking_worker` 是 `verification-harness` 的 worker/coordinator 合同实际调用的 PAL 能力，不是构建环境残留。探针与产品 `host-clock-env.ts` 使用相同的 DedicatedWorker / 非 `libos-control` 角色判定，两个实例都提供真实阻塞能力；正式计时路径不增加调用或计数。裸 Browser 探针在计时之外验证时钟和 worker/coordinator 收件；使用独立实例，正式计时不装 probe。将 artifact 单独在 Node WebAssembly import/instantiate 做 smoke 不算获得浏览器运行结果。此探针不是产品 WASM 也不注入测试导出到产品。
 
 ```bash
 ROOT="$PWD"
