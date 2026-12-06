@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 构建端到端对照所需的两个真实制品；判定与采样由独立入口负责。
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn } from "node:child_process";
 import { cp, lstat, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
@@ -22,9 +22,63 @@ export { TARGET_FEATURES, TOOLCHAIN };
 export const NATIVE_FEATURE = "host-parity";
 export const PERFORMANCE_TARGET_DIR = ".tmp/libos-perf-target";
 export const BROWSER_COMPILE_RECEIPT = ".libos-browser-compile.json";
+export const NATIVE_PREPARE_RECEIPT = ".libos-native-prepare.json";
 const BROWSER_ENVIRONMENT = ".tmp/libos-perf-target/browser-environment";
 const execFileAsync = promisify(execFile);
 const NATIVE_SOURCES = ["Cargo.toml", "Cargo.lock", ".cargo", "rust-toolchain.toml", "apps/server", "packages"];
+const NATIVE_DEPENDENCIES = new Set(["engine", "libos", "native_store"]);
+
+function executeNativeCommand(command) {
+  return new Promise((resolve, reject) => {
+    const environment = { ...process.env, ...command.env };
+    for (const name of ["VITE_ENGINE_HOST", "VITE_REMOTE_BASE_URL", "VITE_REMOTE_TOKEN"]) delete environment[name];
+    const child = spawn(command.command, [...command.args, "--message-format=json-render-diagnostics"],
+      { cwd: command.cwd, env: environment, stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
+    const artifacts = [];
+    let pending = "";
+    const accept = (line) => {
+      if (!line) return;
+      let message;
+      try { message = JSON.parse(line); }
+      catch (error) { reject(new Error(`Native Cargo JSON 输出无效：${error.message}`, { cause: error })); return; }
+      if (message.reason === "compiler-artifact") artifacts.push(message);
+      else if (message.reason === "compiler-message") process.stderr.write(message.message.rendered);
+    };
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      pending += chunk;
+      let newline;
+      while ((newline = pending.indexOf("\n")) >= 0) {
+        const line = pending.slice(0, newline);
+        pending = pending.slice(newline + 1);
+        accept(line);
+      }
+    });
+    child.once("error", (error) => reject(new Error(`无法启动 Native Cargo：${error.message}`, { cause: error })));
+    child.once("close", (code, signal) => {
+      if (code !== 0) { reject(new Error(`Native cargo 失败：${code === null ? signal : `exit ${code}`}`)); return; }
+      try {
+        accept(pending);
+        resolve(artifacts);
+      } catch (error) { reject(new Error(`Native Cargo JSON 输出无效：${error.message}`, { cause: error })); }
+    });
+  });
+}
+
+async function nativeDependencyState(artifacts, { requireFresh = true } = {}) {
+  const state = {};
+  for (const artifact of artifacts) {
+    if (!NATIVE_DEPENDENCIES.has(artifact.target.name) || !artifact.target.kind.some((kind) => kind === "lib" || kind === "rlib")) continue;
+    if (requireFresh) assert.equal(artifact.fresh, true, `Native 依赖 ${artifact.target.name} 不是 Fresh，禁止发布性能制品`);
+    const filename = artifact.filenames.find((entry) => entry.endsWith(".rlib"));
+    assert.ok(filename, `Native 依赖 ${artifact.target.name} 缺少 rlib`);
+    const [stat, bytes] = await Promise.all([lstat(filename), readFile(filename)]);
+    assert.ok(stat.isFile() && !stat.isSymbolicLink(), `Native 依赖 ${artifact.target.name} 目标库无效`);
+    state[artifact.target.name] = { filename, sha256: sha(bytes), mtimeMs: stat.mtimeMs };
+  }
+  assert.deepEqual(Object.keys(state).sort(), [...NATIVE_DEPENDENCIES].sort(), "Native Cargo 未报告全部核心依赖");
+  return state;
+}
 
 export async function nativeSource(root) {
   return (await identity(root, NATIVE_SOURCES)).sourceTreeSha256;
@@ -32,6 +86,11 @@ export async function nativeSource(root) {
 
 export function nativeArgs(jobs) {
   return [`+${TOOLCHAIN}`, "build", "--locked", "--release", "-p", "server", "--bin", "server",
+    "--features", NATIVE_FEATURE, "--jobs", String(jobs)];
+}
+
+export function nativePrepareArgs(jobs) {
+  return [`+${TOOLCHAIN}`, "build", "--locked", "--release", "-p", "server", "--lib",
     "--features", NATIVE_FEATURE, "--jobs", String(jobs)];
 }
 
@@ -104,23 +163,75 @@ function validateJobs(jobs) {
     "请指定有效的 Cargo jobs 数");
 }
 
-export async function buildNative(root, jobs, deps = {}) {
+function validateNativePrepareArguments(prepare) {
+  assert.deepEqual(prepare.args.slice(0, -1), nativePrepareArgs(1).slice(0, -1),
+    "Native 预编译参数不匹配锁定配置");
+  const jobs = Number(prepare.args.at(-1));
+  assert.ok(Number.isSafeInteger(jobs) && jobs > 0, "Native 预编译 jobs 无效");
+  assert.ok(prepare.args.includes("--release") && prepare.args.includes("--locked") && prepare.args.includes("--lib"),
+    "Native 预编译必须使用 locked release library");
+}
+
+async function nativeLibraryState(targetDir) {
+  const filename = path.join(targetDir, "release/libserver.rlib");
+  const [stat, bytes] = await Promise.all([lstat(filename), readFile(filename)]);
+  assert.ok(stat.isFile() && !stat.isSymbolicLink() && bytes.length > 0, "Native server library 目标库缺失或为空");
+  return { filename, sha256: sha(bytes), mtimeMs: stat.mtimeMs };
+}
+
+export async function buildNativePrepare(root, jobs, deps = {}) {
   validateJobs(jobs);
   const source = deps.source ?? (() => nativeSource(root));
-  const execute = deps.execute ?? executeBuildCommand;
+  const execute = deps.execute ?? executeNativeCommand;
   const readRustc = deps.rustc ?? (() => execFileSync("rustc", [`+${TOOLCHAIN}`, "--version", "--verbose"],
     { cwd: root, encoding: "utf8" }));
   const sourceSha256 = await source(root);
   const targetDir = path.join(root, PERFORMANCE_TARGET_DIR, "native");
+  const receiptPath = path.join(targetDir, NATIVE_PREPARE_RECEIPT);
+  await assertAbsent(path.join(targetDir, "release/server"));
+  await assertAbsent(`${path.join(targetDir, "release/server")}.libos-build.json`);
+  await assertAbsent(receiptPath);
+  const args = nativePrepareArgs(jobs);
+  const artifacts = await execute({ command: "cargo", args, cwd: root, env: { CARGO_TARGET_DIR: targetDir } });
+  assert.equal(await source(root), sourceSha256, "Native 构建期间源码改变");
+  const dependencies = await nativeDependencyState(artifacts, { requireFresh: false });
+  const library = await nativeLibraryState(targetDir);
+  const rustc = await readRustc(root);
+  await writeReceipt(receiptPath, { args, toolchain: TOOLCHAIN, rustc, sourceSha256,
+    targetDirectory: targetDir, targetLibrarySha256: library.sha256, targetLibraryMtimeMs: library.mtimeMs,
+    dependencies });
+  return { targetDirectory: targetDir, receiptPath };
+}
+
+export async function buildNative(root, jobs, deps = {}) {
+  validateJobs(jobs);
+  const source = deps.source ?? (() => nativeSource(root));
+  const execute = deps.execute ?? executeNativeCommand;
+  const readRustc = deps.rustc ?? (() => execFileSync("rustc", [`+${TOOLCHAIN}`, "--version", "--verbose"],
+    { cwd: root, encoding: "utf8" }));
+  const targetDir = path.join(root, PERFORMANCE_TARGET_DIR, "native");
+  const prepareReceiptPath = path.join(targetDir, NATIVE_PREPARE_RECEIPT);
+  let prepareReceipt;
+  try { prepareReceipt = JSON.parse(await readFile(prepareReceiptPath, "utf8")); }
+  catch (error) { throw new Error(`缺少 Native 预编译阶段收据：${error.message}`, { cause: error }); }
+  validateNativePrepareArguments(prepareReceipt);
+  assert.deepEqual(prepareReceipt.args, nativePrepareArgs(jobs), "Native 预编译阶段参数不匹配");
+  assert.equal(prepareReceipt.toolchain, TOOLCHAIN, "Native 预编译阶段工具链不匹配");
+  assert.equal(prepareReceipt.targetDirectory, targetDir, "Native 预编译阶段目标目录不匹配");
+  assert.equal(await readRustc(root), prepareReceipt.rustc, "Native 预编译阶段 rustc 工具链漂移");
+  const sourceSha256 = await source(root);
+  assert.equal(sourceSha256, prepareReceipt.sourceSha256, "Native 预编译阶段不是当前源码");
   const args = nativeArgs(jobs);
   const server = path.join(targetDir, "release/server");
   const receiptPath = `${server}.libos-build.json`;
   await assertAbsent(server);
   await assertAbsent(receiptPath);
-  await execute({ command: "cargo", args, cwd: root,
-    env: { CARGO_TARGET_DIR: targetDir } });
+  const artifacts = await execute({ command: "cargo", args, cwd: root, env: { CARGO_TARGET_DIR: targetDir } });
   assert.equal(await source(root), sourceSha256, "Native 构建期间源码改变");
   const rustc = await readRustc(root);
+  assert.equal(rustc, prepareReceipt.rustc, "Native 构建期间 rustc 工具链改变");
+  const dependencies = await nativeDependencyState(artifacts);
+  assert.deepEqual(dependencies, prepareReceipt.dependencies, "Native 最终阶段重编译或改写了核心依赖，不是 Fresh 构建");
   const nativeSha256 = sha(await readFile(server));
   const receipt = validateNativeBuildReceipt(root, {
     args, toolchain: TOOLCHAIN, rustc, sourceSha256, nativeSha256,
@@ -291,8 +402,9 @@ export async function buildBrowserPackage(root, jobs, deps = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const [side, rawJobs] = process.argv.slice(2);
-    const builders = { native: buildNative, "browser-compile": buildBrowserCompile, "browser-package": buildBrowserPackage };
-    assert.ok(Object.hasOwn(builders, side), "用法：libos-build-end-to-end.mjs <native|browser-compile|browser-package> <jobs>");
+    const builders = { "native-prepare": buildNativePrepare, native: buildNative,
+      "browser-compile": buildBrowserCompile, "browser-package": buildBrowserPackage };
+    assert.ok(Object.hasOwn(builders, side), "用法：libos-build-end-to-end.mjs <native-prepare|native|browser-compile|browser-package> <jobs>");
     const jobs = Number(rawJobs);
     validateJobs(jobs);
     const root = path.resolve(import.meta.dirname, "../..");

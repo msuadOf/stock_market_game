@@ -150,6 +150,12 @@ jobs:
           if test "$remaining" -gt 10000; then remaining=10000; fi
           node scripts/run-with-deadline.mjs "$remaining" -- node --test --test-timeout=10000 --test-concurrency=4 scripts/performance/libos-build-end-to-end.test.mjs scripts/performance/libos-collect-end-to-end.test.mjs scripts/performance/libos-end-to-end-performance.test.mjs scripts/performance/libos-paired-performance.test.mjs scripts/performance/libos-boundary-cost.test.mjs scripts/performance/libos-summarize-end-to-end.test.mjs scripts/performance/libos-performance-workflow.test.mjs
 
+      - name: Prepare Native performance dependencies and server library
+        run: |
+          set -o pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-build-end-to-end.mjs native-prepare "$CARGO_BUILD_JOBS" 2>&1 | tee .tmp/libos-perf-logs/build-native-prepare.log
+
       - name: Build Native performance artifact
         run: |
           set -o pipefail
