@@ -1,0 +1,44 @@
+{
+  "clock-now": {
+    "pairs": 31,
+    "operationsPerArm": 8192,
+    "segmentsPerArm": 1,
+    "observedResolutionNs": 5000,
+    "medianDirectNsPerOperation": 245.36132812613687,
+    "medianFacadeNsPerOperation": 296.6308593812528,
+    "medianDeltaNsPerOperation": 3.6621093641997504,
+    "p95DirectBatchMeanNsPerOperation": 447.9980468801159,
+    "p95FacadeBatchMeanNsPerOperation": 420.5322265562472,
+    "distributionFreeMedianIntervalNsPerOperation": [
+      -8.544921882958079,
+      23.193359382389644
+    ],
+    "signIntervalCoverage": 0.9705506265163422,
+    "resolutionAdjustedIntervalNsPerOperation": [
+      -9.765625007958079,
+      24.414062507389644
+    ],
+    "timerGuardNsPerOperation": 1.220703125
+  },
+  "buffered-recv": {
+    "pairs": 31,
+    "operationsPerArm": 4096,
+    "segmentsPerArm": 1,
+    "observedResolutionNs": 5000,
+    "medianDirectNsPerOperation": 483.3984374954525,
+    "medianFacadeNsPerOperation": 515.1367187465894,
+    "medianDeltaNsPerOperation": 15.86914061135758,
+    "p95DirectBatchMeanNsPerOperation": 782.4707031147682,
+    "p95FacadeBatchMeanNsPerOperation": 819.0917968704525,
+    "distributionFreeMedianIntervalNsPerOperation": [
+      4.8828125045474735,
+      47.60742186249445
+    ],
+    "signIntervalCoverage": 0.9705506265163422,
+    "resolutionAdjustedIntervalNsPerOperation": [
+      2.4414062545474735,
+      50.04882811249445
+    ],
+    "timerGuardNsPerOperation": 2.44140625
+  }
+}

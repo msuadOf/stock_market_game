@@ -1,0 +1,19 @@
+performance	Judge product end-to-end budget	﻿2026-12-06T10:38:33.6311585Z ##[group]Run set -euo pipefail
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6311858Z ^[[36;1mset -euo pipefail^[[0m
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6312197Z ^[[36;1mremaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"^[[0m
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6312654Z ^[[36;1mif test "$remaining" -gt 10000; then remaining=10000; fi^[[0m
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6313586Z ^[[36;1mnode scripts/run-with-deadline.mjs "$remaining" -- node scripts/performance/libos-end-to-end-performance.mjs "$RUNNER_TEMP/libos-performance/end-to-end/native.json" "$RUNNER_TEMP/libos-performance/end-to-end/browser.json" "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/comparison.json"^[[0m
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6364436Z shell: /usr/bin/bash -e {0}
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6364828Z env:
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6365037Z   CARGO_BUILD_JOBS: 4
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6365251Z   CARGO_TERM_COLOR: always
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6365616Z   APPROVED_BUDGET_SHA256: ecdd66dd66ade92378f89e7522b476d968b375088662e551bd41124099833631
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6366102Z   LIBOS_PERF_DEADLINE: /home/runner/work/_temp/libos-performance/deadline-epoch
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6366576Z   CARGO_HOME: /home/runner/.cargo
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6366816Z   CARGO_INCREMENTAL: 0
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6367061Z   PNPM_HOME: /home/runner/setup-pnpm/node_modules/.bin
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6367309Z   CPU_SET: 0-3
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6367584Z   CHROMIUM: /home/runner/.cache/ms-playwright/chromium-1243/chrome-linux64/chrome
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.6367907Z ##[endgroup]
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.7806188Z bounded command exited with 1
+performance	Judge product end-to-end budget	2026-12-06T10:38:33.7873590Z ##[error]Process completed with exit code 1.

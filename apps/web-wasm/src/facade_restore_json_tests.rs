@@ -1,6 +1,6 @@
 //! String 入口预检只用完整真实小档，不在 native 上构造 JsValue 或分配大 arena。
 
-use super::{facade_slot_capacity_for_restore_json, RestoreFacadeInitError};
+use super::{facade_slot_capacity_for_restore_json, RestoreFacadeInitError, WasmRuntimeRequired};
 use engine::{GameSession, SaveSlot, SessionError, StockCode};
 
 use crate::session_fixture as fixture;
@@ -9,6 +9,15 @@ use crate::session_fixture as fixture;
 // 同一 Memory 共用 1 个 Reclaimer 槽。
 const ONE_STOCK_CAPACITY: u32 = 9;
 const THREE_STOCK_CAPACITY: u32 = 13;
+
+#[test]
+fn restore_facade_init_error_preserves_runtime_required_message() {
+    let error = RestoreFacadeInitError::WasmRuntimeRequired(WasmRuntimeRequired("fixture".into()));
+    let RestoreFacadeInitError::WasmRuntimeRequired(source) = error else {
+        panic!("必须保留 WASM runtime 未就绪错误");
+    };
+    assert_eq!(source.to_string(), "WASM_RUNTIME_NOT_READY：fixture");
+}
 
 fn save(stock_count: usize) -> SaveSlot {
     let mut setup = fixture::civil_setup(engine::CivilDate::from_iso("2030-01-02").unwrap());

@@ -3410,7 +3410,7 @@ mod publisher_connection_tests {
 mod company_write_tests;
 
 /// actor 合同测试使用真实发布队列；没有 socket 时不虚构 sent/flushed/accepted。
-#[cfg(test)]
+#[cfg(all(test, feature = "host-parity"))]
 pub(crate) struct AuthorityTraceObserver {
     connection: WsPublisherConnection,
     cut: ObserverCutState,
@@ -3418,7 +3418,7 @@ pub(crate) struct AuthorityTraceObserver {
     previous_transport_lease: Option<engine::session::publication::lifecycle::ObserverLease>,
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host-parity"))]
 impl AuthorityTraceObserver {
     pub(crate) fn attach(attachment: crate::actor::ObservationAttachment) -> Self {
         let (connection, _) = WsPublisherConnection::attach(DeliveryMode::Push, attachment);

@@ -1,0 +1,19 @@
+[1m[33mwarning[0m[1m: explicit `package.readme` can be inferred[0m
+  [1m[94m--> [0mpackages/libos/Cargo.toml:11:1
+   [1m[94m|[0m
+[1m[94m11[0m [1m[94m|[0m readme = "README.md"
+   [1m[94m|[0m [1m[33m^^^^^^^^^^^^^^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `cargo::manual_readme` is set to `warn` by default
+[1m[96mhelp[0m: consider removing `package.readme`
+[1m[33mwarning[0m: `libos` (manifest) generated 1 warning
+[1m[92m   Compiling[0m find-msvc-tools v0.1.9
+[1m[92m   Compiling[0m shlex v2.0.1
+[1m[92m   Compiling[0m libc v0.2.186
+[1m[92m   Compiling[0m libos v0.1.0 (/home/runner/work/stock_market_game/stock_market_game/packages/libos)
+[1m[92m   Compiling[0m cc v1.2.65
+[1m[92m   Compiling[0m pin-project-lite v0.2.17
+[1m[92m   Compiling[0m tokio v1.52.3
+[1m[92m   Compiling[0m tikv-jemalloc-sys v0.6.1+5.3.0-1-ge13ca993e8ccb9ba9847cc330696e02839f328f7
+[1m[92m   Compiling[0m tikv-jemallocator v0.6.1
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 31.88s

@@ -1,0 +1,74 @@
+{
+  "构建结果": {
+    "status": "FAILED",
+    "exitCode": 1,
+    "command": "node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm",
+    "head": "1172b107c7a349ce3c1f2758fcf2ac6609dcde69",
+    "startedAt": "2026-12-05T05:56:09.173Z",
+    "samplerFinishedAt": "2026-12-05T06:01:10.550Z",
+    "samplerElapsedMs": 301375,
+    "internalDeadlineMs": 299966,
+    "rerun": false,
+    "completedStages": [
+      "pnpm install --frozen-lockfile (528ms)",
+      "wasm-pack build (3m59s; cargo release 2m54s)",
+      "release WASM check",
+      "copy-wasm",
+      "tsc 子进程已退出"
+    ],
+    "notCompleted": [
+      "vite 构建完成",
+      "最终 release WASM check",
+      "frontend receipt 发布"
+    ],
+    "error": "bounded command reached its final cleanup cutoff within the total 298999ms/299966ms deadline; process tree termination remains unconfirmed; close did not settle within the 1000ms cleanup reserve"
+  },
+  "receipt_provenance": {
+    "status": "NOT_CHECKED",
+    "reason": "构建失败，按指令停止；未读取或验证 receipt/provenance。"
+  },
+  "卡住阶段": {
+    "classification": "DEADLINE_EXHAUSTED_NOT_CONFIRMED_HANG",
+    "boundary": "tsc → vite",
+    "detail": "296349ms 时 tsc PID 869347 仍为 R/wchan=0、CPU 200.7%、RSS 1024933888；297243ms 时该子进程已退出，日志已打印 vite 命令。未采到 vite 子进程样本；无死锁证据。",
+    "lastActiveSampleMs": 296349,
+    "lastTargetProcessSampleMs": 299083,
+    "lastAnySampleMs": 299736
+  },
+  "采样证据": {
+    "directory": "agents/libos-closure-20261204/ws2-final-acceptance-retry/",
+    "sampleCount": 303,
+    "intervalMs": {
+      "min": 456,
+      "median": 958,
+      "p95": 1218,
+      "max": 2544,
+      "note": "采样循环标称 2000ms；完整 /proc 扫描耗时使实际间隔高于 2000ms。"
+    },
+    "rustcSampleCount": 365,
+    "maxRustcCpuPercent": 3543.9,
+    "maxRustcRssBytes": 4634279936,
+    "last20": "last-20-target-samples.json",
+    "allTargetSamples": "target-process-samples.json",
+    "rawSamples": "process-samples.jsonl.gz",
+    "rawNote": "原始采样包含全系统 node 祖先，未压缩文件约168MB；为满足 GitHub 单文件100MB限制，提交树保留 gzip 文件（25323878 bytes，SHA-256 adbdc57751b27be8ef8846549e521ee8f372412e9c3ae88b9b77cbff26ed32bf）。未压缩原始文件备份于 /tmp/libos-large-evidence/process-samples.jsonl，SHA-256 a56ac2bd23fdf4a7311707fe0b7c62c8c0138ff86fd43761afe0da8d66fc6c11。last-20-samples.json 同样保留该宽口径原始最后20条。",
+    "locks": [
+      "deadline-window-proc-locks.txt",
+      "deadline-window-lslocks.txt",
+      "deadline-window-fuser.txt",
+      "final-proc-locks.txt",
+      "final-lslocks.txt",
+      "final-fuser.txt"
+    ],
+    "fuserNote": "deadline-window/final 的 fuser 因 /tmp/stock-frontend-build-* 已不存在而 exit=1；postmortem-processes.txt 中对仍存在的 target/apps/web-wasm/wasm-pack-output 重采 fuser，exit=1 且无持有者输出。",
+    "terminationCheck": "postmortem-processes.txt 未发现本次 wasm-pack/cargo/rustc/vite/frontend-build 进程；日志的 close 未确认仍是未决项。",
+    "sha256": "evidence-sha256.json"
+  },
+  "未决问题": [
+    "300000ms 共享预算不足：wasm-pack 单独耗时 239s，release check 后 tsc 到约 297s 才退出，vite 没有完整执行窗口。",
+    "deadline 日志报告进程树终止未确认；事后 ps/fuser 未发现残留，但无法还原 deadline 瞬间的 close 状态。",
+    "未核对 receipt/provenance，因为构建失败且用户要求失败即停止。",
+    "采样实际间隔约 456–2544ms，不是严格 2000ms。",
+    "验收结束后 git status 出现非本任务创建的未跟踪目录 agents/libos-closure-20261204/ws2-remove-full-src-hash/；未读取或修改。"
+  ]
+}

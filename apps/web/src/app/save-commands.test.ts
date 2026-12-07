@@ -30,6 +30,7 @@ function fixture(archive = commandDayEndArchiveFixture()) {
     configureMarketTiming: () => { calls.push("timing"); },
     refreshPlayerOrders: async () => { calls.push("orders-refresh"); }, clearPlayerOrders: () => { calls.push("orders-clear"); },
     setNotice: (value) => { notices.push(value); }, setError: (value) => { calls.push(`error:${String(value)}`); }, setReady: (value) => { calls.push(`ready:${value}`); },
+    pendingSessionNoticeRef: { current: null },
     setSessionSetup: (value) => { assert.equal(typeof value, "object"); setup = typeof value === "function" ? value(DEFAULT_SETUP) : value; calls.push("session-setup"); },
     setActiveSetup: () => { calls.push("active-setup"); }, setStartDateDraft: () => { calls.push("date-draft"); }, setPriceCageEnabledDraft: () => { calls.push("cage-draft"); }, setFloatAllocationDraft: () => { calls.push("allocation-draft"); }, setInitialAllocation: () => {},
     setStartDateError: (value) => { calls.push(`date-error:${String(value)}`); }, setSpeedMetricsPollingGeneration: (value) => { calls.push(`poll:${value}`); },
@@ -205,6 +206,8 @@ test("新局日期错误不进入替换；合法新局只请求重建并保留�
   assert.match(f.calls[0], /date-error:/); assert.equal(f.setup(), null); assert.equal(f.ports.saveSelectionGenerationRef.current, 0);
   f.calls.length = 0; f.ports.startDateDraft = "2031-02-03"; await createSaveCommands(f.ports).newGame();
   assert.deepEqual(f.calls, ["date-error:null", "orders-clear", "error:null", "ready:false", "session-setup"]);
+  assert.equal(f.ports.pendingSessionNoticeRef.current, "已按 2031-02-03 创建新模拟会话");
+  assert.match(f.notices.at(-1)!, /^正在创建新模拟会话/);
   assert.equal(f.setup()?.start_date, "2031-02-03"); assert.equal(f.setup()?.config.price_cage_enabled, false);
   assert.deepEqual(f.setup()?.float_allocation, f.ports.floatAllocationDraft);
   let reads = 0; assert.equal(await f.ports.initialSaveSourceRef.current.read(async () => { reads++; return f.archive; }), null); assert.equal(reads, 0);

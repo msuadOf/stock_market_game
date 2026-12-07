@@ -1,0 +1,62 @@
+✔ full-host transform 按 ?worker&url 契约导出 default Worker URL (1.768495ms)
+✔ frontend identity 覆盖固定 manifest、web/wasm/engine/libos/scripts 并排除生成目录 (12.844589ms)
+✔ identity 记录锁定 rustc sysroot 的 host/wasm 完整目标库树 SHA 并随漂移变化 (3.744406ms)
+✔ tool identity 捕获实际版本与 executable SHA，并拒绝 Binaryen 漂移 (23.621442ms)
+✔ wasm-bindgen PATH 缺失时从缓存解析并记录实际 executable SHA (4.059136ms)
+✔ wasm-bindgen 缓存版本不匹配时显式失败 (3.146468ms)
+✔ wasm-bindgen 同版本不同 hash 显式歧义，同 hash 缓存去重 (9.171394ms)
+✔ wasm-bindgen WASM_BINDGEN 必须是绝对普通文件 (2.983523ms)
+✔ 有效收据命中并返回 dist 与 WASM/glue SHA (12.749265ms)
+✔ Vite hashed WASM 由打包 glue 显式引用且 shared memory 匹配时命中 (14.954614ms)
+✔ 未显式传 jobs 时按 receipt jobs=8 校验，显式 jobs=32 仍严格校验 (5.81929ms)
+✔ 源码 identity 漂移与未知文件精确分类为 MISS (11.754524ms)
+✔ dist WASM/glue/metadata 漂移精确分类为 GATE_RED (17.913105ms)
+✔ package 漂移与 release/shared 门禁失败均拒绝 (12.002852ms)
+✔ symlink/hardlink、环境重定向和非固定 dist 均拒绝 (10.149725ms)
+✔ dist WASM/glue 与 receipt.package 实际产物绑定，篡改后同步白名单仍为门禁红 (7.527483ms)
+✔ dist provenance/capability 字节必须与 package 一致且 WASM 唯一 (14.8671ms)
+✔ 无收据为 MISS，release/shared 红为 GATE_RED (12.079715ms)
+✔ 收据 identity 工具、buildArgs、environment、metadata 与文件行拒绝畸形嵌套 schema (63.975393ms)
+✔ corepack 模式记录实际 corepack 可执行文件、pnpm 版本与 corepack SHA (11.30003ms)
+✔ full-host engine 的 handshake 命名导入必须存在于真实模块 (55.459028ms)
+✔ full-host engine 必须按 primary transport 契约完成 handshake 配置 (0.378422ms)
+✔ full-host engine 必须在 dataPort init 后依次 setup、layout、configure (0.367521ms)
+✔ 浏览器夹具必须按当前 LibOS primary API 构造 supervisor (32.983412ms)
+✔ deferred 夹具必须经 primary handshake 等池 ready 后才能运行合同 (0.529656ms)
+✔ join lifecycle 必须使用 R+C 执行器且禁止旧槽位 child 完成证明 (0.487065ms)
+✔ 浏览器夹具与性能台账不得残留旧 reclaimer 线程名 (3.398015ms)
+✔ 锁定矩阵常量与设计 §6.3 R3-1 一致 (0.108273ms)
+✔ wasm-bindgen 锁版解析接受精确锁定并拒绝浮动/未锁形态 (0.240888ms)
+✔ 组合结果聚合：未登记红门使整体失败，登记红/跳过显式呈现 (0.229277ms)
+✔ 组合长入口由进程外共享300000ms supervisor驱动且显式jobs (0.726303ms)
+[combo/sysroot-cache] built {"schema":1,"fixture":"pal-sysroot"}
+[combo/optimizer] {"directory":"/tmp/combo-pal-sysroot-test-XxNiEB/target/binaryen-132-linux-x64","executable":"/tmp/combo-pal-sysroot-test-XxNiEB/target/binaryen-132-linux-x64/wasm-opt","version":132,"sha256":"a50df9962ee6a5f1a8af3b2bdcdeb035da348c11c993772c55e8d8ebdef95d4d"}
+✔ verification-harness 使用 PAL sysroot，不能回退到普通 pinned sysroot (29.482254ms)
+✔ browser combo fixture 固定 Binaryen 132，PATH 前置且不丢失原路径 (42.479256ms)
+[combo/sysroot-cache] built {"schema":1,"rustc":"fixture","sourceTreeSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+[combo/optimizer] {"directory":"/tmp/combo-sysroot-cache-test-3ZomUS/target/binaryen-132-linux-x64","executable":"/tmp/combo-sysroot-cache-test-3ZomUS/target/binaryen-132-linux-x64/wasm-opt","version":132,"sha256":"a50df9962ee6a5f1a8af3b2bdcdeb035da348c11c993772c55e8d8ebdef95d4d"}
+[combo/sysroot-cache] hit {"schema":1,"rustc":"fixture","sourceTreeSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+[combo/optimizer] {"directory":"/tmp/combo-sysroot-cache-test-3ZomUS/target/binaryen-132-linux-x64","executable":"/tmp/combo-sysroot-cache-test-3ZomUS/target/binaryen-132-linux-x64/wasm-opt","version":132,"sha256":"a50df9962ee6a5f1a8af3b2bdcdeb035da348c11c993772c55e8d8ebdef95d4d"}
+[combo/sysroot-cache] miss: sysroot 缓存身份漂移
+[combo/sysroot-cache] built {"schema":1,"rustc":"fixture","sourceTreeSha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+[combo/optimizer] {"directory":"/tmp/combo-sysroot-cache-test-3ZomUS/target/binaryen-132-linux-x64","executable":"/tmp/combo-sysroot-cache-test-3ZomUS/target/binaryen-132-linux-x64/wasm-opt","version":132,"sha256":"a50df9962ee6a5f1a8af3b2bdcdeb035da348c11c993772c55e8d8ebdef95d4d"}
+✔ browser combo 复用稳定 PAL sysroot 缓存并在身份漂移时重建 (91.882138ms)
+[combo/frontend-dist] dist reuse miss: FRONTEND_DIST_REUSE_MISS: ENOENT: no such file or directory, lstat '/repo/apps/web'
+[combo/frontend-dist] built {}
+✔ 浏览器组合入口按同一预算构建产品并执行真实 host 与故障注入 (2.389904ms)
+[combo/frontend-dist] reuse {"source":"receipt","wasmSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","glueSha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","distSha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
+✔ browser combo 收据命中时跳过 frontend-build，五条调用与共享预算不变 (1.088534ms)
+[combo/frontend-dist] reuse {"source":"receipt","wasmSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","glueSha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","distSha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}
+✔ receipt jobs=8、combo jobs=32 时复用校验不接收 combo jobs (0.97007ms)
+✔ browser combo 复用失败记录 reason 后完整回退且不重置预算 (1.273529ms)
+✔ browser combo 门禁红直接失败且 frontend-build 调用数为 0 (0.67068ms)
+✔ 组合 supervisor 在子进程失败后清理本批目录，重跑使用新目录 (0.703392ms)
+✔ 真实进程超时后删除工作目录，随后可再次运行 (2258.408284ms)
+ℹ tests 41
+ℹ suites 0
+ℹ pass 41
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3405.191239

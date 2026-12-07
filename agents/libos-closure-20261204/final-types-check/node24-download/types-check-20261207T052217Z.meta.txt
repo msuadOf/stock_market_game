@@ -1,0 +1,18 @@
+start_utc=2026-12-07T05:22:19Z
+export_dir=/dev/shm/stock-types-check-jX6KMk
+node_version=v24.18.0
+command=PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH CARGO_TARGET_DIR=/data1/baiyifan/workplace/stock_market_game/target CARGO_BUILD_JOBS=32 RUST_TEST_THREADS=32 TS_RS_EXPORT_DIR=/dev/shm/stock-types-check-jX6KMk /tmp/node-v24.18.0-linux-x64/bin/node scripts/run-long-validation.mjs 300000 -- env PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH CARGO_TARGET_DIR=/data1/baiyifan/workplace/stock_market_game/target CARGO_BUILD_JOBS=32 RUST_TEST_THREADS=32 TS_RS_EXPORT_DIR=/dev/shm/stock-types-check-jX6KMk bash scripts/corepack-pnpm.sh types:check
+end_utc=2026-12-07T05:25:48Z
+elapsed_ms=208557
+exit_code=0
+last_stage=check-generated-types.mjs 完成（退出码 0；无 stale/untracked 输出）
+generated_directory_git_status=
+generated_all_files_hash_diff=
+six_generated_files:
+SharedRetainedDay.ts unchanged
+RetainedDaySnapshot.ts unchanged
+MarketSnap.ts unchanged
+RepurchasePurpose.ts unchanged
+SaveSlot.ts unchanged
+RetainedMinuteSession.ts unchanged
+export_dir_cleaned=yes

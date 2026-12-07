@@ -3,6 +3,76 @@
 核对日期：2026-10-01。本页区分已实现、未验收、已撤销的历史要求和需要新决策的工作；
 不以计划复选框或协调器的 `completed` 状态代替运行证据。旧日志与密封证据不改写。
 
+## 2026-12-07 LIBOS 最终门禁状态（BLOCKED / 不可收口）
+
+当前文档基准为 `dev` / `a50d2e47`。Quickfix 的前端构建 fixture 11/11、Web lint
+与 Clippy 已在 Quickfix 提交 `6f668d50` 通过；E2E/runtime 修复后完整 E2E
+73/73、V1 测试环境 6/6、5 个 runtime 聚焦用例与 `deferred_drop` 并行 8/8 已通过，
+合并后 WASM/dist 重建、quick-load 2/2 与新游戏 1/1 也通过。最终 `types:check`
+已在 Node `v24.18.0`、`CARGO_BUILD_JOBS=32`、`RUST_TEST_THREADS=32` 和
+`TS_RS_EXPORT_DIR=/dev/shm/...` 下通过：退出码 0，耗时 208.557 秒，185 个
+`export_bindings` 用例通过，6 个 generated 文件均无漂移，最终 stale/untracked
+检查无输出。原始证据见[类型检查结果](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.result.json)、
+[日志](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.log)
+与[元数据](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.meta.txt)。
+这些单项通过不替代最终全量验收。依据见
+[Quickfix 复核](../agents/libos-closure-20261204/final-gate-quickfix/review.md)、
+[E2E/runtime 复核修复复审](../agents/libos-closure-20261204/final-e2e-runtime-fix/review-fix/review.md)、
+[V1 复核](../agents/libos-closure-20261204/final-e2e-runtime-fix/gate-fix/v1-review.md)
+与[合并后重建验证](../agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/validation.md)。
+
+性能 30% 未通过、5% 为 `not-asserted`、WS2 transport 阻塞保持，engine lib 全量
+并行不稳定仍为已知红门。Stage 进度、脚本单测或历史阶段勾选均不等于发布验收。
+原始预审结论保留在[最终门禁预审](../agents/libos-closure-20261204/final-gate-preaudit.md)，
+其中被后续修复覆盖的红门以本节的较新证据为准。
+
+### 性能与 WS2 外部门禁
+
+[Actions `47638427299`](https://github.com/msuadOf/stock_market_game/actions/runs/47638427299)
+已运行，最终状态为 `completed/failure`，失败步骤是
+`Judge product end-to-end budget`；`comparison.json` 的 `pass=false`。30% 实测结果：
+
+| 指标 | 观测值 | 上限 | 结果 |
+| --- | ---: | ---: | --- |
+| `throughputLossPct` | `39.8814%` | `30%` | 失败 |
+| `p50RisePct` | `141.3183%` | `30%` | 失败 |
+| `p95RisePct` | `-23.4987%` | `30%` | 通过 |
+| `cpuPerTickRisePct` | `1606.2500%` | `30%` | 失败 |
+
+Native 与 Browser boundary 均已采集，但两者
+`budgetEvaluation.verdict=not-asserted`；仓库尚无经批准的
+`libos-boundary-budget-v1`，不能宣称 5% 达标。WS2 combo/reuse / transport 最终
+仍阻塞：正式构建重试曾在 300000ms 截止且未发布 receipt；后续 dataPort 初始化
+修复批的 full-host 已完成 init、setup、layout、configure，并出现真实 primary
+panic 与 `WASM_WORKER_DEATH` `failurePending`，但页面在 4000ms 内未显示
+`WASM_WORKER_DEATH` 错误码，也未进入 `failure` / `terminal` 的 unknown 释放收尾。
+该 full-host 退出 1，按立即停止条件未运行 combo。现有证据仍不满足 exit 0、
+`frontend_dist_reuse=true`、无 `FRONTEND_DIST_GATE_RED`、glue 匹配和无残留进程的
+收口标准。详见[性能归档摘要](../agents/libos-closure-20261204/perf-action-47638427299/summary.md)、
+[WS2 最终验收 brief](../agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md)、
+[重试结果](../agents/libos-closure-20261204/ws2-final-acceptance-retry/result.json)、
+[dataPort 修复摘要](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/summary.md)、
+[full-host 日志](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/07-full-host.log)
+与[未提交补丁](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/uncommitted.patch)。
+
+### 本地完整门禁
+
+| 门禁 | 当前证据 |
+| --- | --- |
+| engine runtime | 5 个聚焦用例与 `deferred_drop` 并行 8/8 通过；engine lib 全量并行仍不稳定，不能据此宣称全量通过 |
+| Rust workspace / 完整回归 | 预审中 300000ms 截止，规范完整回归被 runtime case 阻断；修复后仍待完整重跑 |
+| 类型检查 | 最终 `types:check` 通过：Node `v24.18.0`，Cargo jobs 32，Rust test threads 32，`/dev/shm` 导出目录；退出码 0，208.557 秒，6 个 generated 文件无漂移 |
+| lint | Quickfix 的 Web lint 与 Clippy 通过；Quickfix 复核明确全仓 `cargo fmt --all --check` 仍红，聚合 lint 未全绿 |
+| scripts | Quickfix 的 `frontend-build.test.mjs` 11/11 通过；scripts 全套仍待完整重跑 |
+| 浏览器 E2E | E2E/runtime 修复后完整 73/73 通过；合并后 quick-load 2/2、新游戏 1/1 通过 |
+| actionlint | 预审全 workflow 7 条诊断；仅性能 workflow 单独检查通过，不代表全仓全绿 |
+
+预审日志位于审计工作树 `.tmp/final-gate-preaudit/`，退出码、命令与文件索引见上述预审。
+`docs/trading-rules.md` 的简化/不支持登记已核对通过，本批不修改；ADR-0044 保持
+`draft`，不把瞬时门禁状态写进 ADR 决策正文。性能 30%、5%、WS2 transport 与
+engine lib 并行稳定性未关闭前仍为 **BLOCKED / 不可收口**；修复后须重跑规范完整
+回归并完成未实施改动的独立 diff 复核。
+
 ## 2026-10-02 三平台未签名 CI 分发（实际编译打包通过）
 
 最终第四轮 [Actions `36924009961`](https://github.com/msuadOf/stock_market_game/actions/runs/36924009961)

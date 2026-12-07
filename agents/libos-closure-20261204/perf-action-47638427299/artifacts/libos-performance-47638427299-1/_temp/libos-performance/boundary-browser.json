@@ -1,0 +1,655 @@
+{
+  "schema": "libos-boundary-cost-v1",
+  "target": "browser",
+  "platform": "linux-x64 7.0.0-1018-aws",
+  "cpuSet": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "artifactSha256": "bed9c1f3c9958f21c1447bf1c2900849791304a733efca371a336706d2088330",
+  "runnerSha256": "1de8113a83c5448802c68bfc00447c87ed6533a8b49314798f3ddf74c04e2f36",
+  "clockWitness": {
+    "probeVersion": 2,
+    "operations": 32,
+    "observations": [
+      {
+        "caseId": 0,
+        "facade": false,
+        "hostClockReads": 33
+      },
+      {
+        "caseId": 0,
+        "facade": true,
+        "hostClockReads": 33
+      },
+      {
+        "caseId": 1,
+        "facade": false,
+        "hostClockReads": 64
+      },
+      {
+        "caseId": 1,
+        "facade": true,
+        "hostClockReads": 64
+      }
+    ],
+    "contractsPassed": [
+      "clock-duration",
+      "worker-delivery",
+      "coordinator-delivery"
+    ]
+  },
+  "memoryPages": 256,
+  "hostVersion": "153.0.8010.12",
+  "workerKind": "cross-origin-isolated-dedicated-worker",
+  "workerProbeSha256": "166783122cc2f3c689c33cd13c2285e45eb11b7a0a963b9725c068078550ed58",
+  "operations": {
+    "clock-now": {
+      "pairs": 31,
+      "operationsPerArm": 8192,
+      "segmentsPerArm": 1,
+      "observedResolutionNs": 5000,
+      "medianDirectNsPerOperation": 245.36132812613687,
+      "medianFacadeNsPerOperation": 296.6308593812528,
+      "medianDeltaNsPerOperation": 3.6621093641997504,
+      "p95DirectBatchMeanNsPerOperation": 447.9980468801159,
+      "p95FacadeBatchMeanNsPerOperation": 420.5322265562472,
+      "distributionFreeMedianIntervalNsPerOperation": [
+        -8.544921882958079,
+        23.193359382389644
+      ],
+      "signIntervalCoverage": 0.9705506265163422,
+      "resolutionAdjustedIntervalNsPerOperation": [
+        -9.765625007958079,
+        24.414062507389644
+      ],
+      "timerGuardNsPerOperation": 1.220703125
+    },
+    "buffered-recv": {
+      "pairs": 31,
+      "operationsPerArm": 4096,
+      "segmentsPerArm": 1,
+      "observedResolutionNs": 5000,
+      "medianDirectNsPerOperation": 483.3984374954525,
+      "medianFacadeNsPerOperation": 515.1367187465894,
+      "medianDeltaNsPerOperation": 15.86914061135758,
+      "p95DirectBatchMeanNsPerOperation": 782.4707031147682,
+      "p95FacadeBatchMeanNsPerOperation": 819.0917968704525,
+      "distributionFreeMedianIntervalNsPerOperation": [
+        4.8828125045474735,
+        47.60742186249445
+      ],
+      "signIntervalCoverage": 0.9705506265163422,
+      "resolutionAdjustedIntervalNsPerOperation": [
+        2.4414062545474735,
+        50.04882811249445
+      ],
+      "timerGuardNsPerOperation": 2.44140625
+    }
+  },
+  "samples": [
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2099999.999976717,
+      "facadeNs": 3109999.99998603
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 3869999.9999953434,
+      "facadeNs": 6189999.999944121
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 3030000.0000279397,
+      "facadeNs": 2959999.999962747
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 3369999.9999953434,
+      "facadeNs": 3094999.9999720603
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 3670000.0000419095,
+      "facadeNs": 3015000.00001397
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1939999.9999441206,
+      "facadeNs": 2940000.000060536
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2395000.0000186265,
+      "facadeNs": 2994999.9999953434
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1905000.0000279397,
+      "facadeNs": 2255000.0000046566
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1880000.0000046566,
+      "facadeNs": 1869999.9999953434
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1829999.9999580905,
+      "facadeNs": 2020000.0000186265
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1969999.9999720603,
+      "facadeNs": 2430000.0000512227
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 3244999.9999953434,
+      "facadeNs": 2919999.999925494
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 3185000.0000558794,
+      "facadeNs": 3265000.00001397
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 3489999.999990687,
+      "facadeNs": 3444999.9999487773
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 3265000.00001397,
+      "facadeNs": 3400000.000023283
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 3455000.000074506,
+      "facadeNs": 3179999.9999348074
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 3414999.9999208376,
+      "facadeNs": 3130000.0000046566
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1839999.9999674037,
+      "facadeNs": 3020000.0000186265
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1810000.0000558794,
+      "facadeNs": 1854999.9999813735
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 2219999.9999720603,
+      "facadeNs": 1834999.999962747
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1835000.0000791624,
+      "facadeNs": 1819999.9999487773
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1855000.0000977889,
+      "facadeNs": 1849999.999976717
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1969999.9999720603,
+      "facadeNs": 1844999.9999720603
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 2180000.0000512227,
+      "facadeNs": 1834999.999962747
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2364999.999990687,
+      "facadeNs": 2789999.9999208376
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1859999.9999860302,
+      "facadeNs": 2195000.0000651926
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1829999.9999580905,
+      "facadeNs": 1869999.9999953434
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1965000.000083819,
+      "facadeNs": 2130000.0000046566
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1835000.0000791624,
+      "facadeNs": 1864999.9999906868
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1839999.9999674037,
+      "facadeNs": 1859999.9999860302
+    },
+    {
+      "case": "clock-now",
+      "operations": 8192,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2010000.0000093132,
+      "facadeNs": 1835000.0000791624
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 3204999.9999580905,
+      "facadeNs": 3325000.000069849
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 3185000.0000558794,
+      "facadeNs": 3354999.9999813735
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 3280000.0000279397,
+      "facadeNs": 3079999.9999580905
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 2160000.0000325963,
+      "facadeNs": 2864999.999990687
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2025000.000023283,
+      "facadeNs": 2845000.0000884756
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 2390000.00001397,
+      "facadeNs": 3364999.999990687
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1905000.0000279397,
+      "facadeNs": 2910000.0000325963
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1949999.9999534339,
+      "facadeNs": 2014999.9998975545
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2114999.999990687,
+      "facadeNs": 2000000
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1935000.0000558794,
+      "facadeNs": 2005000.0000046566
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1885000.0000093132,
+      "facadeNs": 2070000.0000651926
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1930000.0000512227,
+      "facadeNs": 1975000.0000931323
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1905000.0000279397,
+      "facadeNs": 2060000.0000558794
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 2684999.999939464,
+      "facadeNs": 2460000.0000791624
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1929999.9999348074,
+      "facadeNs": 2260000.000009313
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 2000000,
+      "facadeNs": 2000000
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2090000.000083819,
+      "facadeNs": 1964999.9999674037
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1909999.999916181,
+      "facadeNs": 1964999.9999674037
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1900000.000023283,
+      "facadeNs": 2175000.000046566
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1979999.9999813735,
+      "facadeNs": 2665000.000037253
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1895000.0000186265,
+      "facadeNs": 2935000.0000558794
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 2390000.00001397,
+      "facadeNs": 2420000.0000419095
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2619999.9999953434,
+      "facadeNs": 1989999.9999906868
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 2074999.9999534339,
+      "facadeNs": 2010000.0000093132
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1915000.000037253,
+      "facadeNs": 1969999.9999720603
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1914999.9999208376,
+      "facadeNs": 2125000
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2005000.0000046566,
+      "facadeNs": 1970000.0000884756
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1944999.9999487773,
+      "facadeNs": 1964999.9999674037
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 2799999.999930151,
+      "facadeNs": 2144999.999902211
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "facade-direct",
+      "directNs": 1915000.000037253,
+      "facadeNs": 2109999.99998603
+    },
+    {
+      "case": "buffered-recv",
+      "operations": 4096,
+      "segments": 1,
+      "observedResolutionNs": 5000,
+      "order": "direct-facade",
+      "directNs": 1905000.0000279397,
+      "facadeNs": 1969999.9999720603
+    }
+  ],
+  "budgetEvaluation": {
+    "verdict": "not-asserted"
+  }
+}

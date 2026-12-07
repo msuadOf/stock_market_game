@@ -1,0 +1,1221 @@
+{
+  "schema": "libos-boundary-cost-v1",
+  "target": "native",
+  "platform": "linux-x64 7.0.0-1018-aws",
+  "cpuSet": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "artifactSha256": "58155e6bd1ae06f6b1213bbab068b3a214912013de75a79f6e92dc03597e6d1f",
+  "runnerSha256": "1de8113a83c5448802c68bfc00447c87ed6533a8b49314798f3ddf74c04e2f36",
+  "hostVersion": "v24.18.0",
+  "operations": {
+    "clock-now": {
+      "pairs": 31,
+      "operationsPerArm": 131072,
+      "segmentsPerArm": 1,
+      "observedResolutionNs": 25,
+      "medianDirectNsPerOperation": 22.514244079589844,
+      "medianFacadeNsPerOperation": 22.61493682861328,
+      "medianDeltaNsPerOperation": 0.04167938232421875,
+      "p95DirectBatchMeanNsPerOperation": 23.392860412597656,
+      "p95FacadeBatchMeanNsPerOperation": 23.22174072265625,
+      "distributionFreeMedianIntervalNsPerOperation": [
+        -0.1373291015625,
+        0.153594970703125
+      ],
+      "signIntervalCoverage": 0.9705506265163422,
+      "resolutionAdjustedIntervalNsPerOperation": [
+        -0.1377105712890625,
+        0.1539764404296875
+      ],
+      "timerGuardNsPerOperation": 0.0003814697265625
+    },
+    "buffered-recv": {
+      "pairs": 31,
+      "operationsPerArm": 65536,
+      "segmentsPerArm": 1,
+      "observedResolutionNs": 25,
+      "medianDirectNsPerOperation": 39.17364501953125,
+      "medianFacadeNsPerOperation": 39.60960388183594,
+      "medianDeltaNsPerOperation": 0.300689697265625,
+      "p95DirectBatchMeanNsPerOperation": 40.22010803222656,
+      "p95FacadeBatchMeanNsPerOperation": 40.49296569824219,
+      "distributionFreeMedianIntervalNsPerOperation": [
+        0.131927490234375,
+        0.5832977294921875
+      ],
+      "signIntervalCoverage": 0.9705506265163422,
+      "resolutionAdjustedIntervalNsPerOperation": [
+        0.13116455078125,
+        0.5840606689453125
+      ],
+      "timerGuardNsPerOperation": 0.000762939453125
+    },
+    "spawn-join": {
+      "pairs": 31,
+      "operationsPerArm": 64,
+      "segmentsPerArm": 1,
+      "observedResolutionNs": 25,
+      "medianDirectNsPerOperation": 51215.359375,
+      "medianFacadeNsPerOperation": 51393.75,
+      "medianDeltaNsPerOperation": -1268.03125,
+      "p95DirectBatchMeanNsPerOperation": 58571.875,
+      "p95FacadeBatchMeanNsPerOperation": 61202.796875,
+      "distributionFreeMedianIntervalNsPerOperation": [
+        -2170.734375,
+        3089.546875
+      ],
+      "signIntervalCoverage": 0.9705506265163422,
+      "resolutionAdjustedIntervalNsPerOperation": [
+        -2171.515625,
+        3090.328125
+      ],
+      "timerGuardNsPerOperation": 0.78125
+    },
+    "shutdown-wake": {
+      "pairs": 31,
+      "operationsPerArm": 256,
+      "segmentsPerArm": 256,
+      "observedResolutionNs": 25,
+      "medianDirectNsPerOperation": 9301.47265625,
+      "medianFacadeNsPerOperation": 9748.0859375,
+      "medianDeltaNsPerOperation": 572.80859375,
+      "p95DirectBatchMeanNsPerOperation": 10681.15625,
+      "p95FacadeBatchMeanNsPerOperation": 10749.70703125,
+      "distributionFreeMedianIntervalNsPerOperation": [
+        -172.99609375,
+        937.40625
+      ],
+      "signIntervalCoverage": 0.9705506265163422,
+      "resolutionAdjustedIntervalNsPerOperation": [
+        -222.99609375,
+        987.40625
+      ],
+      "timerGuardNsPerOperation": 50
+    }
+  },
+  "samples": [
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 3026046,
+      "facadeNs": 2978135,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2928658,
+      "facadeNs": 2970582,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 3066149,
+      "facadeNs": 2965975,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2923893,
+      "facadeNs": 2943502,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2950987,
+      "facadeNs": 2924909,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 3011520,
+      "facadeNs": 2926534,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2949145,
+      "facadeNs": 2917537,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 3016419,
+      "facadeNs": 3070241,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2950295,
+      "facadeNs": 2932295,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2924203,
+      "facadeNs": 2934940,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2965667,
+      "facadeNs": 2972542,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2931214,
+      "facadeNs": 3035745,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2929003,
+      "facadeNs": 2927417,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2975892,
+      "facadeNs": 2986552,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2959251,
+      "facadeNs": 2960604,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2963537,
+      "facadeNs": 2983669,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2964827,
+      "facadeNs": 2964185,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2998555,
+      "facadeNs": 3004018,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2972383,
+      "facadeNs": 2917505,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2952468,
+      "facadeNs": 2998530,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2951099,
+      "facadeNs": 2983026,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2941300,
+      "facadeNs": 2930579,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2944904,
+      "facadeNs": 2960318,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2946893,
+      "facadeNs": 3002672,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2930037,
+      "facadeNs": 2903111,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 3244440,
+      "facadeNs": 2975494,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2964438,
+      "facadeNs": 2922551,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2915785,
+      "facadeNs": 2941052,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2937129,
+      "facadeNs": 2995739,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "facade-direct",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2925848,
+      "facadeNs": 3043720,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "clock-now",
+      "order": "direct-facade",
+      "operations": 131072,
+      "segments": 1,
+      "directNs": 2926191,
+      "facadeNs": 2912323,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2565015,
+      "facadeNs": 2617230,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2576149,
+      "facadeNs": 2595855,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2671001,
+      "facadeNs": 2626727,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2547663,
+      "facadeNs": 2585890,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2615066,
+      "facadeNs": 2646149,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2567284,
+      "facadeNs": 2601054,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2569101,
+      "facadeNs": 2586726,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2597495,
+      "facadeNs": 2596527,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2563995,
+      "facadeNs": 2599120,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2547006,
+      "facadeNs": 2562532,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2544673,
+      "facadeNs": 2590937,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2532857,
+      "facadeNs": 2644363,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2599029,
+      "facadeNs": 2605519,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2576283,
+      "facadeNs": 2567162,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2590017,
+      "facadeNs": 2592182,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2616773,
+      "facadeNs": 2574990,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2614842,
+      "facadeNs": 2653747,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2550422,
+      "facadeNs": 2564013,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2594440,
+      "facadeNs": 2585233,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2575665,
+      "facadeNs": 2584311,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2589510,
+      "facadeNs": 2613063,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2611742,
+      "facadeNs": 2659227,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2565793,
+      "facadeNs": 2566134,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2558294,
+      "facadeNs": 2574750,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2543222,
+      "facadeNs": 2591953,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2553783,
+      "facadeNs": 2630047,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2564737,
+      "facadeNs": 2579729,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2543896,
+      "facadeNs": 2576782,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2545249,
+      "facadeNs": 2628334,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "facade-direct",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2635865,
+      "facadeNs": 2599646,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "buffered-recv",
+      "order": "direct-facade",
+      "operations": 65536,
+      "segments": 1,
+      "directNs": 2558862,
+      "facadeNs": 2633563,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3743382,
+      "facadeNs": 3565796,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3604351,
+      "facadeNs": 3485501,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3852630,
+      "facadeNs": 3459788,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3006889,
+      "facadeNs": 3833465,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3442832,
+      "facadeNs": 3916979,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3493458,
+      "facadeNs": 3480715,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 2967887,
+      "facadeNs": 2886733,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3397983,
+      "facadeNs": 2887372,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3500540,
+      "facadeNs": 3092937,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3127302,
+      "facadeNs": 3035931,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3277783,
+      "facadeNs": 3289200,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3283105,
+      "facadeNs": 3155016,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3614579,
+      "facadeNs": 3675139,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3639798,
+      "facadeNs": 3306002,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3263182,
+      "facadeNs": 2908264,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 2856855,
+      "facadeNs": 3669661,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3163980,
+      "facadeNs": 3019263,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 2947304,
+      "facadeNs": 3048062,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 2907855,
+      "facadeNs": 3175387,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3152739,
+      "facadeNs": 3410820,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3203546,
+      "facadeNs": 3440628,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 2396500,
+      "facadeNs": 3244033,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3660718,
+      "facadeNs": 3241139,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3535510,
+      "facadeNs": 3396583,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 2884463,
+      "facadeNs": 3082194,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3748600,
+      "facadeNs": 3249062,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3339664,
+      "facadeNs": 3217018,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3593945,
+      "facadeNs": 3737679,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3115528,
+      "facadeNs": 3598197,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "facade-direct",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 2866092,
+      "facadeNs": 4239490,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "spawn-join",
+      "order": "direct-facade",
+      "operations": 64,
+      "segments": 1,
+      "directNs": 3019252,
+      "facadeNs": 2920138,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2734376,
+      "facadeNs": 2751925,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2379278,
+      "facadeNs": 2605299,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2322084,
+      "facadeNs": 2495465,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2309752,
+      "facadeNs": 2348789,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2289861,
+      "facadeNs": 2550323,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2645722,
+      "facadeNs": 2747927,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2426307,
+      "facadeNs": 2334312,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2248882,
+      "facadeNs": 2492650,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2531584,
+      "facadeNs": 2749846,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2318527,
+      "facadeNs": 2644754,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2423197,
+      "facadeNs": 2445793,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2239101,
+      "facadeNs": 2691095,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2458418,
+      "facadeNs": 2412845,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2276733,
+      "facadeNs": 2646270,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2613265,
+      "facadeNs": 2495510,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2301821,
+      "facadeNs": 2541797,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2590236,
+      "facadeNs": 2319182,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2787228,
+      "facadeNs": 2329924,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2174833,
+      "facadeNs": 2432925,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2490851,
+      "facadeNs": 2637490,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2329933,
+      "facadeNs": 2525241,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2309018,
+      "facadeNs": 2609377,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2446584,
+      "facadeNs": 2402297,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2381177,
+      "facadeNs": 2176657,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2470195,
+      "facadeNs": 2457430,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2472724,
+      "facadeNs": 2850323,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2026070,
+      "facadeNs": 2192622,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2635057,
+      "facadeNs": 2498474,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2201137,
+      "facadeNs": 2133782,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "facade-direct",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2134965,
+      "facadeNs": 2606067,
+      "observedResolutionNs": 25
+    },
+    {
+      "case": "shutdown-wake",
+      "order": "direct-facade",
+      "operations": 256,
+      "segments": 256,
+      "directNs": 2479930,
+      "facadeNs": 2130322,
+      "observedResolutionNs": 25
+    }
+  ],
+  "budgetEvaluation": {
+    "verdict": "not-asserted"
+  }
+}

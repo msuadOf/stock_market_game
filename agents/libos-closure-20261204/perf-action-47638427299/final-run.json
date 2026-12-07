@@ -1,0 +1,307 @@
+{
+  "attempt": 1,
+  "conclusion": "failure",
+  "createdAt": "2026-12-06T10:26:10Z",
+  "databaseId": 47638427299,
+  "event": "workflow_dispatch",
+  "headSha": "261db6417c9f0aef2d4e9a61f24cbd23f0d14a21",
+  "jobs": [
+    {
+      "completedAt": "2026-12-06T10:38:36Z",
+      "conclusion": "failure",
+      "databaseId": 146046942148,
+      "name": "performance",
+      "startedAt": "2026-12-06T10:26:13Z",
+      "status": "completed",
+      "steps": [
+        {
+          "completedAt": "2026-12-06T10:26:16Z",
+          "conclusion": "success",
+          "name": "Set up job",
+          "number": 1,
+          "startedAt": "2026-12-06T10:26:13Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:16Z",
+          "conclusion": "success",
+          "name": "Initialize shared performance deadline",
+          "number": 2,
+          "startedAt": "2026-12-06T10:26:16Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:16Z",
+          "conclusion": "success",
+          "name": "Guard shared performance deadline before checkout",
+          "number": 3,
+          "startedAt": "2026-12-06T10:26:16Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:23Z",
+          "conclusion": "success",
+          "name": "Checkout",
+          "number": 4,
+          "startedAt": "2026-12-06T10:26:16Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:26Z",
+          "conclusion": "success",
+          "name": "Freeze approved end-to-end budget",
+          "number": 5,
+          "startedAt": "2026-12-06T10:26:23Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:26Z",
+          "conclusion": "success",
+          "name": "Guard shared performance deadline before Node setup",
+          "number": 6,
+          "startedAt": "2026-12-06T10:26:26Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:29Z",
+          "conclusion": "success",
+          "name": "Setup Node",
+          "number": 7,
+          "startedAt": "2026-12-06T10:26:26Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:29Z",
+          "conclusion": "success",
+          "name": "Guard shared performance deadline before Rust setup",
+          "number": 8,
+          "startedAt": "2026-12-06T10:26:29Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:41Z",
+          "conclusion": "success",
+          "name": "Install pinned nightly-2026-09-05",
+          "number": 9,
+          "startedAt": "2026-12-06T10:26:29Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:41Z",
+          "conclusion": "success",
+          "name": "Guard shared performance deadline before pnpm setup",
+          "number": 10,
+          "startedAt": "2026-12-06T10:26:41Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:42Z",
+          "conclusion": "success",
+          "name": "Setup pinned pnpm",
+          "number": 11,
+          "startedAt": "2026-12-06T10:26:41Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:42Z",
+          "conclusion": "success",
+          "name": "Guard shared performance deadline before wasm-pack setup",
+          "number": 12,
+          "startedAt": "2026-12-06T10:26:42Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:43Z",
+          "conclusion": "success",
+          "name": "Install pinned wasm-pack",
+          "number": 13,
+          "startedAt": "2026-12-06T10:26:42Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:46Z",
+          "conclusion": "success",
+          "name": "Install locked Node dependencies",
+          "number": 14,
+          "startedAt": "2026-12-06T10:26:43Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:26:46Z",
+          "conclusion": "success",
+          "name": "Verify locked tool versions",
+          "number": 15,
+          "startedAt": "2026-12-06T10:26:46Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:27:17Z",
+          "conclusion": "success",
+          "name": "Install Playwright Chromium",
+          "number": 16,
+          "startedAt": "2026-12-06T10:26:46Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:27:18Z",
+          "conclusion": "success",
+          "name": "Record runner and CPU contract",
+          "number": 17,
+          "startedAt": "2026-12-06T10:27:17Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:27:18Z",
+          "conclusion": "success",
+          "name": "Test collectors and adjudicators",
+          "number": 18,
+          "startedAt": "2026-12-06T10:27:18Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:29:59Z",
+          "conclusion": "success",
+          "name": "Prepare Native performance dependencies and server library",
+          "number": 19,
+          "startedAt": "2026-12-06T10:27:18Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:31:26Z",
+          "conclusion": "success",
+          "name": "Build Native performance artifact",
+          "number": 20,
+          "startedAt": "2026-12-06T10:29:59Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:34:52Z",
+          "conclusion": "success",
+          "name": "Build Browser Cargo target library",
+          "number": 21,
+          "startedAt": "2026-12-06T10:31:26Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:37:01Z",
+          "conclusion": "success",
+          "name": "Build Browser product WASM",
+          "number": 22,
+          "startedAt": "2026-12-06T10:34:52Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:37:33Z",
+          "conclusion": "success",
+          "name": "Build Native boundary probe",
+          "number": 23,
+          "startedAt": "2026-12-06T10:37:01Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:37:54Z",
+          "conclusion": "success",
+          "name": "Build Browser boundary probe",
+          "number": 24,
+          "startedAt": "2026-12-06T10:37:33Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:27Z",
+          "conclusion": "success",
+          "name": "Collect product Native and Browser receipts",
+          "number": 25,
+          "startedAt": "2026-12-06T10:37:54Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:28Z",
+          "conclusion": "success",
+          "name": "Summarize product receipts",
+          "number": 26,
+          "startedAt": "2026-12-06T10:38:27Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:30Z",
+          "conclusion": "success",
+          "name": "Collect Native boundary costs",
+          "number": 27,
+          "startedAt": "2026-12-06T10:38:28Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:32Z",
+          "conclusion": "success",
+          "name": "Collect Browser boundary costs",
+          "number": 28,
+          "startedAt": "2026-12-06T10:38:30Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:33Z",
+          "conclusion": "success",
+          "name": "Verify Browser boundary contracts",
+          "number": 29,
+          "startedAt": "2026-12-06T10:38:32Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:33Z",
+          "conclusion": "failure",
+          "name": "Judge product end-to-end budget",
+          "number": 30,
+          "startedAt": "2026-12-06T10:38:33Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:34Z",
+          "conclusion": "success",
+          "name": "Upload performance receipts and logs",
+          "number": 31,
+          "startedAt": "2026-12-06T10:38:33Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:34Z",
+          "conclusion": "success",
+          "name": "Post Setup pinned pnpm",
+          "number": 60,
+          "startedAt": "2026-12-06T10:38:34Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:34Z",
+          "conclusion": "skipped",
+          "name": "Post Setup Node",
+          "number": 61,
+          "startedAt": "2026-12-06T10:38:34Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:35Z",
+          "conclusion": "success",
+          "name": "Post Checkout",
+          "number": 62,
+          "startedAt": "2026-12-06T10:38:34Z",
+          "status": "completed"
+        },
+        {
+          "completedAt": "2026-12-06T10:38:35Z",
+          "conclusion": "success",
+          "name": "Complete job",
+          "number": 63,
+          "startedAt": "2026-12-06T10:38:35Z",
+          "status": "completed"
+        }
+      ],
+      "url": "https://github.com/msuadOf/stock_market_game/actions/runs/47638427299/job/146046942148"
+    }
+  ],
+  "name": "LibOS Performance",
+  "startedAt": "2026-12-06T10:26:10Z",
+  "status": "completed",
+  "updatedAt": "2026-12-06T10:38:37Z",
+  "url": "https://github.com/msuadOf/stock_market_game/actions/runs/47638427299",
+  "workflowName": "LibOS Performance"
+}

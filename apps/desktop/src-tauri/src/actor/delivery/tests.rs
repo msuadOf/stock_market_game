@@ -13,14 +13,16 @@ async fn consume_without_terminal<T, F>(
 {
     consume(
         observer,
-        1,
-        Arc::new(AtomicU64::new(1)),
-        Arc::new(std::sync::Mutex::new(None)),
         send,
-        signal,
-        controlled,
-        window,
-        Arc::new(OnceLock::new()),
+        ConsumeContext {
+            generation: 1,
+            lease_counter: Arc::new(AtomicU64::new(1)),
+            final_evidence: Arc::new(std::sync::Mutex::new(None)),
+            signal,
+            controlled,
+            window,
+            terminal_record: Arc::new(OnceLock::new()),
+        },
     )
     .await;
 }
@@ -322,17 +324,19 @@ async fn terminal_survives_queue_overflow_closed_credit_and_fenced_hold() {
         let mut delivered = Vec::new();
         consume(
             observer,
-            1,
-            Arc::new(AtomicU64::new(1)),
-            Arc::new(std::sync::Mutex::new(None)),
             |event, _lease| {
                 delivered.push(event);
                 true
             },
-            signal,
-            requests,
-            NonZeroUsize::MIN,
-            record,
+            ConsumeContext {
+                generation: 1,
+                lease_counter: Arc::new(AtomicU64::new(1)),
+                final_evidence: Arc::new(std::sync::Mutex::new(None)),
+                signal,
+                controlled: requests,
+                window: NonZeroUsize::MIN,
+                terminal_record: record,
+            },
         )
         .await;
         let terminal = delivered

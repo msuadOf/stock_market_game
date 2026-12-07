@@ -1,0 +1,73 @@
+✔ full-host engine 的 handshake 命名导入必须存在于真实模块 (60.662888ms)
+✔ full-host engine 必须按 primary transport 契约完成 handshake 配置 (0.779384ms)
+✖ full-host engine 必须在 dataPort init 后依次 setup、layout、configure (1.573319ms)
+✔ 浏览器夹具必须按当前 LibOS primary API 构造 supervisor (37.511207ms)
+✔ deferred 夹具必须经 primary handshake 等池 ready 后才能运行合同 (0.619789ms)
+✔ join lifecycle 必须使用 R+C 执行器且禁止旧槽位 child 完成证明 (0.584838ms)
+✔ 浏览器夹具与性能台账不得残留旧 reclaimer 线程名 (3.259792ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 6
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 357.214149
+
+✖ failing tests:
+
+test at scripts/libos-browser-fixture-api.test.mjs:35:1
+✖ full-host engine 必须在 dataPort init 后依次 setup、layout、configure (1.573319ms)
+  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /glue\.init_wasm_wait\(/u. Input:
+  
+  "import * as glue from './pkg/web_wasm.js';\n" +
+    "import { bindFacadeThreadEnvironment, installFacadeSlotLayout } from '../../../apps/web/src/host/engine-clock-env.ts';\n" +
+    "import { createFacadeSharedMemory, instantiateFacadeModule } from '../../../apps/web/src/host/facade-wasm-module.ts';\n" +
+    "import { createFacadePrimaryHandshake } from '../../../apps/web/src/host/facade-engine-handshake.ts';\n" +
+    "const trace = new BroadcastChannel('wasm-full-host-fixture');\n" +
+    "self.addEventListener('unhandledrejection', event => trace.postMessage({type:'unhandled',message:String(event.reason)}));\n" +
+    'let initializedTransport = false;\n' +
+    'let initialized = false;\n' +
+    'async function initialize(data, controlPort) {\n' +
+    "  if (initialized) throw new Error('dataPort init 只允许一次');\n" +
+    "  if (data === null || typeof data !== 'object' || Array.isArray(data)\n" +
+    "    || data.type !== 'init' || !Object.hasOwn(data, 'setup')) throw new Error('dataPort init 字段无效');\n" +
+    '  initialized = true;\n' +
+    '  const handshake = createFacadePrimaryHandshake({port:controlPort,onFailure(error) { throw error; }});\n' +
+    '  const memory = createFacadeSharedMemory({isolated:self.crossOriginIsolated});\n' +
+    '  await handshake.registerMemory(memory); trace.postMessage({type:"memoryAck"});\n' +
+    "  bindFacadeThreadEnvironment({memory,role:'primary',postControl:message => handshake.postControl(message)});\n" +
+    "  const module = await WebAssembly.compileStreaming(fetch(new URL('./pkg/web_wasm_bg.wasm', import.meta.url)));\n" +
+    '  instantiateFacadeModule(glue,module,memory); trace.postMessage({type:"instantiated"});\n' +
+    '  const primary = glue.wasm_tombstone_init_primary();\n' +
+    '  await handshake.registerDeath(primary); trace.postMessage({type:"deathAck"});\n' +
+    '  glue.facade_slot_init_for_setup(data.setup);\n' +
+    '  const layout = glue.facade_slot_layout();\n' +
+    '  installFacadeSlotLayout(layout);\n' +
+    '  await handshake.configure({module,memory,layout,diagnostics:false});\n' +
+    '  trace.postMessage({type:"configured"});\n' +
+    '  setTimeout(() => glue.verification_tombstone_primary_panic(),0);\n' +
+    '}\n' +
+    'self.onmessage = ({data}) => {\n' +
+    "  if (initializedTransport) throw new Error('primary transport 只允许绑定一次');\n" +
+    "  if (data === null || typeof data !== 'object' || Array.isArray(data)\n" +
+    "    || Object.keys(data).sort().join(',') !== 'controlPort,dataPort,instanceId,type'\n" +
+    "    || data.type !== 'bindPrimaryTransport' || !Number.isSafeInteger(data.instanceId) || data.instanceId < 1\n" +
+    "    || !(data.controlPort instanceof MessagePort) || !(data.dataPort instanceof MessagePort)) throw new Error('primary transport 字段无效');\n" +
+    '  initializedTransport = true;\n' +
+    "  data.dataPort.addEventListener('message', event => { void initialize(event.data, data.controlPort); });\n" +
+    "  data.dataPort.addEventListener('messageerror', () => { throw new Error('dataPort messageerror'); });\n" +
+    '  data.dataPort.start();\n' +
+    '};\n'
+  
+      at TestContext.<anonymous> (file:///data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-integration-20261206/scripts/libos-browser-fixture-api.test.mjs:45:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: "import * as glue from './pkg/web_wasm.js';\nimport { bindFacadeThreadEnvironment, installFacadeSlotLayout } from '../../../apps/web/src/host/engine-clock-env.ts';\nimport { createFacadeSharedMemory, instantiateFacadeModule } from '../../../apps/web/src/host/facade-wasm-module.ts';\nimport { createFacadePrimaryHandshake } from '../../../apps/web/src/host/facade-engine-handshake.ts';\nconst trace = new BroadcastChannel('wasm-full-host-fixture');\nself.addEventListener('unhandledrejection', event => trace.postMessage({type:'unhandled',message:String(event.reason)}));\nlet initializedTransport = false;\nlet initialized = false;\nasync function initialize(data, controlPort) {\n  if (initialized) throw new Error('dataPort init 只允许一次');\n...",
+    expected: /glue\.init_wasm_wait\(/u,
+    operator: 'match',
+    diff: 'simple'
+  }
+bounded command exited with 1

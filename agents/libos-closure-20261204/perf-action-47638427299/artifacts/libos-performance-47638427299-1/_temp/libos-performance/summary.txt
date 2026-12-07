@@ -1,0 +1,10 @@
+烟测汇总：跨端性能仅供观察
+Native pair-1  tickNs p50 3168015 ns，tickNs p95 14339626 ns，吞吐 88.44 tick/s，elapsedNs 587953785 ns，startupNs 88425381 ns
+Native pair-2  tickNs p50 3381136 ns，tickNs p95 14169476 ns，吞吐 97.15 tick/s，elapsedNs 535257180 ns，startupNs 85338518 ns
+Native pair-3  tickNs p50 12912862 ns，tickNs p95 14155939 ns，吞吐 71.51 tick/s，elapsedNs 727191047 ns，startupNs 102166669 ns
+Native 三对中位数  tickNs p50 3381136 ns，tickNs p95 14169476 ns，吞吐 88.44 tick/s，elapsedNs 587953785 ns，startupNs 88425381 ns，吞吐 CV 15.21%
+Browser pair-1  tickNs p50 7645000 ns，tickNs p95 10970000 ns，吞吐 53.17 tick/s，elapsedNs 977990000 ns，startupNs 927385000 ns
+Browser pair-2  tickNs p50 8390000 ns，tickNs p95 14245000 ns，吞吐 49.59 tick/s，elapsedNs 1048510000 ns，startupNs 1219070000 ns
+Browser pair-3  tickNs p50 8465000 ns，tickNs p95 10475000 ns，吞吐 50.35 tick/s，elapsedNs 1032820000 ns，startupNs 968395000 ns
+Browser 三对中位数  tickNs p50 8390000 ns，tickNs p95 10970000 ns，吞吐 50.35 tick/s，elapsedNs 1032820000 ns，startupNs 968395000 ns，吞吐 CV 3.69%
+Browser 相对 Native  tickNs p50 148.14%，tickNs p95 -22.58%，吞吐 -43.07%，elapsedNs 75.66%，startupNs 995.16%

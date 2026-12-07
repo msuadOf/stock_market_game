@@ -1,0 +1,86 @@
+{
+  "clock-now": {
+    "pairs": 31,
+    "operationsPerArm": 131072,
+    "segmentsPerArm": 1,
+    "observedResolutionNs": 25,
+    "medianDirectNsPerOperation": 22.514244079589844,
+    "medianFacadeNsPerOperation": 22.61493682861328,
+    "medianDeltaNsPerOperation": 0.04167938232421875,
+    "p95DirectBatchMeanNsPerOperation": 23.392860412597656,
+    "p95FacadeBatchMeanNsPerOperation": 23.22174072265625,
+    "distributionFreeMedianIntervalNsPerOperation": [
+      -0.1373291015625,
+      0.153594970703125
+    ],
+    "signIntervalCoverage": 0.9705506265163422,
+    "resolutionAdjustedIntervalNsPerOperation": [
+      -0.1377105712890625,
+      0.1539764404296875
+    ],
+    "timerGuardNsPerOperation": 0.0003814697265625
+  },
+  "buffered-recv": {
+    "pairs": 31,
+    "operationsPerArm": 65536,
+    "segmentsPerArm": 1,
+    "observedResolutionNs": 25,
+    "medianDirectNsPerOperation": 39.17364501953125,
+    "medianFacadeNsPerOperation": 39.60960388183594,
+    "medianDeltaNsPerOperation": 0.300689697265625,
+    "p95DirectBatchMeanNsPerOperation": 40.22010803222656,
+    "p95FacadeBatchMeanNsPerOperation": 40.49296569824219,
+    "distributionFreeMedianIntervalNsPerOperation": [
+      0.131927490234375,
+      0.5832977294921875
+    ],
+    "signIntervalCoverage": 0.9705506265163422,
+    "resolutionAdjustedIntervalNsPerOperation": [
+      0.13116455078125,
+      0.5840606689453125
+    ],
+    "timerGuardNsPerOperation": 0.000762939453125
+  },
+  "spawn-join": {
+    "pairs": 31,
+    "operationsPerArm": 64,
+    "segmentsPerArm": 1,
+    "observedResolutionNs": 25,
+    "medianDirectNsPerOperation": 51215.359375,
+    "medianFacadeNsPerOperation": 51393.75,
+    "medianDeltaNsPerOperation": -1268.03125,
+    "p95DirectBatchMeanNsPerOperation": 58571.875,
+    "p95FacadeBatchMeanNsPerOperation": 61202.796875,
+    "distributionFreeMedianIntervalNsPerOperation": [
+      -2170.734375,
+      3089.546875
+    ],
+    "signIntervalCoverage": 0.9705506265163422,
+    "resolutionAdjustedIntervalNsPerOperation": [
+      -2171.515625,
+      3090.328125
+    ],
+    "timerGuardNsPerOperation": 0.78125
+  },
+  "shutdown-wake": {
+    "pairs": 31,
+    "operationsPerArm": 256,
+    "segmentsPerArm": 256,
+    "observedResolutionNs": 25,
+    "medianDirectNsPerOperation": 9301.47265625,
+    "medianFacadeNsPerOperation": 9748.0859375,
+    "medianDeltaNsPerOperation": 572.80859375,
+    "p95DirectBatchMeanNsPerOperation": 10681.15625,
+    "p95FacadeBatchMeanNsPerOperation": 10749.70703125,
+    "distributionFreeMedianIntervalNsPerOperation": [
+      -172.99609375,
+      937.40625
+    ],
+    "signIntervalCoverage": 0.9705506265163422,
+    "resolutionAdjustedIntervalNsPerOperation": [
+      -222.99609375,
+      987.40625
+    ],
+    "timerGuardNsPerOperation": 50
+  }
+}

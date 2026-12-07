@@ -1,0 +1,6 @@
+    PID    PPID    PGID STAT WCHAN                        %CPU   RSS COMMAND         COMMAND
+   5620       1    5620 S<Ls -                             0.0  2516 earlyoom        /usr/bin/earlyoom -r 3600 -m 10,5 -s 10,5 --prefer (^|/)(isarch|isarch-probe|isla-property.*|isla-sail|z3|rustc|cargo|read-forks|.*-probe|test_.*|isla_.*)$ --avoid (^|/)(sshd|systemd|systemd-.*|dbus-daemon|init|Xorg|Xwayland|gnome-.*|earlyoom|tmux.*|screen|zsh|bash|node|codex|codex-.*|claude|code-server|code|openhands.*|docker.*|containerd.*|python3)$
+2502006   20624 2502006 Ss   sigsuspend.isra.0             0.0  4672 zsh             /bin/zsh -c printf '%s\n' '-- primary I/O writers and their working dirs --'; for pid in 2013180 1998559 2481135 3692362 3692352; do [ -d "/proc/$pid" ] || continue; printf '\nPID %s\n' "$pid"; ps -p "$pid" -o pid,ppid,etime,%cpu,cmd; readlink "/proc/$pid/cwd" 2>/dev/null; tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null; printf '\n'; pstree -asp "$pid" 2>/dev/null | head -4; done; printf '%s\n' '-- active cargo top-level processes --'; pgrep -a -f '(^|/)(cargo)( |$)' | head -60; printf '%s\n' '-- /home size snapshot --'; du -sxh /home/baiyifan /home/linuxbrew 2>/dev/null; printf '%s\n' '-- sda capacity/inodes --'; df -h /home; df -hi /home
+
+--- fuser existing build paths ---
+fuser_exit=1

@@ -1,0 +1,159 @@
+captured_at=2026-12-07T05:16:53+08:00
+pwd=/data2/home/baiyifan/data1/stock_market_game
+git_branch=dev
+git_head=88fb8943f204ef39faf93289f69e065938c35f05
+node=v24.18.0
+corepack=0.35.0
+pnpm=11.19.0
+available_parallelism=128
+nproc=128
+
+[git status --short --branch]
+## dev...origin/dev [领先 4]
+?? .stepcode/
+?? agents/libos-closure-20261204/LICENSE
+?? agents/libos-closure-20261204/authority-flush-implementation-brief.md
+?? agents/libos-closure-20261204/authority-flush-review.md
+?? agents/libos-closure-20261204/authority-flush/
+?? agents/libos-closure-20261204/authority-real-wasm-fix-brief.md
+?? agents/libos-closure-20261204/authority-worker-probe-brief.md
+?? agents/libos-closure-20261204/combo-binaryen-fix-brief.md
+?? agents/libos-closure-20261204/combo-no-opt-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix/
+?? agents/libos-closure-20261204/combo-process-reaper-fix2-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix2/
+?? agents/libos-closure-20261204/combo-process-reaper-fix3-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix3-review-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix3-review.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix3/
+?? agents/libos-closure-20261204/combo-process-reaper-fix4-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix4/
+?? agents/libos-closure-20261204/combo-process-reaper-fix5-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix6-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix6-review-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix6-review.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix6/
+?? agents/libos-closure-20261204/combo-process-reaper-fix7-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix7-review-brief.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix7-review.md
+?? agents/libos-closure-20261204/combo-process-reaper-fix7/
+?? agents/libos-closure-20261204/combo-process-reaper-review-brief.md
+?? agents/libos-closure-20261204/decisions.md
+?? agents/libos-closure-20261204/final-docs-brief.md
+?? agents/libos-closure-20261204/final-docs/
+?? agents/libos-closure-20261204/final-e2e-runtime-fix-brief.md
+?? agents/libos-closure-20261204/final-e2e-runtime-fix/
+?? agents/libos-closure-20261204/final-gate-brief.md
+?? agents/libos-closure-20261204/final-gate-preaudit.md
+?? agents/libos-closure-20261204/final-gate-quickfix-brief.md
+?? agents/libos-closure-20261204/final-gate-quickfix/
+?? agents/libos-closure-20261204/final-triage.md
+?? agents/libos-closure-20261204/frontend-dist-reuse-brief.md
+?? agents/libos-closure-20261204/frontend-dist-reuse-m1-m4-brief.md
+?? agents/libos-closure-20261204/frontend-dist-reuse/
+?? agents/libos-closure-20261204/frontend-sysroot-cache-brief.md
+?? agents/libos-closure-20261204/frontend-sysroot-cache-optimization-brief.md
+?? agents/libos-closure-20261204/frontend-sysroot-cache-targetlib-brief.md
+?? agents/libos-closure-20261204/frontend-sysroot-cache/
+?? agents/libos-closure-20261204/frontend-sysroot-hash-reassessment-brief.md
+?? agents/libos-closure-20261204/frontend-sysroot-simplification-brief.md
+?? agents/libos-closure-20261204/frontend-sysroot-simplification/
+?? agents/libos-closure-20261204/frontend-sysroot-warmup-diagnostic-brief.md
+?? agents/libos-closure-20261204/libos-doc-drift-addendum/cargo-test.txt
+?? agents/libos-closure-20261204/libos-doc-drift-addendum/doc-test.txt
+?? agents/libos-closure-20261204/libos-doc-drift-addendum/full-text-inventory.txt
+?? agents/libos-closure-20261204/libos-doc-drift-addendum/stale-phrase-search.txt
+?? agents/libos-closure-20261204/libos-doc-drift-addendum/validate_docs.py
+?? agents/libos-closure-20261204/libos-doc-drift-addendum/worktree-diff-check.txt
+?? agents/libos-closure-20261204/libos-doc-drift-addendum/worktree.diff
+?? agents/libos-closure-20261204/libos-doc-fix-brief.md
+?? agents/libos-closure-20261204/libos-doc-fix-review.md
+?? agents/libos-closure-20261204/libos-doc-fix/
+?? agents/libos-closure-20261204/perf-action-47618692917/
+?? agents/libos-closure-20261204/perf-action-47621388893/
+?? agents/libos-closure-20261204/perf-action-47624034587/
+?? agents/libos-closure-20261204/perf-action-47627045147/
+?? agents/libos-closure-20261204/perf-action-47630598281/
+?? agents/libos-closure-20261204/perf-action-47635922218/
+?? agents/libos-closure-20261204/perf-action-47638427299/
+?? agents/libos-closure-20261204/perf-action-tracking.md
+?? agents/libos-closure-20261204/perf-artifact-upload-brief.md
+?? agents/libos-closure-20261204/perf-artifact-upload/
+?? agents/libos-closure-20261204/perf-boundary-queued-drop-brief.md
+?? agents/libos-closure-20261204/perf-boundary-queued-drop/
+?? agents/libos-closure-20261204/perf-browser-boundary-import-brief.md
+?? agents/libos-closure-20261204/perf-browser-boundary-import/
+?? agents/libos-closure-20261204/perf-browser-build-timeout-brief.md
+?? agents/libos-closure-20261204/perf-browser-build-timeout-review-brief.md
+?? agents/libos-closure-20261204/perf-browser-build-timeout/
+?? agents/libos-closure-20261204/perf-browser-regression-brief.md
+?? agents/libos-closure-20261204/perf-browser-regression/
+?? agents/libos-closure-20261204/perf-browser-step-request-brief.md
+?? agents/libos-closure-20261204/perf-collect-activity-brief.md
+?? agents/libos-closure-20261204/perf-collect-activity/
+?? agents/libos-closure-20261204/perf-hosted-runner-brief.md
+?? agents/libos-closure-20261204/perf-hosted-runner/
+?? agents/libos-closure-20261204/perf-manual-tick-no-clone-brief.md
+?? agents/libos-closure-20261204/perf-manual-tick-no-clone/
+?? agents/libos-closure-20261204/perf-native-build-simplify-brief.md
+?? agents/libos-closure-20261204/perf-native-build-timeout-brief.md
+?? agents/libos-closure-20261204/perf-native-build-timeout/
+?? agents/libos-closure-20261204/perf-publication-waiter-brief.md
+?? agents/libos-closure-20261204/perf-publication-waiter/
+?? agents/libos-closure-20261204/plan.md
+?? agents/libos-closure-20261204/ws2-brief.md
+?? agents/libos-closure-20261204/ws2-cargo-metadata-diagnostic-brief.md
+?? agents/libos-closure-20261204/ws2-cargo-metadata-diagnostic/
+?? agents/libos-closure-20261204/ws2-combo-fix-brief.md
+?? agents/libos-closure-20261204/ws2-combo-fix/
+?? agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md
+?? agents/libos-closure-20261204/ws2-final-acceptance-retry/
+?? agents/libos-closure-20261204/ws2-final-acceptance/
+?? agents/libos-closure-20261204/ws2-final-brief.md
+?? agents/libos-closure-20261204/ws2-final-integration-audit.md
+?? agents/libos-closure-20261204/ws2-final-integration/
+?? agents/libos-closure-20261204/ws2-final/
+?? agents/libos-closure-20261204/ws2-integration-fix-brief.md
+?? agents/libos-closure-20261204/ws2-integration-fix-review.md
+?? agents/libos-closure-20261204/ws2-integration-fix/
+?? agents/libos-closure-20261204/ws2-parallel-build-acceptance/
+?? agents/libos-closure-20261204/ws2-parallel-tsc-vite-brief.md
+?? agents/libos-closure-20261204/ws2-parallel-tsc-vite/
+?? agents/libos-closure-20261204/ws2-remove-full-src-hash-brief.md
+?? agents/libos-closure-20261204/ws2-remove-full-src-hash/
+?? agents/libos-closure-20261204/ws2/
+?? agents/libos-closure-20261204/ws3-evidence-brief.md
+?? agents/libos-closure-20261204/ws3-evidence-review-brief.md
+?? agents/libos-closure-audit-20261204/
+?? agents/libos-endtoend-collector-20261122/
+?? agents/libos-server-decouple-20261122/agy-carbon-design-20261123.md
+?? agents/libos-server-decouple-20261122/agy-carbon-design-brief-20261123.md
+?? agents/libos-server-decouple-20261122/agy-carbon-design2-20261125.md
+?? agents/libos-server-decouple-20261122/agy-carbon-design2-brief-20261125.md
+?? agents/libos-server-decouple-20261122/agy-carbon-greenfield-20261123.md
+?? agents/libos-server-decouple-20261122/agy-carbon-greenfield-brief-20261123.md
+?? agents/libos-server-decouple-20261122/direction-carbon-greenfield-20261123.md
+?? agents/libos-server-decouple-20261122/plan.md
+?? apps/web-wasm/LICENSE
+?? worktree/
+
+[pre-rebuild artifact timestamps]
+2026-11-22 14:23:02.442673900 +0800 1062 apps/web/wasm-pkg/LICENSE
+2026-11-22 14:23:02.442315590 +0800 502 apps/web/wasm-pkg/package.json
+2026-11-22 14:23:02.444992106 +0800 2985 apps/web/wasm-pkg/verified-restore-capability.json
+2026-11-22 14:23:02.442976708 +0800 353 apps/web/wasm-pkg/wasm-build-provenance.json
+2026-11-22 14:23:02.403990998 +0800 23003923 apps/web/wasm-pkg/web_wasm_bg.wasm
+2026-11-22 14:23:02.440991998 +0800 7384 apps/web/wasm-pkg/web_wasm_bg.wasm.d.ts
+2026-11-22 14:23:02.426991619 +0800 24776 apps/web/wasm-pkg/web_wasm.d.ts
+2026-11-22 14:23:02.416991349 +0800 78470 apps/web/wasm-pkg/web_wasm.js
+2026-12-07 05:15:10.192509683 +0800 76 apps/web/dist
+
+[pre-rebuild artifact sha256]
+e57d1f88b21c0b41859a0c884768d168a16bb9924c4681b3eddc6b83b32ad3c8  apps/web/wasm-pkg/LICENSE
+670c5b5a09edbdb042b47df5b216a0a1f4dfbfc25bec65c8123eead0e322c776  apps/web/wasm-pkg/package.json
+77da273de2553a02d72f0cda5f4402b745206ec8456ee986973ce93ea0ccec8f  apps/web/wasm-pkg/verified-restore-capability.json
+4905ee7147d48a2b2ba03a027faa39d73168c4d3c0e52c97cac0d41f20158437  apps/web/wasm-pkg/wasm-build-provenance.json
+c7f4fcb1c4a6f96f224de3554f03fb7514b0bf93399e24729183c095293981a3  apps/web/wasm-pkg/web_wasm_bg.wasm
+49c8fb815f8cbf566a6d8df802c760a4f7fa21a448887da29e76c5e190408446  apps/web/wasm-pkg/web_wasm_bg.wasm.d.ts
+d1e8ba7800e423a3b8a755624bfbf6b59861076b28c6f467fe7e68bb8f3e4882  apps/web/wasm-pkg/web_wasm.d.ts
+22392be044c96595c903f4252f5a9d8e1d32b86f979126abee27e2470506f105  apps/web/wasm-pkg/web_wasm.js

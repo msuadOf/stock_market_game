@@ -192,16 +192,14 @@ fn assert_partial_start_keeps_the_committed_day_end(group_failure: bool) {
     let error = if group_failure {
         let (dead, receiver) = std::sync::mpsc::channel();
         drop(receiver);
-        let real = world.swap_group_sender_for_test(1, dead);
+        world.swap_group_sender_for_test(1, dead);
         let result = world.run_ticks(1);
-        world.swap_group_sender_for_test(1, real);
         result.expect_err("第一组已收到 Start 后，第二组发送失败")
     } else {
         let (dead, receiver) = std::sync::mpsc::channel();
         drop(receiver);
-        let real = world.swap_desk_sender_for_test(1, dead);
+        world.swap_desk_sender_for_test(1, dead);
         let result = world.run_ticks(1);
-        world.swap_desk_sender_for_test(1, real);
         result.expect_err("第一股已收到 Start 后，第二股发送失败")
     };
     eprintln!("partial Start group_failure={group_failure}: {error}");
@@ -326,9 +324,8 @@ fn partial_start_cleanup_joins_workers_before_resuming_the_original_panic() {
     let published = publication.load();
     let (dead, receiver) = std::sync::mpsc::channel();
     drop(receiver);
-    let real = world.swap_group_sender_for_test(1, dead);
+    world.swap_group_sender_for_test(1, dead);
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| world.run_ticks(1)));
-    world.swap_group_sender_for_test(1, real);
     let payload = outcome.expect_err("排队 TaskDied 不能被 Start 发送失败吞掉");
     assert_eq!(
         payload.downcast_ref::<String>().map(String::as_str),
@@ -354,11 +351,10 @@ fn partial_start_cleanup_reports_unknown_messages_after_joining_every_worker() {
     });
     let (dead, receiver) = std::sync::mpsc::channel();
     drop(receiver);
-    let real = world.swap_desk_sender_for_test(1, dead);
+    world.swap_desk_sender_for_test(1, dead);
     let error = world
         .run_ticks(1)
         .expect_err("真实发送失败并伴随异常上行消息");
-    world.swap_desk_sender_for_test(1, real);
     assert!(
         matches!(error, super::protocol::RuntimeError::ProtocolInvariant { detail } if detail.contains("Start") && detail.contains("DayEndAborted")),
         "未知清理消息必须带原 Start 失败显式报告"

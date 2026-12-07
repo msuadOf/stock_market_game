@@ -1,0 +1,42 @@
+{
+  "状态": "PASS",
+  "构建结果": {
+    "成功": true,
+    "退出码": 0,
+    "耗时秒": 264,
+    "Node": "v24.18.0",
+    "pnpm": "11.19.0",
+    "jobs": 8,
+    "supervisor_deadline_ms": 300000,
+    "命令": "PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH /tmp/node-v24.18.0-linux-x64/bin/node scripts/run-long-validation.mjs 300000 -- /tmp/node-v24.18.0-linux-x64/bin/node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm",
+    "日志": "agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/02-frontend-rebuild.log",
+    "产物日志": "agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/03-post-rebuild-artifacts.log",
+    "wasm_sha256": "50382c955579015db76164a0788877f7d2d018a0c43e112eede56de39790f96b",
+    "wasm_pkg_与_dist_一致": true
+  },
+  "E2E结果": {
+    "全部通过": true,
+    "quick_load_barrier": {
+      "通过": 2,
+      "失败": 0,
+      "退出码": 0,
+      "workers": 2,
+      "命令": "PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH /tmp/node-v24.18.0-linux-x64/bin/node ../../scripts/run-long-validation.mjs 300000 -- pnpm exec playwright test e2e/quick-load-barrier.spec.ts --workers=2",
+      "日志": "agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/04-quick-load-barrier.log"
+    },
+    "新游戏": {
+      "通过": 1,
+      "失败": 0,
+      "退出码": 0,
+      "workers": 1,
+      "命令": "PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH /tmp/node-v24.18.0-linux-x64/bin/node ../../scripts/run-long-validation.mjs 300000 -- pnpm exec playwright test e2e/company-information.spec.ts -g \"新游戏默认 2030\" --workers=1",
+      "日志": "agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/05-new-game-e2e.log"
+    },
+    "重试次数": 0
+  },
+  "日志路径": "agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/",
+  "源码修改": false,
+  "git_diff_check退出码": 0,
+  "是否可推送": true,
+  "可推送说明": "本次指定的合并后重建与 E2E 门禁已通过；不表示完整回归、性能门禁或其他已知红门已通过。"
+}

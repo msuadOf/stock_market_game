@@ -9,6 +9,8 @@ pub use libos::deferred_drop::DeferredDropDegradation;
 #[cfg(any(feature = "verification-harness", test))]
 use libos::deferred_drop::Job;
 use libos::deferred_drop::Submission;
+#[cfg(test)]
+use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(any(feature = "verification-harness", test))]
 use std::sync::mpsc;
@@ -16,6 +18,11 @@ use std::sync::mpsc;
 use std::sync::mpsc::SyncSender;
 
 static DEFERRED_COUNT: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(test)]
+thread_local! {
+    static DEFERRED_COUNT_FOR_TEST: Cell<u64> = const { Cell::new(0) };
+}
 
 /// 仅用于测试的实例级 backend：观察真实移交值，并把真实 Job 留在受控队列。
 /// 不新增生产开关，不读取全进程计数，也不替换提交或旧状态的 Drop。
@@ -189,6 +196,8 @@ fn defer_value<T: Send + 'static>(
     let outcome = dispatch_value(value);
     if outcome == Submission::Queued {
         DEFERRED_COUNT.fetch_add(1, Ordering::Relaxed);
+        #[cfg(test)]
+        DEFERRED_COUNT_FOR_TEST.with(|count| count.set(count.get() + 1));
     }
     #[cfg(feature = "verification-harness")]
     ticket.outcome(match outcome {
@@ -214,7 +223,7 @@ fn dispatch_value<T: Send + 'static>(value: T) -> Submission {
 /// 测试观测：累计成功移交到专用线程的析构任务数。
 #[cfg(test)]
 pub(super) fn deferred_count() -> u64 {
-    DEFERRED_COUNT.load(Ordering::Relaxed)
+    DEFERRED_COUNT_FOR_TEST.with(Cell::get)
 }
 
 /// 宿主侧（server/desktop/wasm 测试）观测：累计移交的析构任务数。

@@ -132,6 +132,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   const { loadFromFile, selectDayEndFileTarget } = persistence.saveFiles;
   const canControlMarket = startupTarget.kind !== "remote" || startupTarget.market?.context.can_control === true;
   const hasSnapshot = useSelector((s: RootState) => s.snapshot.snapshot !== null);
+  const snapshotTick = useSelector((state: RootState) => state.snapshot.snapshot?.tick);
   const snapshotGeneration = useSelector((state: RootState) => state.snapshot.generation);
   const playerAccount = useSelector((s: RootState) => s.snapshot.snapshot?.accounts[PLAYER_ACCOUNT_KEY] ?? null);
   const speed = useSelector((s: RootState) => s.settings.speed);
@@ -169,6 +170,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   const dayEndFileTargetRef = useRef<DayEndFileTarget | null>(null);
   const saveSelectionGenerationRef = useRef(0);
   const sessionReplacementGateRef = useRef(new SessionReplacementGate());
+  const pendingSessionNoticeRef = useRef<string | null>(null);
   const companyCoordinatorRef = useRef<CompanyQueryCoordinator | null>(null);
   const protocolCoordinatorRef = useRef<ProtocolCoordinator | null>(null);
   const fatalHostErrorRef = useRef<(failure: string | HostFailure) => void>(() => {});
@@ -358,6 +360,15 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
             seq: reduction.update.update.seq_to,
             settledDate: reduction.update.update.boundary.settled_date,
           });
+          const civilGeneration = reduction.state.cursor.generation;
+          const waitCheckpointIdle = host.waitCheckpointIdle?.bind(host);
+          if (dayEndFileTargetRef.current === null && waitCheckpointIdle !== undefined) {
+            void waitCheckpointIdle().then(() => {
+              if (host === hostRef.current && checkpointGeneration === civilGeneration) setNotice("日终存档已更新（浏览器快速槽）");
+            }, (saveError: unknown) => {
+              if (host === hostRef.current && checkpointGeneration === civilGeneration) setNotice(`日终存档更新失败：${saveError instanceof Error ? saveError.message : String(saveError)}`);
+            });
+          }
         }
         acceptReductionRef.current(reduction);
         void quickTrading.advance(reduction.state.snapshot);
@@ -398,7 +409,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     startupTarget, sessionSetup, speed, pauseAfterClose, pauseBeforeOpen, TRADING_E2E_MODE, pausePreferencesReady,
     malformedProtocolFixture,
     setIndicatorCalculator, configureMarketTiming, setActiveSetup, setStartDateDraft, setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setDeliveryModes, setDeliveryModeState,
-    setNotice, setReady, setError, onSpawnFailure, setHostBaselineReady, refreshPlayerOrders, getQuickArchive, connectProtocol,
+    setNotice, pendingSessionNoticeRef, setReady, setError, onSpawnFailure, setHostBaselineReady, refreshPlayerOrders, getQuickArchive, connectProtocol,
     onMemoryHandoverCancelled: () => onSelectHost(stopStartupRef.current),
     loadMemoryHandoverFile: () => loadFromFile(() => dayEndPersistenceRef.current.beforeRead()),
     disconnectProtocol() {
@@ -450,7 +461,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     sessionReplacementGateRef, saveSelectionGenerationRef, dayEndFileTargetRef, playerOrderRefreshGateRef,
     speedMetricsLoadInProgressRef, speedMetricsRequestGateRef, fatalHostErrorRef,
     activeSetup, startDateDraft, priceCageEnabledDraft, floatAllocationDraft, loadFromFile, selectDayEndFileTarget, getQuickArchive,
-    resetMarketHistory, configureMarketTiming, refreshPlayerOrders, clearPlayerOrders, setNotice, setError, setReady, setSessionSetup,
+    resetMarketHistory, configureMarketTiming, refreshPlayerOrders, clearPlayerOrders, setNotice, setError, setReady, pendingSessionNoticeRef, setSessionSetup,
     setActiveSetup, setStartDateDraft, setPriceCageEnabledDraft, setFloatAllocationDraft, setInitialAllocation, setStartDateError, setSpeedMetricsPollingGeneration,
     setSpeedMetrics, setSpeedMetricsError });
   const { recoverFromFile, noticeSavePolicy: handleSave, load: handleLoad, selectFile: handleSaveFile,
@@ -500,7 +511,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
   if (memoryHandoverPanel !== null) return <div className="app-loading"><MemoryHandoverPanel {...memoryHandoverPanel} /></div>;
   if (error) {
     return <>
-      <FatalHostError error={error} onRetry={() => window.location.reload()} />
+      <FatalHostError error={error} onRetry={() => window.location.reload()} gameTick={snapshotTick} gameGeneration={snapshotGeneration === null ? undefined : snapshotGeneration} />
       <section aria-label="宿主启动恢复">
         <p>重新选择将结束当前内存会话，丢失未保存的日内进度；不会重读快速槽，也不会无缝迁移。</p>
         <Button onClick={selectHost}>返回启动选择</Button>
@@ -541,6 +552,7 @@ function AppShell({ startupTarget, initialSaveSourceRef, dayEndPersistenceRef, s
     <div
       className={`app-root ${orientation === "portrait" ? "layout-mobile" : "layout-desktop"}`}
       data-theme={theme}
+      data-engine-ready={ready && hostBaselineReady}
     >
       <ClockMarker />
       {/* 顶栏 */}

@@ -69,8 +69,12 @@ pub fn untransferred_ownership() {
 
     let shutdown = AtomicBool::new(false);
     let (tx, rx) = mpsc::channel::<u32>();
-    let mut registered =
-        ShutdownWake::for_workers(&[tx.clone()], &[] as &[Sender<&str>], || 23, || "stop");
+    let mut registered = ShutdownWake::for_workers(
+        std::slice::from_ref(&tx),
+        &[] as &[Sender<&str>],
+        || 23,
+        || "stop",
+    );
     let report = registered
         .drop_untransferred(&shutdown, false)
         .expect("即使首个 spawn 失败，已有登记也必须取走唤醒所有权");

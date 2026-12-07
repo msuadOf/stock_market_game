@@ -1,0 +1,22 @@
+{
+  "startedWall": "2026-12-05T05:56:09.173Z",
+  "finishedWall": "2026-12-05T06:01:10.550Z",
+  "elapsedMs": 301375,
+  "exitCode": 1,
+  "signal": null,
+  "spawnError": null,
+  "childPid": 763078,
+  "sampleCount": 20,
+  "command": [
+    "node",
+    "scripts/run-long-validation.mjs",
+    "300000",
+    "--",
+    "node",
+    "scripts/frontend-build.mjs",
+    "--jobs",
+    "8",
+    "--package-manager",
+    "pnpm"
+  ]
+}

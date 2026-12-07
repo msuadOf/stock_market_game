@@ -1,0 +1,1078 @@
+[
+  {
+    "timestamp": "2026-12-05T06:00:45.903Z",
+    "elapsedMs": 276006,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "release-check",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197681152,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 865129,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 204,
+        "stime": 200,
+        "cpuPercent": 40.4,
+        "rssBytes": 2897121280,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:00:46.839Z",
+    "elapsedMs": 276931,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "release-check",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197681152,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 865129,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 277,
+        "stime": 231,
+        "cpuPercent": 50.8,
+        "rssBytes": 2912321536,
+        "comm": "node-MainThread",
+        "wchan": "futex_do_wait",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:00:47.794Z",
+    "elapsedMs": 277870,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "release-check",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197681152,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 865129,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 332,
+        "stime": 274,
+        "cpuPercent": 60.6,
+        "rssBytes": 3073609728,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:00:48.755Z",
+    "elapsedMs": 278823,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "release-check",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197681152,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 865129,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 399,
+        "stime": 313,
+        "cpuPercent": 71.2,
+        "rssBytes": 3002535936,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:00:49.623Z",
+    "elapsedMs": 279784,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "release-check",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197681152,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 865129,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 457,
+        "stime": 345,
+        "cpuPercent": 80.2,
+        "rssBytes": 3101134848,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:00:50.540Z",
+    "elapsedMs": 280651,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "release-check",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197681152,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 865129,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 517,
+        "stime": 378,
+        "cpuPercent": 89.5,
+        "rssBytes": 3172642816,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:00:52.558Z",
+    "elapsedMs": 282495,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "release-check",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197681152,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 865129,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 649,
+        "stime": 458,
+        "cpuPercent": 110.7,
+        "rssBytes": 3130982400,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/check-web-release-wasm.mjs /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web-wasm/wasm-pack-output/frontend/wasm/pkg"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:00:54.896Z",
+    "elapsedMs": 284620,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "other",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:00:56.926Z",
+    "elapsedMs": 286882,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "tsc",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 869347,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 424,
+        "stime": 62,
+        "cpuPercent": 48.6,
+        "rssBytes": 509304832,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web/node_modules/typescript/bin/tsc --build --force"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:00:58.939Z",
+    "elapsedMs": 288774,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "tsc",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 869347,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 797,
+        "stime": 80,
+        "cpuPercent": 87.7,
+        "rssBytes": 685600768,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web/node_modules/typescript/bin/tsc --build --force"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:01.309Z",
+    "elapsedMs": 291136,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "tsc",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 869347,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 1094,
+        "stime": 90,
+        "cpuPercent": 118.4,
+        "rssBytes": 764162048,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web/node_modules/typescript/bin/tsc --build --force"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:02.475Z",
+    "elapsedMs": 292581,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "tsc",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 869347,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 1353,
+        "stime": 94,
+        "cpuPercent": 144.7,
+        "rssBytes": 824680448,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web/node_modules/typescript/bin/tsc --build --force"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:03.366Z",
+    "elapsedMs": 293624,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "tsc",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 869347,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 1458,
+        "stime": 98,
+        "cpuPercent": 155.6,
+        "rssBytes": 855117824,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web/node_modules/typescript/bin/tsc --build --force"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:04.282Z",
+    "elapsedMs": 294524,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "tsc",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 869347,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 1627,
+        "stime": 104,
+        "cpuPercent": 173.1,
+        "rssBytes": 939298816,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web/node_modules/typescript/bin/tsc --build --force"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:05.175Z",
+    "elapsedMs": 295443,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "tsc",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 869347,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 1764,
+        "stime": 111,
+        "cpuPercent": 187.5,
+        "rssBytes": 979165184,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web/node_modules/typescript/bin/tsc --build --force"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:06.068Z",
+    "elapsedMs": 296349,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "tsc",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 95,
+        "cpuPercent": 23.8,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 869347,
+        "ppid": 763114,
+        "pgid": 763098,
+        "state": "R",
+        "utime": 1892,
+        "stime": 115,
+        "cpuPercent": 200.7,
+        "rssBytes": 1024933888,
+        "comm": "node-MainThread",
+        "wchan": "0",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/apps/web/node_modules/typescript/bin/tsc --build --force"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:06.942Z",
+    "elapsedMs": 297243,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "other",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 5,
+        "stime": 1,
+        "cpuPercent": 0.6,
+        "rssBytes": 63873024,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763114,
+        "ppid": 763098,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 143,
+        "stime": 96,
+        "cpuPercent": 23.9,
+        "rssBytes": 197685248,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-20261204/scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:07.888Z",
+    "elapsedMs": 298137,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "other",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 3,
+        "stime": 2,
+        "cpuPercent": 0.5,
+        "rssBytes": 61988864,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      },
+      {
+        "pid": 763098,
+        "ppid": 763078,
+        "pgid": 763098,
+        "state": "S",
+        "utime": 23,
+        "stime": 16,
+        "cpuPercent": 3.9,
+        "rssBytes": 75907072,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:08.588Z",
+    "elapsedMs": 299083,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "other",
+    "processes": [
+      {
+        "pid": 763078,
+        "ppid": 763059,
+        "pgid": 763078,
+        "state": "S",
+        "utime": 17,
+        "stime": 13,
+        "cpuPercent": 3,
+        "rssBytes": 73756672,
+        "comm": "node-MainThread",
+        "wchan": "ep_poll",
+        "cmdline": "/home/linuxbrew/.linuxbrew/Cellar/node/26.13.1_4/bin/node scripts/run-long-validation.mjs 300000 -- node scripts/frontend-build.mjs --jobs 8 --package-manager pnpm"
+      }
+    ]
+  },
+  {
+    "timestamp": "2026-12-05T06:01:09.676Z",
+    "elapsedMs": 299736,
+    "rootPid": 763078,
+    "rootPgid": 763078,
+    "stage": "other",
+    "processes": []
+  }
+]

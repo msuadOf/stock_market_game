@@ -1,0 +1,24 @@
+started_at=2026-12-07T05:22:19+08:00
+working_directory=/data1/baiyifan/workplace/stock_market_game/apps/web
+command=PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH /tmp/node-v24.18.0-linux-x64/bin/node ../../scripts/run-long-validation.mjs 300000 -- pnpm exec playwright test e2e/quick-load-barrier.spec.ts --workers=2
+node=v24.18.0
+pnpm=11.19.0
+workers=2
+supervisor_deadline_ms=300000
+--- command output ---
+[WebServer] [plugin builtin:vite-reporter] 
+[WebServer] (!) Some chunks are larger than 550 kB after minification. Consider:
+[WebServer] - Using dynamic import() to code-split the application
+[WebServer] - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+[WebServer] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[WebServer] $ vite preview --host 127.0.0.1 --port 4173
+
+Running 2 tests using 2 workers
+
+  ✓  2 e2e/quick-load-barrier.spec.ts:59:1 › 读档等待的真实压缩写入失败时保留当前局与上一有效快速槽 (6.5s)
+  ✓  1 e2e/quick-load-barrier.spec.ts:46:1 › 日终压缩尚未完成时点击读档，等待提交后载入当日快速槽 (9.1s)
+
+  2 passed (25.9s)
+--- end command output ---
+finished_at=2026-12-07T05:22:46+08:00
+EXIT_CODE=0

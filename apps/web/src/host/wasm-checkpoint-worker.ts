@@ -35,6 +35,34 @@ function seq(value: unknown): bigint {
   return BigInt(value);
 }
 
+// 仅 E2E 构建开放写入闸门；正式构建不创建 BroadcastChannel，也不改变归档顺序。
+function createE2EWriteGate() {
+  const channel = new BroadcastChannel("stock-game-save-write-test");
+  let armed = false;
+  let release: ((fail: boolean) => void) | null = null;
+  channel.onmessage = (event: MessageEvent<unknown>) => {
+    const data = event.data;
+    if (data === null || typeof data !== "object" || !("type" in data)) return;
+    if (data.type === "arm") { armed = true; return; }
+    if (data.type !== "release") return;
+    const done = release;
+    release = null;
+    if (done === null) throw new Error("没有正在等待的归档写入");
+    done("fail" in data && data.fail === true);
+  };
+  return {
+    async afterCompression() {
+      if (!armed) return;
+      armed = false;
+      channel.postMessage({ type: "entered", stage: "compressed" });
+      const fail = await new Promise<boolean>(resolve => { release = resolve; });
+      if (fail) throw new Error("验收压缩写入失败");
+    },
+  };
+}
+
+const e2eWriteGate = import.meta.env.MODE === "e2e" ? createE2EWriteGate() : null;
+
 let booted = false;
 let clean = false;
 async function bootstrap(raw: unknown): Promise<void> {
@@ -54,13 +82,25 @@ async function bootstrap(raw: unknown): Promise<void> {
     bindings = await import(/* @vite-ignore */ url.href) as Bindings;
   } else bindings = await import("../../wasm-pkg/web_wasm.js") as unknown as Bindings;
   const exports = instantiateFacadeModule(bindings, substrate.module, substrate.memory);
+  // 与池执行器相同，先运行 Rust TLS 析构，再释放实例栈并确认退场。
+  if (!("libos_pal_teardown" in exports) || typeof exports.libos_pal_teardown !== "function") {
+    throw new Error("归档 Worker 缺少 TLS 析构入口");
+  }
   let repo: WorkerCheckpointRepository | undefined;
   try {
     bindings.market_archive_bind_tombstone(message.address);
     installFacadeSlotLayout(substrate.layout);
     getArenaView();
     const signal = sharedControlWord(substrate.memory, bindings.market_archive_signal());
-    repo = new WorkerCheckpointRepository(scope.indexedDB, message.lease, gzipSaveCodec);
+    const checkpointCodec = e2eWriteGate === null ? gzipSaveCodec : {
+      ...gzipSaveCodec,
+      async encode(text: string) {
+        const compressed = await gzipSaveCodec.encode(text);
+        await e2eWriteGate.afterCompression();
+        return compressed;
+      },
+    };
+    repo = new WorkerCheckpointRepository(scope.indexedDB, message.lease, checkpointCodec);
     await repo.activate();
 
     const waitAsync = readWaitAsync();
@@ -103,10 +143,6 @@ async function bootstrap(raw: unknown): Promise<void> {
     try { await repo?.close(); }
     finally {
       bindings.market_archive_release();
-      // 与池执行器相同，先运行 Rust TLS 析构，再释放实例栈并确认退场。
-      if (!("libos_pal_teardown" in exports) || typeof exports.libos_pal_teardown !== "function") {
-        throw new Error("归档 Worker 缺少 TLS 析构入口");
-      }
       exports.libos_pal_teardown();
       exports.__wbindgen_thread_destroy(0, 0, 0);
       clean = true;

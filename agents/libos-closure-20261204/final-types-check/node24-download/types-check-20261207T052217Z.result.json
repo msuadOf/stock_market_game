@@ -1,0 +1,22 @@
+{
+  "状态": "passed",
+  "Node 版本": "v24.18.0",
+  "命令": "PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH CARGO_TARGET_DIR=/data1/baiyifan/workplace/stock_market_game/target CARGO_BUILD_JOBS=32 RUST_TEST_THREADS=32 TS_RS_EXPORT_DIR=/dev/shm/stock-types-check-jX6KMk /tmp/node-v24.18.0-linux-x64/bin/node scripts/run-long-validation.mjs 300000 -- env PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH CARGO_TARGET_DIR=/data1/baiyifan/workplace/stock_market_game/target CARGO_BUILD_JOBS=32 RUST_TEST_THREADS=32 TS_RS_EXPORT_DIR=/dev/shm/stock-types-check-jX6KMk bash scripts/corepack-pnpm.sh types:check",
+  "退出码": 0,
+  "耗时": "208.557 秒",
+  "起止时间": "2026-12-07T05:22:19Z 至 2026-12-07T05:25:48Z",
+  "最后阶段": "check-generated-types.mjs 完成（退出码 0；无 stale/untracked 输出）",
+  "generated 漂移": false,
+  "generated 文件": [
+    "SharedRetainedDay.ts unchanged",
+    "RetainedDaySnapshot.ts unchanged",
+    "MarketSnap.ts unchanged",
+    "RepurchasePurpose.ts unchanged",
+    "SaveSlot.ts unchanged",
+    "RetainedMinuteSession.ts unchanged"
+  ],
+  "日志路径": "/data1/baiyifan/workplace/stock_market_game/agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.log",
+  "元数据路径": "/data1/baiyifan/workplace/stock_market_game/agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.meta.txt",
+  "临时目录已清理": true,
+  "Node 已保留": true
+}

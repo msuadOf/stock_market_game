@@ -9,6 +9,7 @@ use engine::session::authority::{self, Authority as DesktopPacing, AuthorityPort
 #[cfg(test)]
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
+#[cfg(test)]
 use std::time::Duration;
 
 use engine::session::checkpoint::{ArchiveAuthority, CheckpointKey, ReceiptOutcome};
@@ -2097,6 +2098,23 @@ fn compact_fastest_events(
         .collect()
 }
 
+impl<R: Runtime> AuthorityPort for SessionActor<R> {
+    fn authority(&mut self) -> &mut DesktopPacing {
+        &mut self.pacing
+    }
+    fn archive_blocked(&self) -> bool {
+        self.archive_order.is_blocked()
+    }
+}
+
+#[cfg(feature = "host-parity")]
+mod authority_contract;
+
+#[cfg(feature = "host-parity")]
+pub fn authority_contract_capabilities() -> serde_json::Value {
+    authority_contract::capabilities()
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -2498,21 +2516,4 @@ mod tests {
             Event::AuctionCompleted { seq: 4, .. }
         ));
     }
-}
-
-impl<R: Runtime> AuthorityPort for SessionActor<R> {
-    fn authority(&mut self) -> &mut DesktopPacing {
-        &mut self.pacing
-    }
-    fn archive_blocked(&self) -> bool {
-        self.archive_order.is_blocked()
-    }
-}
-
-#[cfg(feature = "host-parity")]
-mod authority_contract;
-
-#[cfg(feature = "host-parity")]
-pub fn authority_contract_capabilities() -> serde_json::Value {
-    authority_contract::capabilities()
 }

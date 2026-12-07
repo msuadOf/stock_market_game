@@ -404,7 +404,7 @@ pub fn classify_cycle<E: Into<HostFailure>>(failure: CycleError<E>) -> HostFailu
         CycleError::Advance {
             source,
             unpublished,
-        } => (HostFailure::civil(source), unpublished),
+        } => (HostFailure::civil(*source), unpublished),
         CycleError::Batch {
             source,
             unpublished,
