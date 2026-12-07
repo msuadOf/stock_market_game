@@ -1,0 +1,18 @@
+{"body":"正在加载行情引擎…\n\n正在校验行情引擎\n\n取消加载，返回启动选择","events":[{"type":"lifecycle","instanceId":1,"event":{"type":"memoryRegistered","allocationId":1,"role":"primary"}},{"type":"memoryAck"},{"type":"instantiated"},{"type":"deathAck"},{"type":"configured","instanceId":1},{"type":"lifecycle","instanceId":1,"event":{"type":"allocationConfigured","allocationId":1,"role":"primary","workerId":null,"slot":null,"gen":null}},{"type":"configured"},{"type":"failurePending","instanceId":1,"failure":{"code":"WASM_WORKER_DEATH","where":"primary-supervisor.death","message":"WASM Worker 报告死亡；诊断记录可能尚未发布","recoverable":false,"recoveryActions":["请保留错误详情并反馈"]}},{"type":"nativeError","name":"stock-game:1:engine","message":"Uncaught PanicError: WASM_PRIMARY_TOMBSTONE_PROBE","filename":"http://127.0.0.1:5173/@fs/tmp/ws2-transport-fix/pkg/web_wasm.js","lineno":2267,"colno":16}]}
+node:internal/modules/run_main:111
+    triggerUncaughtException(
+    ^
+
+locator.waitFor: Timeout 4000ms exceeded.
+Call log:
+[2m  - waiting for getByText('错误码：WASM_WORKER_DEATH').first() to be visible[22m
+
+    at /data1/baiyifan/workplace/stock_market_game/.worktree/libos-ws2-final-integration-20261206/agents/wasm-tombstone-followup/browser-fixture/full-host.mjs:23:81 {
+  log: [
+    "  - waiting for getByText('错误码：WASM_WORKER_DEATH').first() to be visible"
+  ],
+  name: 'TimeoutError'
+}
+
+Node.js v26.13.1
+bounded command exited with 1

@@ -1,0 +1,772 @@
+START 2026-12-07T05:22:19Z
+EXPORT_DIR /dev/shm/stock-types-check-jX6KMk
+COMMAND PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH CARGO_TARGET_DIR=/data1/baiyifan/workplace/stock_market_game/target CARGO_BUILD_JOBS=32 RUST_TEST_THREADS=32 TS_RS_EXPORT_DIR=/dev/shm/stock-types-check-jX6KMk /tmp/node-v24.18.0-linux-x64/bin/node scripts/run-long-validation.mjs 300000 -- env PATH=/tmp/node-v24.18.0-linux-x64/bin:$PATH CARGO_TARGET_DIR=/data1/baiyifan/workplace/stock_market_game/target CARGO_BUILD_JOBS=32 RUST_TEST_THREADS=32 TS_RS_EXPORT_DIR=/dev/shm/stock-types-check-jX6KMk bash scripts/corepack-pnpm.sh types:check
+$ corepack pnpm types:generate && node scripts/check-generated-types.mjs
+$ cargo test -p engine export_bindings
+warning: unused import: `thread_facade`
+  --> packages/engine/src/lib.rs:79:31
+   |
+79 | pub(crate) use libos::{clock, thread_facade};
+   |                               ^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `produce_decision_output` is never used
+   --> packages/engine/src/session/pipeline/npc_tick_preparation.rs:932:27
+    |
+932 | pub(in crate::session) fn produce_decision_output(
+    |                           ^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `can_prepare` is never used
+  --> packages/engine/src/session/pipeline/read_only_start.rs:35:15
+   |
+35 | pub(super) fn can_prepare(session: &GameSession) -> bool {
+   |               ^^^^^^^^^^^
+
+warning: function `prepare` is never used
+  --> packages/engine/src/session/pipeline/read_only_start.rs:45:15
+   |
+45 | pub(super) fn prepare(session: &GameSession) -> ReadOnlyStart {
+   |               ^^^^^^^
+
+warning: function `prepare_with_observer` is never used
+   --> packages/engine/src/session/pipeline/read_only_start.rs:134:4
+    |
+134 | fn prepare_with_observer(
+    |    ^^^^^^^^^^^^^^^^^^^^^
+
+   Compiling engine v0.1.0 (/data1/baiyifan/workplace/stock_market_game/.worktree/libos-final-triage-20261206/packages/engine)
+warning: `engine` (lib) generated 5 warnings (run `cargo fix --lib -p engine` to apply 1 suggestion)
+warning: constant `COMMIT_FIELD_EXPECTED` is never used
+    --> packages/engine/src/session.rs:2219:30
+     |
+2219 | pub(in crate::session) const COMMIT_FIELD_EXPECTED: [FieldId; 29] = [
+     |                              ^^^^^^^^^^^^^^^^^^^^^
+     |
+     = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `engine` (lib test) generated 2 warnings (1 duplicate)
+    Finished `test` profile [unoptimized] target(s) in 2m 41s
+     Running unittests src/lib.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/engine-eb47f5a4db0a9b51)
+
+running 185 tests
+test accounting::reports::export_bindings_reportrational ... ok
+test accounting::reports::export_bindings_reportroeequityeventkind ... ok
+test company::api::export_bindings_periodamounts ... ok
+test accounting::reports::export_bindings_reportroeunavailable ... ok
+test company::capabilities::export_bindings_activeplanstage ... ok
+test accounting::reports::export_bindings_reportroebasis ... ok
+test company::capabilities::export_bindings_activeplankeydate ... ok
+test company::capabilities::export_bindings_paymentwindowstate ... ok
+test accounting::reports::export_bindings_reportroenonrecurringitem ... ok
+test company::capabilities::export_bindings_corporateactionkind ... ok
+test accounting::reports::export_bindings_reportroeequityevent ... ok
+test company::capabilities::export_bindings_capabilityamount ... ok
+test company::ex_reference_price::export_bindings_cashdividendformula ... ok
+test accounting::reports::export_bindings_reportroevalue ... ok
+test company::capabilities::export_bindings_distributableprofitsnapshot ... ok
+test company::capabilities::export_bindings_activecorporateplanview ... ok
+test company::capabilities::export_bindings_capabilitymoney ... ok
+test company::ex_reference_price::export_bindings_stockdistributionexrightsformula ... ok
+test company::cash_dividend_tax::export_bindings_cashdividendtaxmode ... ok
+test accounting::reports::export_bindings_reportroenonrecurring ... ok
+test company::issuer_repurchase::export_bindings_repurchasecompletionpolicy ... ok
+test company::error::export_bindings_companyerrorclass ... ok
+test company::capabilities::export_bindings_corporateactionreadiness ... ok
+test company::ex_reference_price::export_bindings_sharesplitexrightsformula ... ok
+test company::capabilities::export_bindings_ownerrightssummaryview ... ok
+test company::query::export_bindings_publicreportkind ... ok
+test company::query::export_bindings_publicreportline ... ok
+test company::query::export_bindings_publicreportequity ... ok
+test company::query::export_bindings_publiccomparativeamount ... ok
+test company::ex_reference_price::export_bindings_exreferenceprice ... ok
+test company::query::export_bindings_publicreportnotetarget ... ok
+test company::query::export_bindings_publicreportcomparative ... ok
+test company::query::export_bindings_publicreportcashflow ... ok
+test company::query::export_bindings_publicreportunavailablereason ... ok
+test company::query::export_bindings_publicreportbalancecomparison ... ok
+test company::issuer_repurchase::export_bindings_repurchasepurpose ... ok
+test company::ex_reference_price::export_bindings_rightsofferingexrightsformula ... ok
+test company::query::export_bindings_publicreportquery ... ok
+test company::query::export_bindings_publicreportscope ... ok
+test accounting::reports::export_bindings_reportroeequityeventbreakdown ... ok
+test company::share_split::export_bindings_sharesplitdirection ... ok
+test company::query::export_bindings_publicreportincomecolumns ... ok
+test company::query::export_bindings_publicreportversionkind ... ok
+test company::simple::finance_config::export_bindings_simplebookdisplayconfig ... ok
+test accounting::reports::export_bindings_reportroeequityeventlisting ... ok
+test company::simple::finance_config::export_bindings_simplesummaryrule ... ok
+test company::query::export_bindings_publicreportavailabilityquery ... ok
+test company::simple::period::export_bindings_annualtrendstate ... ok
+test company::simple::finance::export_bindings_simplebookdisplay ... ok
+test company::query::export_bindings_publicreportaccountingsummary ... ok
+test company::query::export_bindings_publicunavailablereason ... ok
+test company::simple::period::export_bindings_annualtrendconfig ... ok
+test company::simple::config::export_bindings_simpleenvironmentconfig ... ok
+test company::query::export_bindings_publicreportnotes ... ok
+test company::query::export_bindings_publicreportnoteitem ... ok
+test company::query::export_bindings_publicreportbalancesheet ... ok
+test company::simple::period::export_bindings_trendsegment ... ok
+test company::simple::period::export_bindings_periodnoiseconfig ... ok
+test company::spec::export_bindings_companyid ... ok
+test company::simple::period::export_bindings_settlementcycle ... ok
+test company::simple::finance_config::export_bindings_simplefinanceconfig ... ok
+test company::query::export_bindings_publicreportincome ... ok
+test company::stock_distribution::export_bindings_stockdistributionkind ... ok
+test company::simple::preferences::export_bindings_simplecashdividendpreference ... ok
+test company::simple::preferences::export_bindings_simplestockdistributionpreference ... ok
+test error::export_bindings_validationfault ... ok
+test experience::history_reads::export_bindings_stockhistoryread ... ok
+test experience::watchlist::export_bindings_watchedstock ... ok
+test company::simple::period::export_bindings_periodvariableexpenserule ... ok
+test experience::history_reads::export_bindings_personalhistoryreadledger ... ok
+test experience::feedback::export_bindings_experiencemoment ... ok
+test accounting::reports::export_bindings_reportroe ... ok
+test information::publication::export_bindings_publicationid ... ok
+test information::monthly_schedule::export_bindings_monthlyreportpreset ... ok
+test experience::price_memory::export_bindings_stockpricememory ... ok
+test information::monthly_schedule::export_bindings_monthlyreportdelay ... ok
+test company::simple::preferences::export_bindings_simplecompanypreferences ... ok
+test experience::feedback::export_bindings_failureeventrecord ... ok
+test experience::export_bindings_retailstockexperience ... ok
+test information::publication::export_bindings_publicationsource ... ok
+test experience::feedback::export_bindings_exitrecord ... ok
+test experience::watchlist::export_bindings_personalwatchlist ... ok
+test experience::feedback::export_bindings_ownobservation ... ok
+test company::simple::period::export_bindings_periodchangeexplanation ... ok
+test fees::export_bindings_feecomponents ... ok
+test company::simple::period::export_bindings_periodgenerationparameters ... ok
+test intraday_average::export_bindings_intradayaverage ... ok
+test intraday_average::export_bindings_intradayaverageinput ... ok
+test plans::repurchase_origin::export_bindings_repurchaseexecutionstatus ... ok
+test information::monthly_schedule::export_bindings_monthlyreportschedule ... ok
+test experience::price_memory::export_bindings_personalpricememory ... ok
+test experience::feedback::export_bindings_holdingepoch ... ok
+test plans::export_bindings_planpolicy ... ok
+test observation::export_bindings_marketminuteclose ... ok
+test runtime::mirror_origin::export_bindings_runtimemirrordayendstage ... ok
+test plans::export_bindings_ownersequence ... ok
+test plans::state::export_bindings_planid ... ok
+test plans::urgency::policy::export_bindings_urgencypolicy ... ok
+test company::capabilities::export_bindings_companycapabilities ... ok
+test runtime::protocol::export_bindings_minutebarphase ... ok
+test plans::state::export_bindings_planexecutionleg ... ok
+test runtime::sync_policy::export_bindings_runtimesyncpolicy ... ok
+test information::schedule::export_bindings_reportfrequency ... ok
+test session::export_bindings_dailytradestats ... ok
+test session::export_bindings_betweenkinddistribution ... ok
+test session::export_bindings_companydisclosurekind ... ok
+test runtime::protocol::export_bindings_minutebarfact ... ok
+test runtime::mirror_origin::export_bindings_runtimemirrororigin ... ok
+test session::export_bindings_securitycategory ... ok
+test session::export_bindings_rejection_reason_only ... ok
+test session::company_catalog_view::export_bindings_companycatalogentry ... ok
+test session::export_bindings_stockexchange ... ok
+test session::export_bindings_withinkinddistribution ... ok
+test session::export_bindings_floatallocation ... ok
+test session::initial_allocation::export_bindings_initialallocationkind ... ok
+test session::export_bindings_npcorderlifecycle ... ok
+test runtime::publication::export_bindings_retainedminutesession ... ok
+test session::market_history_query::export_bindings_currentminutehistoryphase ... ok
+test session::attention::export_bindings_npcattentionstate ... ok
+test session::initial_allocation::export_bindings_initialallocationcategory ... ok
+test experience::feedback::export_bindings_experiencefeedback ... ok
+test session::market_history_query::export_bindings_currentminutehistoryrequest ... ok
+test runtime::publication::export_bindings_sharedretainedday ... ok
+test session::market_history_query::export_bindings_markethistoryavailability ... ok
+test plans::repurchase_origin::export_bindings_repurchaseexecutionplan ... ok
+test runtime::publication::export_bindings_retaineddaysnapshot ... ok
+test plans::revision::export_bindings_planrevision ... ok
+test plans::state::export_bindings_planopen ... ok
+test company::simple::config::export_bindings_simplecompanyconfig ... ok
+test session::memberships::export_bindings_opaquesubjectid ... ok
+test session::initial_allocation::export_bindings_initialallocation ... ok
+test company::simple::config::export_bindings_simpleconfig ... ok
+test experience::export_bindings_retailexperiencestate ... ok
+test session::memberships::export_bindings_admissionfunding ... ok
+test company::config::export_bindings_companysystemconfig ... ok
+test session::personal_trade_history::export_bindings_tradehistoryreceiptcursor ... ok
+test session::initial_allocation::export_bindings_initialstockallocation ... ok
+test session::memberships::export_bindings_marketmembership ... ok
+test session::notices::export_bindings_npcinformationcadence ... ok
+test session::protocol::civil::export_bindings_civilupdatekind ... ok
+test session::protocol::civil::export_bindings_pausepreferences ... ok
+test session::market_history_query::export_bindings_markethistoryrequest ... ok
+test session::memberships::export_bindings_marketmembershipstate ... ok
+test session::protocol::export_bindings_auctionpointkind ... ok
+test session::memberships_tests::export_bindings_memberships ... ok
+test session::history_reads::export_bindings_historicalstockdata ... ok
+test session::personal_trade_history::export_bindings_personaltradehistoryrequest ... ok
+test session::protocol::player_orders::export_bindings_frozenasset ... ok
+test session::protocol::player_orders::export_bindings_ordervenue ... ok
+test session::personal_trade_history::export_bindings_personaltradeconfirmation ... ok
+test session::protocol::export_bindings_continuouspoint ... ok
+test session::protocol::civil::boundary::export_bindings_civilboundary ... ok
+test session::market_history_query::export_bindings_currentminutehistoryresponse ... ok
+test session::protocol::player_orders::export_bindings_savecandidatekey ... ok
+test session::protocol::delta::export_bindings_playerorderdelta ... ok
+test plans::export_bindings_planevent ... ok
+test session::rights_subscription_command::export_bindings_rightssubscriptionreceipt ... ok
+test session::stock_identity_view::export_bindings_stockidentityentry ... ok
+test stock::export_bindings_stockid ... ok
+test session::market_history_query::export_bindings_markethistorypage ... ok
+test session::market_history_query::export_bindings_markethistoryentry ... ok
+test strategy::export_bindings_limitprice ... ok
+test session::protocol::player_orders::export_bindings_playerworkingorder ... ok
+test session::personal_trade_history::export_bindings_personaltradehistorypage ... ok
+test session::protocol::export_bindings_auctionpoint ... ok
+test session::minimal_snapshot::export_bindings_savesnapshot ... ok
+test plans::state::export_bindings_tradingplan ... ok
+test company::query::export_bindings_publicreportfinancials ... ok
+test strategy::export_bindings_intent ... ok
+test plans::entry::export_bindings_planentry ... ok
+test session::protocol::delta::export_bindings_runtimedelta ... ok
+test session::export_bindings_event ... ok
+test session::protocol::export_bindings_ticktimeseriespayload ... ok
+test session::snapshot::export_bindings_snapshot ... ok
+test company::query::export_bindings_publicreportsummary ... ok
+test company::query::export_bindings_publicreportavailability ... ok
+test company::query::export_bindings_publicreportpage ... ok
+test session::protocol::facts::export_bindings_eventfact ... ok
+test session::export_bindings_sessionsetup ... ok
+test session::protocol::export_bindings_tickframe ... ok
+test session::protocol::civil::export_bindings_civilrefresh ... ok
+test session::protocol::export_bindings_tickbatch ... ok
+test session::protocol::civil::export_bindings_civilupdate ... ok
+test session::protocol::civil::export_bindings_engineupdate ... ok
+test session::export_bindings_saveslot ... ok
+
+test result: ok. 185 passed; 0 failed; 0 ignored; 0 measured; 3362 filtered out; finished in 0.15s
+
+     Running tests/account.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/account-8022eab2e693e631)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.00s
+
+     Running tests/accounting/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/accounting-39e50c4e56b7a904)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+     Running tests/analysis_profiles/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/analysis_profiles-493ee052734273d6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 24 filtered out; finished in 0.00s
+
+     Running tests/attention_discovery/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/attention_discovery-48e83ec56a2f3e57)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
+
+     Running tests/auction.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/auction-ebe7b10e81438004)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+     Running tests/audit_restore_guards.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/audit_restore_guards-5a5a4e672b37d6ed)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+     Running tests/bank_accounting/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/bank_accounting-74c005ab3ccbde80)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+     Running tests/behavior.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/behavior-ac781b8836026e05)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.00s
+
+     Running tests/calendar/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/calendar-450274f5e2b576a1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+     Running tests/civil_clock.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/civil_clock-3750af04aecd8ac2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 19 filtered out; finished in 0.00s
+
+     Running tests/company_capital_restore.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_capital_restore-70df176e41bc053e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 71 filtered out; finished in 0.00s
+
+     Running tests/company_catalog_view.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_catalog_view-c533f297be5ecb6d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running tests/company_decision_session/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_decision_session-f1b9428bf7907a48)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.16s
+
+     Running tests/company_event_contract.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_event_contract-366e37de54f937e0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/company_history_sharing.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_history_sharing-26c81dcb97b2f571)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/company_opening/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_opening-65169262e486fd4d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+
+     Running tests/company_operations/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_operations-cde3be5381419cc6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 59 filtered out; finished in 0.00s
+
+     Running tests/company_player_commands.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_player_commands-736ef83277ceee41)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/company_public_financials.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_public_financials-a7399ee4239ee6fe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/company_query_contract.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_query_contract-d3df06a6ed649b08)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/company_r4_production_gap.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_r4_production_gap-6691d92f9b3e5169)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/company_r4_tax_production.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_r4_tax_production-447ae77f91ab1441)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/company_scenarios/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_scenarios-995b78bef201d452)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.00s
+
+     Running tests/company_source_selection.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_source_selection-2a5d6f59df6f7327)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/company_state.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_state-ea08445aabbc319e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s
+
+     Running tests/company_state_domain_strict.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/company_state_domain_strict-54e7c4797eaded11)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running tests/compute.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/compute-7c23aebe474aaf41)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/config.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/config-64e883bdaec3124a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.00s
+
+     Running tests/consolidation/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/consolidation-8bcbc805e12a6080)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+     Running tests/diagnostic_absence.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/diagnostic_absence-4dd30c0a8825d568)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/event_mapping_contract.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/event_mapping_contract-4092bb78e719b094)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/experience.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/experience-9984cae79c5ecd4e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/experience_feedback/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/experience_feedback-421a09b5797a0fdc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 26 filtered out; finished in 0.00s
+
+     Running tests/extraction_replay.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/extraction_replay-4533607334c3fdbf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/fundamental_beliefs/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/fundamental_beliefs-bc7ef187d200cbde)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 38 filtered out; finished in 0.00s
+
+     Running tests/industrial_accounting/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/industrial_accounting-808eff72bb9dc3c6)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 34 filtered out; finished in 0.00s
+
+     Running tests/industry_reports/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/industry_reports-2ff92d66178c0cd0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+     Running tests/information_acquisition/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/information_acquisition-689f61a080f2687f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/insurance_accounting/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/insurance_accounting-ac3e149ffa55ea26)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s
+
+     Running tests/market/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/market-9b04d2d545e27c3f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+
+     Running tests/mixed_calendar_c2c.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/mixed_calendar_c2c-ee905033ea0437c7)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+     Running tests/mixed_calendar_c2c_feedback.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/mixed_calendar_c2c_feedback-5a260e1a8c747b47)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.00s
+
+     Running tests/mixed_calendar_feedback.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/mixed_calendar_feedback-21b964f37c5f1ef1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+
+     Running tests/money.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/money-af550e13622b98f0)
+
+running 1 test
+test export_bindings_money_wire ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.01s
+
+     Running tests/observations.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/observations-840aabb63f4aba90)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+     Running tests/orderbook.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/orderbook-e727cc42c3064d3d)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s
+
+     Running tests/personal_full_validation.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/personal_full_validation-8a5f13f41c4898a4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.00s
+
+     Running tests/pipeline_contract.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/pipeline_contract-da21ab3ace2b24f0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/plan_allocation/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/plan_allocation-a5601e8eb20e2c72)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.00s
+
+     Running tests/plan_identity.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/plan_identity-7a9dbe7ad70bbef0)
+
+running 1 test
+test export_bindings_plan_identity ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out; finished in 0.38s
+
+     Running tests/plan_identity_behavior.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/plan_identity_behavior-3b9bd6b2ae64bf1b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/plans.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/plans-bce2cb3494a24c27)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+     Running tests/platform_free_guard.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/platform_free_guard-0974b2601c02e750)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/policy_manifest.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/policy_manifest-419530e34b85f370)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/protocol_acceptance.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/protocol_acceptance-e54627ea31f8bd85)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+     Running tests/protocol_civil.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/protocol_civil-0b7b48ff73518fe2)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/protocol_host_restore.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/protocol_host_restore-92975edeb8ee51ca)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/protocol_projection.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/protocol_projection-f0e23ecc851f8948)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/protocol_runtime_delta.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/protocol_runtime_delta-e3c2b6bab87f7e35)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/publications/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/publications-d025564c2c0eee1a)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 22 filtered out; finished in 0.00s
+
+     Running tests/real_estate_accounting/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/real_estate_accounting-6c41daade27b1cbf)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 20 filtered out; finished in 0.00s
+
+     Running tests/runtime_diagnostics_contract.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/runtime_diagnostics_contract-437ca3a57021735e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/runtime_diagnostics_d1.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/runtime_diagnostics_d1-44648594c6eaa441)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/runtime_diagnostics_d2.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/runtime_diagnostics_d2-7cdaeaafa9852e10)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/runtime_flip_batch1.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/runtime_flip_batch1-5d1ef38c4f5b82af)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/runtime_flip_batch2.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/runtime_flip_batch2-584bdae55ba5f580)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 13 filtered out; finished in 0.00s
+
+     Running tests/runtime_flip_batch3.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/runtime_flip_batch3-cfc8f85ce10b00a4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+     Running tests/runtime_flip_batch4.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/runtime_flip_batch4-19491b7056bd65de)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 14 filtered out; finished in 0.00s
+
+     Running tests/runtime_flip_batch5.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/runtime_flip_batch5-4cc733acef17d8c8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 15 filtered out; finished in 0.00s
+
+     Running tests/runtime_semantics_anchor.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/runtime_semantics_anchor-cb8306437d61f639)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+
+     Running tests/save_contract/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/save_contract-ed2860603a62c325)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 46 filtered out; finished in 0.00s
+
+     Running tests/scale_restore_limits.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/scale_restore_limits-4b929d3136ebda3c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/scope_boundary.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/scope_boundary-62e421ff7320d365)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+     Running tests/session.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/session-da687833562d80fe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 148 filtered out; finished in 0.00s
+
+     Running tests/session_company_assembly.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/session_company_assembly-4521e87ade6d1d7b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+     Running tests/session_company_foundation.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/session_company_foundation-6d393b3fad0fa1e1)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 23 filtered out; finished in 0.00s
+
+     Running tests/session_company_read_views.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/session_company_read_views-096820e66d009a38)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out; finished in 0.00s
+
+     Running tests/step_skeleton.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/step_skeleton-7543c70fc388088b)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.00s
+
+     Running tests/stock_identity_view.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/stock_identity_view-87bedcd59500d727)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/strategy.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/strategy-c1832ce0bfc05e7e)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 75 filtered out; finished in 0.00s
+
+     Running tests/strategy_state.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/strategy_state-9f7dd151d4078830)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.00s
+
+     Running tests/strategy_state_adversarial.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/strategy_state_adversarial-7df37e03b12f6fe4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/technical_memory/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/technical_memory-57c613100e172475)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+     Running tests/tick_frame_commit.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/tick_frame_commit-01b667d96f7c2b04)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 12 filtered out; finished in 0.00s
+
+     Running tests/tick_protocol.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/tick_protocol-19c34cc62037c0d4)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+     Running tests/urgency/main.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/urgency-2ac356ba2d7e5f89)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+     Running tests/verification_evidence.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/verification_evidence-f25bc8fd63f21cfc)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.00s
+
+     Running tests/wasm_wait_primitives.rs (/data1/baiyifan/workplace/stock_market_game/target/debug/deps/wasm_wait_primitives-64de89a7bcbc0b1f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 21 filtered out; finished in 0.00s
+

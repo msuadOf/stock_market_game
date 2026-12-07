@@ -1,0 +1,15 @@
+✔ full-host engine 的 handshake 命名导入必须存在于真实模块 (63.987388ms)
+✔ full-host engine 必须按 primary transport 契约完成 handshake 配置 (0.772504ms)
+✔ full-host engine 必须在 dataPort init 后依次 setup、layout、configure (0.443734ms)
+✔ 浏览器夹具必须按当前 LibOS primary API 构造 supervisor (33.844232ms)
+✔ deferred 夹具必须经 primary handshake 等池 ready 后才能运行合同 (0.824166ms)
+✔ join lifecycle 必须使用 R+C 执行器且禁止旧槽位 child 完成证明 (0.670511ms)
+✔ 浏览器夹具与性能台账不得残留旧 reclaimer 线程名 (3.676004ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 402.074976

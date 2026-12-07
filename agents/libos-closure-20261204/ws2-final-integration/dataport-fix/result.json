@@ -1,0 +1,35 @@
+{
+  "状态": "失败",
+  "修改文件": [
+    "agents/wasm-tombstone-followup/browser-fixture/full-host-engine.ts",
+    "scripts/libos-browser-fixture-api.test.mjs"
+  ],
+  "full-host 结果": {
+    "状态": "失败",
+    "退出码": 1,
+    "是否重试": false,
+    "supervisor": "300000ms",
+    "WASM_PKG": "/tmp/ws2-transport-fix/pkg",
+    "证据": "07-full-host.log",
+    "说明": "已完成 dataPort init、setup、layout、configure，并触发 WASM_WORKER_DEATH failurePending 与 WASM_PRIMARY_TOMBSTONE_PROBE nativeError；页面 4000ms 内未显示 WASM_WORKER_DEATH，且未出现 failure/terminal 事件。"
+  },
+  "combo 结果": {
+    "状态": "未运行",
+    "原因": "full-host 单次门禁失败，触发立即停止条件"
+  },
+  "测试": {
+    "dataPort init 红测": "退出 1（预期失败）",
+    "runtime wait 红测": "退出 1（预期失败）",
+    "绿测": "7/7 通过，退出 0",
+    "focused": "41/41 通过，退出 0；10000ms deadline，并发 4",
+    "performance": "143/143 通过，退出 0；10000ms deadline，并发 4",
+    "node --check": "通过",
+    "git diff --check": "通过"
+  },
+  "commit hash": null,
+  "未决问题": [
+    "full-host 在 configured 后已产生真实 panic 与 WASM_WORKER_DEATH failurePending，但未在当前 4000ms 窗口内进入页面错误码和 terminal/unknown 释放收尾。",
+    "按失败立即停止要求，未运行 combo、未重试、未提交。",
+    "独立 subagent 复核未执行：当前工具集无 subagent 派生能力。"
+  ]
+}

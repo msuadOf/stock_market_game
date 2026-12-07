@@ -294,18 +294,23 @@ NPC 策略的现金/股份估算只用于减少无效候选，不能替代 T 时
 
 ### 2026-12-07 当前证据状态（BLOCKED / 不可收口）
 
-当前基准为 `dev` / `88fb8943`。后续修复与合并后验证已覆盖预审中的部分红门，
-但最终全量验收尚未完成，不能用聚焦通过代替全量结果：
+当前文档基准为 `dev` / `a50d2e47`。后续修复与合并后验证已覆盖预审中的部分红门，
+但最终全量验收尚未完成，不能用单项或聚焦通过代替全量结果：
 
-- Quickfix 的 `types:check`、`frontend-build.test.mjs` 11/11、Web lint 与 Clippy
-  已在提交 `6f668d50` 通过；全仓 `cargo fmt --all --check` 仍红，聚合 lint 不等于全绿。
+- Quickfix 的 `frontend-build.test.mjs` 11/11、Web lint 与 Clippy 已在提交
+  `6f668d50` 通过；全仓 `cargo fmt --all --check` 仍红，聚合 lint 不等于全绿。
 - E2E/runtime 修复后完整 E2E 73/73、V1 测试环境 6/6、5 个 runtime 聚焦用例与
-  `deferred_drop` 并行 8/8 通过。合并后当前 `dev` 的 WASM/dist 重建、quick-load
-  2/2 与新游戏 1/1 通过，旧 WASM 胶水不兼容问题已消除。
+  `deferred_drop` 并行 8/8 通过。合并后的 WASM/dist 重建、quick-load 2/2 与新游戏
+  1/1 通过，旧 WASM 胶水不兼容问题已消除。
+- 最终 `types:check` 已在 Node `v24.18.0`、`CARGO_BUILD_JOBS=32`、
+  `RUST_TEST_THREADS=32`、`TS_RS_EXPORT_DIR=/dev/shm/...` 下通过：退出码 0，
+  耗时 208.557 秒，185 个 `export_bindings` 用例通过，6 个 generated 文件无漂移，
+  最终 stale/untracked 检查无输出。证据见[结果](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.result.json)、
+  [日志](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.log)
+  与[元数据](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.meta.txt)。
 - engine lib 全量并行运行仍不稳定，失败项会变化；聚焦用例和 `deferred_drop`
   并行通过不能证明全量稳定。Rust workspace 与规范完整回归仍须在修复后重跑。
-- 当前 `dev` 的最终 `types:check` 结果等待任务 37；Quickfix 的历史通过不代表
-  当前最终结果已确认。scripts 全套与全 workflow actionlint 也仍待完整重跑。
+- scripts 全套与全 workflow actionlint 仍待完整重跑。
 
 性能报告**已经产生**，不是证据缺失。[Actions `47638427299`](https://github.com/msuadOf/stock_market_game/actions/runs/47638427299)
 已运行并以 `completed/failure` 结束；`comparison.json` 的 `pass=false`。30% 门槛中，
@@ -313,10 +318,16 @@ NPC 策略的现金/股份估算只用于减少无效候选，不能替代 T 时
 `cpuPerTickRisePct=1606.2500%` 失败，只有 `p95RisePct=-23.4987%` 通过。
 Native 与 Browser boundary 虽已采集，两者 `budgetEvaluation.verdict` 均为
 `not-asserted`；没有经批准的 `libos-boundary-budget-v1`，不能宣称 5% 达标。
-WS2 combo/reuse / transport 阻塞保持，正式构建重试在 300000ms 截止且未发布
-receipt。详见[性能归档摘要](../agents/libos-closure-20261204/perf-action-47638427299/summary.md)、
-[WS2 最终验收 brief](../agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md)
-与[重试结果](../agents/libos-closure-20261204/ws2-final-acceptance-retry/result.json)。
+WS2 combo/reuse / transport 最终仍阻塞：dataPort 初始化修复后的 full-host 已出现
+真实 primary panic 与 `WASM_WORKER_DEATH` `failurePending`，但 4000ms 内未进入
+页面错误码和 `failure` / `terminal` 的 unknown 释放收尾；该次退出 1，combo 未运行。
+此前正式构建重试也曾在 300000ms 截止且未发布 receipt。详见
+[性能归档摘要](../agents/libos-closure-20261204/perf-action-47638427299/summary.md)、
+[WS2 最终验收 brief](../agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md)、
+[重试结果](../agents/libos-closure-20261204/ws2-final-acceptance-retry/result.json)、
+[dataPort 修复摘要](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/summary.md)、
+[full-host 日志](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/07-full-host.log)
+与[未提交补丁](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/uncommitted.patch)。
 
 上述后续证据见
 [Quickfix 复核](../agents/libos-closure-20261204/final-gate-quickfix/review.md)、
