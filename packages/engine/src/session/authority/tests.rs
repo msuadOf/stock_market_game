@@ -89,6 +89,21 @@ impl Fixture {
             stage_failure: None,
         }
     }
+
+    fn on_demand() -> Self {
+        let mut setup = super::super::npc_working_quote_tests::quote_setup(0);
+        setup.ticks_per_day = 4;
+        setup.runtime_sync_policy = crate::RuntimeSyncPolicy::OnDemand;
+        Self {
+            session: ProtocolSession::new(setup, 7).unwrap(),
+            authority: Authority::new(1_000, 0, Instant::now()),
+            blocked: false,
+            delivered: 0,
+            staged: Vec::new(),
+            staged_frames_ptr: None,
+            stage_failure: None,
+        }
+    }
 }
 impl DrivePort for Fixture {
     type Error = HostFailure;
@@ -202,6 +217,97 @@ fn no_update_manual_tick_preserves_stage_failure_classification() {
     assert_eq!(legacy.delivered, 1);
     assert_eq!(direct.delivered, 1);
     assert_eq!(legacy.staged, direct.staged);
+}
+
+#[test]
+fn manual_flush_succeeds_while_running_or_paused_without_staging_or_advancing() {
+    for running in [false, true] {
+        let mut fixture = Fixture::new();
+        fixture
+            .authority
+            .set_running(running, fixture.session.tick(), Instant::now());
+        let before = (fixture.session.tick(), fixture.session.seq());
+        let snapshot = manual_flush(&mut fixture).result.unwrap();
+        assert_eq!((snapshot.tick, snapshot.seq), before);
+        assert_eq!(fixture.authority.is_running(), running);
+        assert_eq!(
+            fixture.delivered, 0,
+            "flush 不得 stage TickFrame 或 CivilUpdate"
+        );
+    }
+}
+
+#[test]
+fn manual_flush_installs_on_demand_mirror_idempotently_without_publication() {
+    let mut fixture = Fixture::on_demand();
+    manual_tick(&mut fixture).result.unwrap();
+    let before = (fixture.session.tick(), fixture.session.seq());
+    let published = fixture.delivered;
+    assert_eq!(
+        fixture.session.game().runtime_mirror_origin().source_tick,
+        0
+    );
+
+    let first = manual_flush(&mut fixture).result.unwrap();
+    let second = manual_flush(&mut fixture).result.unwrap();
+
+    assert_eq!((first.tick, first.seq), before);
+    assert_eq!(first, second, "同一已提交来源的重复 flush 必须幂等");
+    assert_eq!(first.mirror_origin.source_tick, before.0);
+    assert_eq!((fixture.session.tick(), fixture.session.seq()), before);
+    assert_eq!(
+        fixture.delivered, published,
+        "flush 不得增加 publication ordinal"
+    );
+}
+
+#[test]
+fn manual_flush_reuses_archive_terminal_and_poison_rejections() {
+    let mut blocked = Fixture::new();
+    blocked.blocked = true;
+    let before = (blocked.session.tick(), blocked.session.seq());
+    assert!(manual_flush(&mut blocked).result.is_err());
+    assert_eq!((blocked.session.tick(), blocked.session.seq()), before);
+    assert_eq!(blocked.delivered, 0);
+
+    let mut terminal = Fixture::new();
+    terminal.authority.latch(
+        HostFailure::step(StepFatal::InvariantViolation {
+            location: "authority.flush.test".into(),
+            description: "terminal fixture".into(),
+        }),
+        Instant::now(),
+    );
+    assert!(manual_flush(&mut terminal).result.is_err());
+    assert_eq!(terminal.delivered, 0);
+
+    let mut poisoned = Fixture::new();
+    poisoned
+        .session
+        .game_mut()
+        .poison_runtime_step(StepFatal::InvariantViolation {
+            location: "authority.flush.test".into(),
+            description: "poison fixture".into(),
+        });
+    let outcome = manual_flush(&mut poisoned);
+    assert!(outcome.result.is_err());
+    assert_eq!(outcome.failure.unwrap().code, "STEP_FATAL");
+    assert_eq!(poisoned.delivered, 0);
+}
+
+#[test]
+fn manual_flush_does_not_clear_prior_correction_warning() {
+    let mut fixture = Fixture::new();
+    let source = SessionError::InvalidSave(crate::error::ValidationFault::bare(3009));
+    fixture.authority.latch(
+        HostFailure::correction_prepare_rejected(&source),
+        Instant::now(),
+    );
+    let warning = fixture.authority.latest_failure().unwrap().clone();
+
+    manual_flush(&mut fixture).result.unwrap();
+
+    assert_eq!(fixture.authority.latest_failure(), Some(&warning));
 }
 
 #[test]
