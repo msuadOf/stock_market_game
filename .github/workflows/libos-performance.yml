@@ -116,7 +116,7 @@ jobs:
         run: |
           set -euo pipefail
           remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
-          node scripts/run-long-validation.mjs "$remaining" -- pnpm --filter web exec playwright install --with-deps chromium
+          node scripts/run-long-validation.mjs "$remaining" -- pnpm --filter web exec playwright install chromium
 
       - name: Record runner and CPU contract
         run: |
