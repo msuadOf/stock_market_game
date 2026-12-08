@@ -3,7 +3,7 @@ import test from "node:test";
 import { parseWasmRuntimeOptions } from "./wasm-runtime-options.ts";
 import { drain, fixture } from "./worker-host-w1.test-support.ts";
 
-const WAIT_SETTINGS = { spinUs: 500, quietUs: 50_000, fineUs: 500, coarseUs: 500 };
+const WAIT_SETTINGS = { spinUs: 0, quietUs: 0, fineUs: 500, coarseUs: 500 };
 
 for (const [search, expected] of [
   ["", { runtimeOverride: true, waitSettings: WAIT_SETTINGS }],

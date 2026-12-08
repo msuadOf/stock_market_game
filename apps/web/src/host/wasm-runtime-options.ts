@@ -9,10 +9,11 @@ export interface WasmRuntimeOptions {
   };
 }
 
-// 这些是唯一 World 产品路径的 Web 宿主等待参数，单位为微秒；coarseUs 仅有 32 tick 浏览器 A/B 依据。
+// 这些是唯一 World 产品路径的 Web 宿主等待参数，单位为微秒；产品选择消息驱动阻塞，空队列时跳过热态自旋与 50ms quiet 轮询，直接进入 std mpsc 裸 recv。
+// fineUs/coarseUs 仅用于协调者 recv_deadline 的相位限分片，不改变产品等待策略。
 const RUNTIME_WAIT_SETTINGS = {
-  spinUs: 500,
-  quietUs: 50_000,
+  spinUs: 0,
+  quietUs: 0,
   fineUs: 500,
   coarseUs: 500,
 } as const;
