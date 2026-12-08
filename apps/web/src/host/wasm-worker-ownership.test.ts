@@ -13,7 +13,7 @@ type ReclaimerMode = "ready" | "start-fails" | "missing-export" | "close-fails" 
 let fixtureId = 0;
 const bindingsKey = Symbol.for("stock-game-wasm-owner-tests");
 
-async function withWorker(run: (fixture: Awaited<ReturnType<typeof createFixture>>) => Promise<void>, missingWrites: boolean | "malformed" | "initial-archive" = false, reclaimer?: ReclaimerMode) {
+async function withWorker(run: (fixture: Awaited<ReturnType<typeof createFixture>>) => Promise<void>, missingWrites: boolean | "malformed" | "initial-archive" = false, reclaimer?: ReclaimerMode, missingFlush = false) {
   const globals = new Map<PropertyKey, PropertyDescriptor | undefined>();
   const replace = (key: PropertyKey, value: unknown) => {
     globals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -29,7 +29,7 @@ async function withWorker(run: (fixture: Awaited<ReturnType<typeof createFixture
   });
   let hooks: ReturnType<typeof registerHooks> | undefined;
   try {
-    const f = await createFixture(replace, (registered) => { hooks = registered; }, missingWrites, reclaimer);
+    const f = await createFixture(replace, (registered) => { hooks = registered; }, missingWrites, reclaimer, missingFlush);
     await run(f);
   } finally {
     for (const channel of channels) {
@@ -49,6 +49,7 @@ async function createFixture(
   register: (hooks: ReturnType<typeof registerHooks>) => void,
   missingWrites: boolean | "malformed" | "initial-archive",
   reclaimer?: ReclaimerMode,
+  missingFlush = false,
 ) {
   const posted: Message[] = [];
   const globalLifecycle: Message[] = [];
@@ -116,7 +117,7 @@ async function createFixture(
     host_capabilities: () => ({ npcDecisionDiagnostics: false, indicatorCapabilities: { intradayAverage: false, macd: false, priceKdj: false, candleKdj: false }, personalTradeHistory: false }),
     step: (current: number) => { calls.push(`step:${current}`); return tickBatch([frame(1, 0, [0])], snapshot(1, 1)); },
     tick: () => 1n,
-    flush_runtime_sync: (current: number) => { calls.push(`flush:${current}`); return snapshot(0, 0); },
+    flush_runtime_sync: (current: number) => { calls.push(`legacy-flush:${current}`); throw new Error("活动市场必须通过共享 authority 命令入口"); },
     save: (current: number) => { calls.push(`save:${current}`); return saved; },
     end_civil_day: () => civilUpdate(),
     company_read_query: (current: number, query: unknown) => {
@@ -159,6 +160,14 @@ async function createFixture(
     market_runner_step_once: (current: number) => { bindings.step(current); publicationOrdinal += 1; },
     market_runner_end_civil: (current: number) => { calls.push(`stagedCivil:${current}`); marketRunning = false; publicationOrdinal += 1; },
     market_runner_observer_baseline: (current: number) => ({ snapshot: bindings.snapshot(current), workingOrders: [], publicationOrdinal: String(publicationOrdinal), stockCatalog: bindings.stock_catalog_view(), companyCatalog: bindings.company_catalog_view(), civilDate: bindings.civil_date(current) }),
+    market_runner_flush_runtime_sync: (current: number) => {
+      calls.push(`authority-flush:${current}`);
+      return {
+        snapshot: snapshot(3, 3), workingOrders: [{ id: 9 }], publicationOrdinal: String(publicationOrdinal),
+        latestCheckpoint: { seq: 3, settledDate: "2030-01-02" },
+        stockCatalog: bindings.stock_catalog_view(), companyCatalog: bindings.company_catalog_view(), civilDate: bindings.civil_date(current),
+      };
+    },
     market_runner_control_signal: () => 65008,
     market_runner_command_consumed: () => {},
   });
@@ -195,7 +204,7 @@ async function createFixture(
     load(url, context, nextLoad) {
       if (url.startsWith("virtual:wasm-pkg:owner-")) {
         const exports = Object.keys(bindings)
-          .map((key) => (missingWrites === true || missingWrites === "malformed") && ["propose_player_company_action", "enqueue_report_correction", "cancel_report_correction", "subscribe_rights_offering"].includes(key) ? `export const ${key} = ${missingWrites === "malformed" ? "17" : "undefined"};` : `export const ${key} = (...args) => bindings.${key}(...args);`).join("\n");
+          .map((key) => missingFlush && key === "market_runner_flush_runtime_sync" ? "export const market_runner_flush_runtime_sync = undefined;" : (missingWrites === true || missingWrites === "malformed") && ["propose_player_company_action", "enqueue_report_correction", "cancel_report_correction", "subscribe_rights_offering"].includes(key) ? `export const ${key} = ${missingWrites === "malformed" ? "17" : "undefined"};` : `export const ${key} = (...args) => bindings.${key}(...args);`).join("\n");
         return { shortCircuit: true, format: "module", source: `const bindings = globalThis[Symbol.for("stock-game-wasm-owner-tests")];\n${exports}` };
       }
       if (url.startsWith("virtual:owner-scheduler:")) return { shortCircuit: true, format: "module", source: "export class WorkerTaskScheduler { schedule(callback, delay) { return setTimeout(callback, delay); } cancel(timer) { clearTimeout(timer); } }" };
@@ -415,7 +424,10 @@ test("Worker 全部会话 caller 共用 owner，restore 完整回应先于 micro
     assert.deepEqual(f.posted.at(-1), { type: "stopped", generation: 2, requestId: 21 });
     f.send({ type: "stepOnce", generation: 2, requestId: 4 });
     assert.ok(f.calls.includes("step:9"));
-    assert.deepEqual(f.posted.at(-1), { type: "stepped", generation: 2, requestId: 4, tick: 1 });
+    const stepped = f.posted.at(-1) as Record<string, unknown> | undefined;
+    assert.deepEqual(stepped, { type: "stepped", generation: 2, requestId: 4, tick: 1, workerStepNs: stepped?.workerStepNs });
+    assert.ok(Number.isFinite(stepped?.workerStepNs) && Number.isSafeInteger(stepped?.workerStepNs) && Number(stepped.workerStepNs) >= 0,
+      "workerStepNs 必须是有限非负安全整数");
     f.posted.length = 0;
     f.send({ type: "setPausePreferences", generation: 2, requestId: 5, preferences: { pause_after_close: true, pause_before_open: false } });
     f.send({ type: "start", generation: 2, requestId: 22 });
@@ -799,22 +811,39 @@ for (const variant of ["string", "unknown", "error", "getter"] as const) {
   });
 }
 
- test("Worker 显式刷新 runtime 并回传权威基线，拒绝过期 generation", { timeout: 10000 }, async () => {
+test("Worker 显式刷新 runtime 只调用 authority 新入口并回传完整 envelope，拒绝过期 generation", { timeout: 10000 }, async () => {
   await withWorker(async f => {
     f.send({ type: "create", seed: 1n });
     f.posted.length = 0;
     const preparations = f.calls.filter(call => call === "prepare:7").length;
     f.send({ type: "flushRuntimeSync", requestId: 7, generation: 1 });
     assert.equal(f.calls.filter(call => call === "prepare:7").length, preparations, "刷新不能清除尚未消费的日终 save candidate");
-    assert.equal(f.calls.includes("flush:7"), true);
-    assert.equal(f.posted[0].type, "runtimeSyncFlushed");
-    assert.deepEqual(f.posted[0].snapshot, snapshot(0, 0));
+    assert.equal(f.calls.includes("authority-flush:7"), true);
+    assert.equal(f.calls.some(call => call.startsWith("legacy-flush:")), false, "旧 flush ABI 永远禁止触达");
+    assert.deepEqual(f.posted, [{
+      type: "runtimeSyncFlushed", requestId: 7, generation: 1,
+      publisherToken: 7, controlAddress: 65008, publicationOrdinal: "0",
+      snapshot: snapshot(3, 3), workingOrders: [{ id: 9 }],
+      latestCheckpoint: { seq: 3, settledDate: "2030-01-02" },
+      stockCatalog: [{ id: 0, code: "000812" }],
+      companyCatalog: [{ id: 0, code: "C-000812", name: "公司000812", listed_stock: 0 }],
+      civilDate: "2030-01-02",
+    }]);
     f.posted.length = 0;
     f.send({ type: "flushRuntimeSync", requestId: 8, generation: 0 });
-    assert.equal(f.calls.filter(call => call === "flush:7").length, 1);
+    assert.equal(f.calls.filter(call => call === "authority-flush:7").length, 1);
     assert.notEqual(f.posted[0].type, "runtimeSyncFlushed");
     f.send({ type: "drop" });
   });
+});
+
+test("Worker 缺少 authority flush 新导出时显式失败且不回退旧 ABI", { timeout: 10000 }, async () => {
+  await withWorker(async f => {
+    f.send({ type: "create", seed: 1n });
+    await setImmediate();
+    assert.equal(f.posted.some(message => String(message.message).includes("market_runner_flush_runtime_sync")), true, JSON.stringify(f.posted));
+    assert.equal(f.calls.some(call => call.startsWith("legacy-flush:")), false);
+  }, false, undefined, true);
 });
 
 for (const field of ["setup", "initialArchive", "seed"] as const) {

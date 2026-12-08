@@ -25,9 +25,14 @@ export async function prepareDocumentWasmRestoreCapability(documentKey: object, 
       const provenance: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(provenanceBytes));
       if (provenance === null || typeof provenance !== "object" || Array.isArray(provenance)) throw new Error("build provenance 必须为对象");
       const source = provenance as Record<string, unknown>;
-      if (Object.keys(source).sort().join(",") !== "glueSha256,kind,profile,sourceSha256,toolchain,wasmSha256" || source.kind !== "wasm-build-provenance" || source.profile !== "release"
+      const buildConfig = source.buildConfig as Record<string, unknown> | null | undefined;
+      if (Object.keys(source).sort().join(",") !== "buildConfig,glueSha256,kind,profile,sourceSha256,toolchain,wasmSha256" || source.kind !== "wasm-build-provenance" || source.profile !== "release"
         || typeof source.toolchain !== "string" || source.toolchain.trim().length === 0
-        || source.sourceSha256 !== capability.sourceSha256 || source.wasmSha256 !== capability.wasmSha256 || source.glueSha256 !== capability.glueSha256) throw new Error("build provenance 来源、profile 或 package 身份与 capability 不符；未准入 Memory");
+        || source.sourceSha256 !== capability.sourceSha256 || source.wasmSha256 !== capability.wasmSha256 || source.glueSha256 !== capability.glueSha256
+        || buildConfig === null || typeof buildConfig !== "object" || Array.isArray(buildConfig)
+        || Object.keys(buildConfig).sort().join(",") !== "panic,wasmPackNoOpt"
+        || (buildConfig.panic !== "abort" && buildConfig.panic !== "unwind")
+        || !(buildConfig.wasmPackNoOpt === null || typeof buildConfig.wasmPackNoOpt === "string")) throw new Error("build provenance 来源、profile、buildConfig 或 package 身份与 capability 不符；未准入 Memory");
       configureDocumentWasmRestoreCapabilities(documentKey, { forArchive: () => capability });
       return capability;
     })().catch((error: unknown) => { preparations.delete(documentKey); throw error; });

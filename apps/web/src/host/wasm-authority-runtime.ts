@@ -11,6 +11,7 @@ export interface MarketBindings {
   readonly market_runner_step_once: (handle: number) => void;
   readonly market_runner_end_civil: (handle: number) => void;
   readonly market_runner_observer_baseline: (handle: number) => unknown;
+  readonly market_runner_flush_runtime_sync: (handle: number) => unknown;
   readonly market_runner_control_signal: (handle: number) => number;
   readonly market_runner_command_consumed: (handle: number) => void;
 }
