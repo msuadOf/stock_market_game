@@ -5,6 +5,24 @@ import { test } from "node:test";
 const workflows = new URL("../.github/workflows/", import.meta.url);
 const workflow = (name) => readFileSync(new URL(name, workflows), "utf8");
 
+const releaseCapabilityPattern = /softprops\/action-gh-release|ncipollo\/release-action|actions\/create-release|actions\/deploy-pages|peaceiris\/actions-gh-pages|JamesIves\/github-pages-deploy-action|\bgh\s+release\b|\brelease\s+create\b|scripts\/publish-release\.mjs/i;
+const performanceForbiddenCommandPattern = /run-full-regression|smoke-(?:pages|deployment)|cargo (?:test|clippy)|pnpm[^\n]*(?: test(?::|\b)| lint\b)/;
+
+export function assertPerformancePolicy(text) {
+  const onBlock = text.match(/^on:\n((?:^  [^\n]*\n|^\n)*)/m)?.[1];
+  assert.equal(onBlock, "  workflow_dispatch:\n\n", "性能 workflow 只能由 workflow_dispatch 触发");
+  const permissionsBlock = text.match(/^permissions:\n((?:^[ \t]+[^\n]*\n|^\n)*)/m)?.[1];
+  assert.equal(permissionsBlock, "  contents: read\n\n", "性能 workflow 只能授予 contents: read");
+  assert.equal((text.match(/^[ \t]*permissions:/gm) ?? []).length, 1, "性能 workflow 不得覆盖或追加 permissions");
+  assert.doesNotMatch(text, /workflows\/ci\.yml/, "性能 workflow 不得调用 CI workflow");
+  assert.doesNotMatch(text, /\b(?:contents|pages|id-token|actions):\s*write\b|^[ \t]*permissions:\s*write-all\s*$/m, "性能 workflow 不得包含写权限");
+  assert.doesNotMatch(text, releaseCapabilityPattern, "性能 workflow 不得包含发布能力");
+  assert.doesNotMatch(text, performanceForbiddenCommandPattern, "性能 workflow 不得执行禁用的回归、测试、lint 或 smoke 命令");
+  assert.match(text, /pnpm install --frozen-lockfile/, "性能 workflow 必须保留锁定依赖安装");
+  assert.match(text, /playwright install/, "性能 workflow 必须保留 Playwright 安装");
+  assert.match(text, /node --test --test-timeout=10000/, "性能 workflow 必须保留短 Node 测试");
+}
+
 test("ordinary commits and pull requests trigger no workflow; release alone subscribes to tags", () => {
   for (const filename of readdirSync(workflows).filter((name) => name.endsWith(".yml"))) {
     const text = workflow(filename);
@@ -70,10 +88,14 @@ test("发布从标签校验直接构建十组制品，只公开本轮核验的�
   assert.match(text, /cancel-in-progress: false\s+queue: max/);
 });
 
-test("所有构建与发布入口均不执行 CI、测试、lint、Clippy 或浏览器及部署 smoke", () => {
-  for (const filename of readdirSync(workflows).filter((name) => name.endsWith(".yml") && name !== "ci.yml")) {
+test("构建与发布入口均不执行 CI、测试、lint、Clippy 或浏览器及部署 smoke", () => {
+  // CI 是开发诊断入口，LibOS 性能验收是独立的手动验收入口，均不属于构建/发布链路。
+  const nonBuildWorkflows = new Set(["ci.yml", "libos-performance.yml"]);
+  for (const filename of readdirSync(workflows).filter((name) => name.endsWith(".yml") && !nonBuildWorkflows.has(name))) {
     assert.doesNotMatch(workflow(filename), /workflows\/ci\.yml|--test(?:\b|-)|\.test\.[cm]?[jt]s|run-full-regression|smoke-(?:pages|deployment)|playwright|cargo (?:test|clippy)|pnpm[^\n]*(?: test(?::|\b)| lint\b)/, filename);
   }
+
+  assertPerformancePolicy(workflow("libos-performance.yml"));
 });
 
 test("release accepts only numeric versions or nonempty safe test suffixes", async () => {

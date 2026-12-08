@@ -2,6 +2,49 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { instrumentWindow, measuredAuthority } from "./libos-performance-window.mjs";
 
+test("Chromium CPU 汇总保留总量并按进程返回分段", async () => {
+  const { summarizeChromiumProcessCpu } = await import("./libos-performance-window.mjs");
+  assert.equal(typeof summarizeChromiumProcessCpu, "function");
+  const start = new Map([
+    [2, { type: "renderer", cpuTime: 1 }],
+    [1, { type: "browser", cpuTime: 2 }],
+  ]);
+  const end = new Map([
+    [1, { type: "browser", cpuTime: 2.25 }],
+    [2, { type: "renderer", cpuTime: 1.5 }],
+  ]);
+  assert.deepEqual(summarizeChromiumProcessCpu(start, end), {
+    cpuNs: 750_000_000,
+    cpuByProcess: [
+      { id: 1, type: "browser", deltaNs: 250_000_000 },
+      { id: 2, type: "renderer", deltaNs: 500_000_000 },
+    ],
+  });
+});
+
+test("Chromium CPU 汇总拒绝进程集合、type 或 CPU 计数异常", async () => {
+  const { summarizeChromiumProcessCpu } = await import("./libos-performance-window.mjs");
+  assert.equal(typeof summarizeChromiumProcessCpu, "function");
+  const valid = new Map([[1, { type: "browser", cpuTime: 1 }], [2, { type: "renderer", cpuTime: 1 }]]);
+  assert.throws(() => summarizeChromiumProcessCpu(valid, new Map([[1, { type: "browser", cpuTime: 2 }]])), /进程/);
+  assert.throws(() => summarizeChromiumProcessCpu(valid, new Map([[1, { type: "gpu", cpuTime: 2 }], [2, { type: "renderer", cpuTime: 2 }]])), /不可归因/);
+  assert.throws(() => summarizeChromiumProcessCpu(valid, new Map([[1, { type: "browser", cpuTime: 0.5 }], [2, { type: "renderer", cpuTime: 2 }]])), /不可归因/);
+  assert.throws(() => summarizeChromiumProcessCpu(new Map([[1, { type: "browser", cpuTime: NaN }], [2, { type: "renderer", cpuTime: 1 }]]), valid), /CPU/);
+});
+
+test("产品场景诊断用 O(1) 数组记录 state、submit、civil 耗时", async () => {
+  const { measureScenarioDiagnostic } = await import("../libos-product-parity.mjs");
+  assert.equal(typeof measureScenarioDiagnostic, "function");
+  let now = 0;
+  const diagnostics = { stateNs: [], submitNs: [], civilNs: [] };
+  const values = [];
+  for (const key of ["stateNs", "submitNs", "civilNs"]) {
+    values.push(await measureScenarioDiagnostic(() => ++now, diagnostics, key, async () => ++now));
+  }
+  assert.deepEqual(values, [2, 5, 8]);
+  assert.deepEqual(diagnostics, { stateNs: [2], submitNs: [2], civilNs: [2] });
+});
+
 test("测量窗口只含预热之后的第一交易日至日结，不含存档恢复", async () => {
   let tick = 0;
   const calls = [];

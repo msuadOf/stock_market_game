@@ -14,7 +14,59 @@ import { prepareWorkspacePaths, resolveWorkspaceRoot } from "./workspace-paths.m
 import * as regression from "./run-full-regression.mjs";
 import { discoverScriptTestFiles } from "./run-script-tests.mjs";
 
-import { createSealedFixture, resealInventory, createExternalTargetFixture } from "./full-regression-test-support.mjs";
+import { CARGO_BUILD_JOBS_ENV, createSealedFixture, resealInventory, createExternalTargetFixture, testRegressionEnv } from "./full-regression-test-support.mjs";
+
+async function verifyDefaultSealedFixtureEnvIsolation(run) {
+  const previous = process.env[CARGO_BUILD_JOBS_ENV];
+  let fixture;
+  try {
+    process.env[CARGO_BUILD_JOBS_ENV] = "32";
+    const isolatedEnv = testRegressionEnv();
+    assert.equal(Object.hasOwn(isolatedEnv, CARGO_BUILD_JOBS_ENV), false);
+    assert.equal(process.env[CARGO_BUILD_JOBS_ENV], "32");
+    let runCount = 0;
+    fixture = await createSealedFixture({
+      buildOptions: {
+        run: async (options, buildStdout) => {
+          runCount += 1;
+          assert.equal(options.env[CARGO_BUILD_JOBS_ENV], undefined);
+          if (run) return run(options, buildStdout);
+          return { stdout: buildStdout, stderr: "" };
+        },
+      },
+    });
+    assert.equal(runCount, 1);
+    assert.equal(process.env[CARGO_BUILD_JOBS_ENV], "32");
+  } finally {
+    try {
+      if (fixture) await fixture.cleanup();
+    } finally {
+      if (previous === undefined) delete process.env[CARGO_BUILD_JOBS_ENV];
+      else process.env[CARGO_BUILD_JOBS_ENV] = previous;
+    }
+  }
+}
+
+it("默认 sealed fixture 不继承进程的 Cargo build jobs 配置", { timeout: 10000 }, async () => {
+  await verifyDefaultSealedFixtureEnvIsolation();
+});
+
+it("sealed fixture 构造失败时恢复进程的 Cargo build jobs 配置并清理 artifact", { timeout: 10000 }, async () => {
+  const previous = process.env[CARGO_BUILD_JOBS_ENV];
+  let artifact;
+  try {
+    await assert.rejects(verifyDefaultSealedFixtureEnvIsolation(async (_options, buildStdout) => {
+      artifact = JSON.parse(buildStdout).executable;
+      throw new Error("注入 sealed fixture 构造失败");
+    }), /注入 sealed fixture 构造失败/);
+    assert.equal(process.env[CARGO_BUILD_JOBS_ENV], previous);
+    await assert.rejects(readFile(artifact), { code: "ENOENT" });
+  } finally {
+    if (previous === undefined) delete process.env[CARGO_BUILD_JOBS_ENV];
+    else process.env[CARGO_BUILD_JOBS_ENV] = previous;
+    if (artifact) await rm(artifact, { force: true });
+  }
+});
 
 it("并发类型导出使用独立目录", { timeout: 10000 }, async () => {
   const calls = [];
@@ -103,6 +155,8 @@ it("executes sealed prebuilt test binaries, then preserves doctests and 10-secon
     assert.equal(longValidation.env.RAYON_NUM_THREADS, undefined);
     assert.equal(calls.filter((call) => call.command === "cargo" && call.args.includes("--doc")).length, 1);
     const doctest = calls.find((call) => call.command === "cargo" && call.args.includes("--doc"));
+    assert.equal(doctest.env.CARGO_BUILD_JOBS, "1");
+    assert.equal(doctest.args.at(-1), "--test-threads=1");
     assert.equal(doctest.timeoutMs, 300_000 - doctest.calledAt);
     assert.deepEqual(webBatches.map(([index, count]) => [index, count]), [[12, 13], ...Array.from({ length: 12 }, (_, index) => [index, 13])]);
     assert.ok(webBatches.every(([, , remaining]) => remaining > 0 && remaining <= 300_000));
@@ -153,13 +207,13 @@ it("TypeScript 批次失败时不启动并行执行线", { timeout: 10000 }, asy
 });
 
 it("第九个 Web 批次失败立即终止后续测试并服从共享剩余期限", async () => {
-  const fixture = await createSealedFixture();
+  const fixture = await createSealedFixture({ buildOptions: { cpuCount: 8, baseEnv: testRegressionEnv() } });
   let nowMs = 0;
   const timeouts = [];
   let scriptsCalled = false;
   try {
     await assert.rejects(executeFullRegression({
-      inventoryPath: fixture.inventoryPath, cpuCount: 8, now: () => nowMs,
+      inventoryPath: fixture.inventoryPath, cpuCount: 8, baseEnv: testRegressionEnv(), now: () => nowMs,
       collectFingerprint: async () => fixture.fingerprint,
       runScripts: async () => { scriptsCalled = true; },
       runWeb: async ({ remainingMs }) => {
@@ -427,11 +481,12 @@ it("canonical 长验过滤名必须与 Rust 测试源的真实用例一致，防
 });
 
 it("长验过滤命中 0 条用例时必须显式报错，不允许空集静默绿", async () => {
-  const fixture = await createSealedFixture();
+  const fixture = await createSealedFixture({ buildOptions: { cpuCount: 1, baseEnv: testRegressionEnv() } });
   let ordinaryExecutions = 0;
   try {
     await assert.rejects(executeFullRegression({
       cpuCount: 1,
+      baseEnv: testRegressionEnv(),
       inventoryPath: fixture.inventoryPath,
       collectFingerprint: async () => fixture.fingerprint,
       runScripts: async () => ({ file_count: 0 }),

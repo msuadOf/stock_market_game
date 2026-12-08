@@ -741,6 +741,45 @@ describe("模拟验收 capture 契约", () => {
     assert.equal(parentEntries.some((name) => name.startsWith(`${path.basename(outputDir)}.`) && name.endsWith(".tmp")), false);
   });
 
+  it("calls the injected source fingerprint collector before and after fixture preparation", async () => {
+    const outputDir = await newTempDir();
+    const digest = "d".repeat(64);
+    let collectorCalls = 0;
+    const manifest = await captureAfter({
+      outputDir,
+      exec: fakeSimulationExec(),
+      repoRoot: "D:/repo",
+      primaryNaturalDays: 1,
+      crossYearNaturalDays: 1,
+      batchSize: 1,
+      collectSourceFingerprint: async () => {
+        collectorCalls += 1;
+        return { digest };
+      },
+    });
+    assert.equal(collectorCalls, 2);
+    assert.equal(manifest.primary.source_fingerprint.digest, digest);
+  });
+
+  it("rejects an injected source fingerprint collector whose post-build digest changes", async () => {
+    const outputDir = await newTempDir();
+    const digests = ["e".repeat(64), "f".repeat(64)];
+    let collectorCalls = 0;
+    await assert.rejects(
+      captureAfter({
+        outputDir,
+        exec: fakeSimulationExec(),
+        repoRoot: "D:/repo",
+        primaryNaturalDays: 1,
+        crossYearNaturalDays: 1,
+        batchSize: 1,
+        collectSourceFingerprint: async () => ({ digest: digests[collectorCalls++] }),
+      }),
+      /source fingerprint changed while preparing/,
+    );
+    assert.equal(collectorCalls, 2);
+  });
+
   it("binds the prebuilt binary to the exact source fingerprint and rejects a stale binary", async () => {
     const outputDir = await newTempDir();
     const accepted = await captureAfter({
@@ -1430,8 +1469,12 @@ describe("模拟验收 capture 契约", () => {
       batchSize: MATRIX_SEEDS.length + CROSS_YEAR_SEEDS.length + 1,
     });
     assert.equal(sensitivity.incomplete, true);
-    assert.equal(sensitivity.dimensions[0].report.complete, true);
-    assert.equal(sensitivity.dimensions.find((dimension) => dimension.dimension === "behavior" && dimension.multiplier === 2).report.complete, false);
+    const reportsByMultipliers = new Map(sensitivity.dimensions.map((dimension) => [JSON.stringify(dimension.report.multipliers), dimension.report]));
+    const uniqueReports = [...reportsByMultipliers.values()];
+    assert.equal(uniqueReports.length, 7, "九个 sensitivity 维度去重后必须恰有七个唯一矩阵");
+    assert.equal(uniqueReports.filter((report) => report.complete).length, 1, "恰有一个唯一矩阵在预算耗尽前完成");
+    assert.equal(uniqueReports.filter((report) => !report.complete).length, 6);
+    assert.equal(uniqueReports.reduce((total, report) => total + report.runs.length, 0), 16, "预算只允许完成 16 个 canonical seed");
     await assert.rejects(readFile(path.join(outputDir, "sensitivity", "manifest.json"), "utf8"), /ENOENT/);
   });
 

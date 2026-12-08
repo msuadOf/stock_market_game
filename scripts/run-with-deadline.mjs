@@ -35,19 +35,55 @@ function checkCleanupBudget(deadline, now) {
   if (now() >= cleanupDeadline(deadline)) throw new Error("owned process tree exit was not confirmed within the cleanup deadline");
 }
 
-async function processIdentity(pid, deadline, now) {
+export function createTokenScanController({ cleanup }) {
+  if (typeof cleanup !== "function") throw new Error("token scan cleanup must be a function");
+  let completedScans = 0;
+  let matchedToken = false;
+  let tokenRelevantChange = false;
+  let previousProcesses = new Set();
+  return {
+    selectCandidates(identities) {
+      const current = new Set(identities);
+      const candidates = completedScans < 2
+        ? [...current]
+        : [...current].filter((identity) => !previousProcesses.has(identity));
+      previousProcesses = current;
+      return candidates;
+    },
+    markEnvironment(environment, environmentKey) {
+      if (!environment.toString().split("\0").includes(`${environmentKey}=owned`)) return;
+      matchedToken = true;
+      if (completedScans > 2) tokenRelevantChange = true;
+    },
+    async run(record) {
+      do {
+        matchedToken = false;
+        tokenRelevantChange = false;
+        await cleanup(record);
+        completedScans += 1;
+      } while (completedScans < 2 || matchedToken || tokenRelevantChange);
+    },
+  };
+}
+
+async function processIdentity(pid, deadline, now, readStat = readFile) {
   checkCleanupBudget(deadline, now);
   try {
-    const stat = await readFile(`/proc/${pid}/stat`, "utf8");
+    const stat = await readStat(`/proc/${pid}/stat`, "utf8");
     checkCleanupBudget(deadline, now);
     const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
     if (fields.length < 20 || !/^\d+$/.test(fields[19])) throw new Error(`cannot confirm process ${pid}: malformed stat identity`);
     return { pid, ppid: Number(fields[1]), group: Number(fields[2]), state: fields[0], birth: fields[19] };
   } catch (error) {
-    if (error.code === "ENOENT" || error.code === "ESRCH") return undefined;
+    if (error.code === "ENOENT" || error.code === "ESRCH") {
+      checkCleanupBudget(deadline, now);
+      return undefined;
+    }
     throw error;
   }
 }
+
+export const readProcessIdentity = processIdentity;
 
 async function inBatches(values, action, deadline, now) {
   checkCleanupBudget(deadline, now);
@@ -242,13 +278,16 @@ function posixProcesses(deadline, now) {
   });
 }
 
-export function runBoundedCommand({ command, args = [], timeoutMs, cwd = process.cwd(), env = process.env, spawnProcess = spawn, terminateProcessTree = terminateTree, captureOutput = false, onStdout, onStderr, signal, cleanupReserveMs = Math.min(COMMAND_CLEANUP_RESERVE_MAX_MS, Math.max(1, Math.floor(timeoutMs / 5))) }) {
+export function runBoundedCommand({ command, args = [], timeoutMs, cwd = process.cwd(), env = process.env, spawnProcess = spawn, terminateProcessTree = terminateTree, processTreePolicy = "owned", captureOutput = false, onStdout, onStderr, signal, cleanupReserveMs = Math.min(COMMAND_CLEANUP_RESERVE_MAX_MS, Math.max(1, Math.floor(timeoutMs / 5))) }) {
   if (typeof command !== "string" || command.length === 0) throw new Error("deadline command must be non-empty");
   if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > LONG_VALIDATION_MAX_MS) {
     throw new Error(`bounded command deadline must be within ${LONG_VALIDATION_MAX_MS}ms; got ${timeoutMs}`);
   }
   if (!Number.isInteger(cleanupReserveMs) || cleanupReserveMs <= 0 || cleanupReserveMs >= timeoutMs) {
     throw new Error(`bounded command cleanup reserve must be a positive integer smaller than ${timeoutMs}ms; got ${cleanupReserveMs}`);
+  }
+  if (processTreePolicy !== "owned" && processTreePolicy !== "direct") {
+    throw new Error(`processTreePolicy must be owned or direct; got ${String(processTreePolicy)}`);
   }
   if ((onStdout !== undefined || onStderr !== undefined) && !captureOutput) {
     throw new Error("bounded command output callbacks require captureOutput");
@@ -257,7 +296,7 @@ export function runBoundedCommand({ command, args = [], timeoutMs, cwd = process
   if (onStderr !== undefined && typeof onStderr !== "function") throw new Error("onStderr must be a function");
   if (signal?.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error(`bounded command ${command} was aborted before start`));
   if (typeof terminateProcessTree !== "function") throw new Error("terminateProcessTree must be a function");
-  return new BoundedCommandRun({ command, args, timeoutMs, cwd, env, spawnProcess, terminateProcessTree, captureOutput, onStdout, onStderr, signal, cleanupReserveMs }).start();
+  return new BoundedCommandRun({ command, args, timeoutMs, cwd, env, spawnProcess, terminateProcessTree, processTreePolicy, captureOutput, onStdout, onStderr, signal, cleanupReserveMs }).start();
 }
 
 class BoundedCommandRun {
@@ -275,6 +314,8 @@ class BoundedCommandRun {
   #abortListener;
   #detached;
   #termination;
+  #terminationState = "not-started";
+  #closeSeen = false;
   #terminationError;
   #deadline;
   #executionDeadline;
@@ -293,12 +334,12 @@ class BoundedCommandRun {
     return new Promise((resolve, reject) => {
       this.#resolve = resolve;
       this.#reject = reject;
-      const { command, args, cwd, env, spawnProcess, captureOutput, timeoutMs, cleanupReserveMs, signal } = this.#options;
+      const { command, args, cwd, env, spawnProcess, processTreePolicy, captureOutput, timeoutMs, cleanupReserveMs, signal } = this.#options;
       this.#deadline = performance.now() + timeoutMs;
       this.#executionDeadline = this.#deadline - cleanupReserveMs;
       this.#detached = process.platform !== "win32" && env.STOCK_GAME_DEADLINE_GROUP !== "owned";
       // 每层使用独立环境项，嵌套命令仍继承外层归属；不依赖 root 存活或 PGID。
-      this.#cleanupToken = process.platform === "linux" && spawnProcess === spawn && this.#options.terminateProcessTree === terminateTree
+      this.#cleanupToken = process.platform === "linux" && processTreePolicy === "owned" && spawnProcess === spawn && this.#options.terminateProcessTree === terminateTree
         ? `STOCK_GAME_COMMAND_TOKEN_${randomUUID().replaceAll("-", "")}` : undefined;
       this.#child = spawnProcess(command, args, {
         cwd,
@@ -307,7 +348,7 @@ class BoundedCommandRun {
         windowsHide: true,
         detached: this.#detached,
       });
-      if (process.platform === "linux" && this.#child instanceof ChildProcess && this.#child.pid !== undefined) {
+      if (process.platform === "linux" && processTreePolicy === "owned" && this.#child instanceof ChildProcess && this.#child.pid !== undefined) {
         // 活 handle 时预先绑定 birth；退出后不能把裸 PID 的新一代认作 owned。
         this.#rootIdentity = processIdentity(this.#child.pid, this.#deadline, () => performance.now())
           .then((identity) => ({ identity: this.#child.exitCode === null && this.#child.signalCode === null ? identity : undefined }),
@@ -334,7 +375,11 @@ class BoundedCommandRun {
         }
       }, Math.max(0, this.#deadline - finalSignalReserve - performance.now()));
       this.#hardTimer = setTimeout(() => this.#settleOnce(() => {
-        const cutoff = new Error(`bounded command reached its final cleanup cutoff within the total ${timeoutMs}ms deadline; process tree termination remains unconfirmed; close did not settle within the ${cleanupReserveMs}ms cleanup reserve`);
+        const termination = this.#options.processTreePolicy === "direct" ? "direct child termination" : "process tree termination";
+        const settlement = this.#closeSeen && this.#terminationState !== "resolved"
+          ? `direct child close was observed; ${termination} remains unconfirmed; cleanup settlement did not complete`
+          : `${termination} remains unconfirmed; close did not settle`;
+        const cutoff = new Error(`bounded command reached its final cleanup cutoff within the total ${timeoutMs}ms deadline; ${settlement} within the ${cleanupReserveMs}ms cleanup reserve`);
         const original = this.#commandFailure(this.#recordedExit?.code, this.#recordedExit?.signal, false);
         reject(original === undefined ? cutoff : new AggregateError([original, cutoff], `${original.message}; ${cutoff.message}`));
       }), Math.max(0, this.#deadline - finalReturnReserve - performance.now()));
@@ -367,7 +412,14 @@ class BoundedCommandRun {
 
   #terminate() {
     if (this.#termination !== undefined) return;
+    this.#terminationState = "pending";
     this.#termination = Promise.resolve().then(async () => {
+      if (this.#options.processTreePolicy === "direct") {
+        if (this.#child instanceof ChildProcess && this.#child.exitCode === null && this.#child.signalCode === null) {
+          this.#child.kill("SIGKILL");
+        }
+        return;
+      }
       if (this.#options.terminateProcessTree === terminateTree) {
         if (this.#cleanupToken !== undefined) {
           // 复用既有 token 夹验：先确认同 birth 内两次 environ，再按身份清理并确认终态。
@@ -376,14 +428,10 @@ class BoundedCommandRun {
           const total = Number(process.hrtime.bigint()) / 1e6 + Math.max(0, this.#deadline - performance.now());
           const supervisorStat = readFileSync("/proc/self/stat", "utf8");
           const supervisorBirth = BigInt(supervisorStat.slice(supervisorStat.lastIndexOf(")") + 2).split(" ")[19]);
-          let matchedToken = false;
-          let previousProcesses;
-          let newProcessIdentity = true;
           const cleanup = createCompletionCleanup(this.#child.pid, {
             environmentKey: this.#cleanupToken,
             listProcesses: async () => {
               const entries = await readdir("/proc");
-              const candidates = [];
               const identities = new Set();
               for (let index = 0; index < entries.length; index += 1) {
                 checkCleanupBudget(this.#deadline, () => performance.now());
@@ -394,15 +442,12 @@ class BoundedCommandRun {
                   const fields = raw.slice(raw.lastIndexOf(")") + 2).split(" ");
                   // 新 token 只经 spawn 环境向后代继承，早于监督器出生的进程不可能属于本次命令。
                   if (BigInt(fields[19]) >= supervisorBirth && fields[0] !== "Z" && fields[0] !== "X") {
-                    candidates.push(pid);
                     identities.add(`${pid}:${fields[19]}`);
                   }
                 } catch (error) { if (error.code !== "ENOENT" && error.code !== "ESRCH") throw error; }
                 if (index % 64 === 63) await new Promise((resolve) => setImmediate(resolve));
               }
-              newProcessIdentity = previousProcesses === undefined || [...identities].some((identity) => !previousProcesses.has(identity));
-              previousProcesses = identities;
-              return candidates;
+              return tokenScan.selectCandidates(identities).map((identity) => identity.split(":")[0]);
             },
             // 全表先排除已无可执行实体的 Z/X；既有分批器每 32 项让出事件循环。
             // 避免对大量 zombie 先读 environ，再以权限错误重复读取 stat/statm。
@@ -410,7 +455,7 @@ class BoundedCommandRun {
               const raw = readFileSync(`/proc/${pid}/stat`, "utf8");
               const state = raw.slice(raw.lastIndexOf(")") + 2).split(" ")[0];
               const environment = state === "Z" || state === "X" ? Buffer.alloc(0) : readFileSync(`/proc/${pid}/environ`);
-              if (environment.toString().split("\0").includes(`${this.#cleanupToken}=owned`)) matchedToken = true;
+              tokenScan.markEnvironment(environment, this.#cleanupToken);
               return environment;
             },
             readProcessStat: (pid) => readFileSync(`/proc/${pid}/stat`, "utf8"),
@@ -428,14 +473,8 @@ class BoundedCommandRun {
               }
             },
           });
-          const cleanTokens = async () => {
-            do {
-              matchedToken = false;
-              await cleanup({ token: "owned", pid: this.#child.pid, total });
-              // 快照中的父进程可能在读取 token 前 fork 并退出；新身份也必须继续扫描。
-              // 持续产生进程时仍受原共享 deadline 限制，不能假称清理完成。
-            } while (matchedToken || newProcessIdentity);
-          };
+          const tokenScan = createTokenScanController({ cleanup });
+          const cleanTokens = () => tokenScan.run({ token: "owned", pid: this.#child.pid, total });
           const cleanRoot = async () => {
             if (this.#child.exitCode === null && this.#child.signalCode === null && this.#rootIdentity !== undefined) {
               const observed = await this.#rootIdentity;
@@ -457,7 +496,10 @@ class BoundedCommandRun {
       }
       // 自定义 hook 的第三参保留原 Date 绝对时间契约，不能把 monotonic 域冒充给它。
       return this.#options.terminateProcessTree(this.#child, this.#detached, Date.now() + Math.max(0, this.#deadline - performance.now()));
-    }).catch((error) => {
+    }).then(() => {
+      this.#terminationState = "resolved";
+    }, (error) => {
+      this.#terminationState = "failed";
       this.#recordTerminationError(error);
     });
   }
@@ -474,6 +516,7 @@ class BoundedCommandRun {
   }
 
   #onClose(code, signal) {
+    this.#closeSeen = true;
     this.#recordedExit = { code, signal };
     // close 可能先于已经逾期的 timer 被派发；成功也必须复核真实预算。
     if (performance.now() >= this.#executionDeadline) this.#timedOut = true;
@@ -488,6 +531,7 @@ class BoundedCommandRun {
 
   #commandFailure(code, signal, includeTimeout = true) {
     const { command, timeoutMs, captureOutput } = this.#options;
+    const termination = this.#options.processTreePolicy === "direct" ? "direct child termination" : "process tree termination";
     let failure;
     if (this.#outputCallbackError !== undefined) {
       failure = this.#outputCallbackError;
@@ -498,11 +542,11 @@ class BoundedCommandRun {
       failure = new Error(`bounded command exited with ${code ?? `signal ${signal}`}${detail}`);
     }
     if (includeTimeout && this.#timedOut) {
-      const timeoutFailure = new Error(`bounded command exhausted its execution budget within the total ${timeoutMs}ms deadline; process tree termination was requested and direct child close confirmed`);
+      const timeoutFailure = new Error(`bounded command exhausted its execution budget within the total ${timeoutMs}ms deadline; ${termination} was requested and direct child close confirmed`);
       failure = failure === undefined ? timeoutFailure : new AggregateError([failure, timeoutFailure], `${failure.message}; ${timeoutFailure.message}`);
     }
     if (this.#terminationError !== undefined) {
-      const cleanupFailure = new Error(`bounded command process tree termination remains unconfirmed: ${this.#terminationError.message}`, { cause: this.#terminationError });
+      const cleanupFailure = new Error(`bounded command ${termination} remains unconfirmed: ${this.#terminationError.message}`, { cause: this.#terminationError });
       failure = failure === undefined ? cleanupFailure : new AggregateError([failure, cleanupFailure], `${failure.message}; ${cleanupFailure.message}`);
     }
     return failure;
