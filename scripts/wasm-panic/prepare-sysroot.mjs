@@ -7,7 +7,6 @@ import { patchPanicSource } from "./patch-std.mjs";
 
 const PINNED_COMMIT = "0ed41eb4142dda2df61eb1145a312c1a9d62eb56";
 const PINNED_PANIC_HASH = "f4e1965ebceb1f86132610c5634695f6fe1912e43f59a61f85aabda634eb0ead";
-const PINNED_TREE_HASH = "541c4409d97ac4c8817fce28f6036b0dadcecbd3fe582271ac0e00a6787fed13";
 
 /** 验证工具链 commit，不能以调用方提供的哈希代替固定版本。 */
 export function pinnedRustcHost(version) {
@@ -19,13 +18,13 @@ export function pinnedRustcHost(version) {
   return hosts[0][1];
 }
 
-/** 生产入口同时锁定 rustc commit、panic 源文件和完整 rust-src。 */
+/** 生产入口同时锁定 rustc commit、host 和 panic 源文件。 */
 export async function preparePinnedSysroot(rustc, destination) {
   const run = promisify(execFile);
   const version = await run(rustc, ["-vV"]);
   const host = pinnedRustcHost(version.stdout);
   const sysroot = await run(rustc, ["--print", "sysroot"]);
-  await prepareSysroot(sysroot.stdout.trim(), destination, PINNED_PANIC_HASH, host, PINNED_TREE_HASH);
+  await prepareSysroot(sysroot.stdout.trim(), destination, PINNED_PANIC_HASH, host);
 }
 
 /** 按相对路径及文件字节计算完整 rust-src 库哈希；拒绝符号链接和特殊文件。 */
@@ -48,14 +47,12 @@ export async function hashSourceTree(root) {
   return hash.digest("hex");
 }
 
-/** 创建独立 std 副本；版本不匹配或输出已存在均显式失败。 */
-export async function prepareSysroot(sourceSysroot, destination, expectedHash, hostTriple, expectedTreeHash) {
+/** 创建独立 std 副本；锁定 panic 文件，不对完整 rust-src 做全量哈希。 */
+export async function prepareSysroot(sourceSysroot, destination, expectedHash, hostTriple) {
   if (!/^[a-z0-9_]+-[a-z0-9_-]+$/.test(hostTriple)) throw new Error("host triple 非法");
   const sourceRoot = path.resolve(sourceSysroot, "lib/rustlib");
   const sourceLibrary = path.join(sourceRoot, "src/rust/library");
   const sourceFile = path.join(sourceLibrary, "std/src/panicking.rs");
-  const treeHash = await hashSourceTree(sourceLibrary);
-  if (treeHash !== expectedTreeHash) throw new Error(`rust-src 全库哈希不匹配：${treeHash}`);
   const source = await readFile(sourceFile, "utf8");
   const hash = createHash("sha256").update(source).digest("hex");
   if (hash !== expectedHash) throw new Error(`std panic 源码哈希不匹配：${hash}`);

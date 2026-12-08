@@ -23,10 +23,15 @@ async function fixture(run) {
 }
 
 const command = (root, outDir) => ({ command: "wasm-pack", args: ["build", "apps/web-wasm", "--target", "web", "--release", "--out-dir", outDir], cwd: root, env: { CARGO_BUILD_JOBS: "4", RUSTUP_TOOLCHAIN: "nightly-2026-09-05" } });
-const api = () => import("./wasm-pack-build.mjs");
+const bindgenIdentity = (root) => ({ name: "wasm-bindgen", version: "wasm-bindgen 0.2.122", executable: path.join(root, "cache/wasm-bindgen-c97badb92cad7f7c/wasm-bindgen"), executableSha256: "a".repeat(64) });
+const resolveBindgenFixture = (root) => async () => bindgenIdentity(root);
+const api = async () => {
+  const implementation = await import("./wasm-pack-build.mjs");
+  return { ...implementation, executeWasmPackBuild: (root, command, runner, resolveWasmBindgen = resolveBindgenFixture(root)) => implementation.executeWasmPackBuild(root, command, runner, resolveWasmBindgen) };
+};
 
 function wasmPackageFixture(omit) {
-  const names = ["prepare_session_replacement", "fence_session_replacement", "commit_session_replacement", "market_publisher_bind", "market_publisher_hold", "market_publisher_start", "market_publisher_flushed", "market_archive_attach", "market_archive_detach", "market_archive_latest", "market_archive_receipt", "market_archive_failed", "market_archive_finish", "market_archive_tombstone", "market_archive_bind_tombstone", "market_archive_signal", "market_archive_take", "market_archive_write_result", "market_archive_release", "restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "world_runtime_abi_version", "init_wasm_wait", "wasm_wait_abort_layout", "shutdown_session", "start_wasm_reclaimer", "close_wasm_reclaimer", "wasm_tombstone_bind_ingress", "wasm_tombstone_bind_publisher", "market_publisher_signal", "market_publisher_take", "market_publisher_resume", "market_publisher_ack", "market_publisher_release", "market_runner_enable", "market_runner_set_running", "market_runner_set_speed", "market_runner_set_pause", "market_runner_turn", "market_runner_speed_metrics", "market_runner_step_once", "market_runner_end_civil", "market_runner_observer_baseline", "market_runner_control_signal", "market_runner_command_consumed", "wasm_tombstone_init_primary", "wasm_wait_death_layout"].filter((name) => name !== omit);
+  const names = ["prepare_session_replacement", "fence_session_replacement", "commit_session_replacement", "market_publisher_bind", "market_publisher_hold", "market_publisher_start", "market_publisher_flushed", "market_archive_attach", "market_archive_detach", "market_archive_latest", "market_archive_receipt", "market_archive_failed", "market_archive_finish", "market_archive_tombstone", "market_archive_bind_tombstone", "market_archive_signal", "market_archive_take", "market_archive_write_result", "market_archive_release", "restore_json", "facade_slot_init_for_restore_json", "restore_prepared", "clear_prepared_restore", "world_runtime_abi_version", "init_wasm_wait", "wasm_wait_abort_layout", "shutdown_session", "start_wasm_reclaimer", "close_wasm_reclaimer", "wasm_tombstone_bind_ingress", "wasm_tombstone_bind_publisher", "market_publisher_signal", "market_publisher_take", "market_publisher_resume", "market_publisher_ack", "market_publisher_release", "market_runner_enable", "market_runner_set_running", "market_runner_set_speed", "market_runner_set_pause", "market_runner_turn", "market_runner_speed_metrics", "market_runner_step_once", "market_runner_flush_runtime_sync", "market_runner_end_civil", "market_runner_observer_baseline", "market_runner_control_signal", "market_runner_command_consumed", "wasm_tombstone_init_primary", "wasm_wait_death_layout"].filter((name) => name !== omit);
   const uleb = (value) => { const bytes = []; do { let byte = value & 0x7f; value >>>= 7; if (value !== 0) byte |= 0x80; bytes.push(byte); } while (value !== 0); return bytes; };
   const section = (id, payload) => [id, ...uleb(payload.length), ...payload];
   const type = section(1, [1, 0x60, 0, 0]);
@@ -43,6 +48,83 @@ test("锁文件与固定 CLI 版本不符时终止构建", async () => fixture(a
   await assert.rejects(executeWasmPackBuild(root, command(root, "pkg"), assert.fail), /exact wasm-bindgen/);
 }));
 
+test("wasm-pack 默认注入 no-install，并将锁定的 wasm-bindgen 目录前置到 PATH", { timeout: 10000 }, async () => fixture(async (root) => {
+  const { executeWasmPackBuild } = await api();
+  const build = command(root, path.join(root, "safe/wasm/pkg"));
+  const originalPath = ["/original/bin", "/usr/bin"].join(path.delimiter);
+  build.env.PATH = originalPath;
+  build.args.push("--features", "simulation-diagnostics");
+  const identity = bindgenIdentity(root);
+  let resolverCalls = 0;
+  let runnerCalls = 0;
+  await executeWasmPackBuild(root, build, async (received) => {
+    runnerCalls += 1;
+    assert.equal(received, build);
+    assert.deepEqual(received.args.slice(0, 4), ["build", "--mode", "no-install", "apps/web-wasm"]);
+    assert.ok(received.args.indexOf("--mode") < received.args.indexOf("--features"));
+    assert.equal(received.args.filter((arg) => arg === "--mode").length, 1);
+    assert.equal(received.env.WASM_BINDGEN, identity.executable);
+    assert.equal(received.env.PATH, `${path.dirname(identity.executable)}${path.delimiter}${originalPath}`);
+  }, async (environment) => {
+    resolverCalls += 1;
+    assert.equal(environment.PATH, originalPath);
+    return identity;
+  });
+  assert.equal(resolverCalls, 1);
+  assert.equal(runnerCalls, 1);
+}));
+
+for (const modeArgs of [["--mode", "no-install"], ["--mode=no-install"]]) {
+  test(`wasm-pack 接受调用方已有的 ${modeArgs.join(" ")} 且不重复注入`, { timeout: 10000 }, async () => fixture(async (root) => {
+    const { executeWasmPackBuild } = await api();
+    const build = command(root, path.join(root, "safe/wasm/pkg"));
+    build.args.push(...modeArgs, "--features", "simulation-diagnostics");
+    await executeWasmPackBuild(root, build, async (received) => {
+      assert.equal(received.args.filter((arg) => arg === "--mode" || arg === "--mode=no-install").length, 1);
+      assert.ok(received.args.indexOf("--mode") < received.args.indexOf("--features"));
+      assert.equal(received.args[received.args.indexOf("--mode") + 1], "no-install");
+    });
+  }));
+}
+
+for (const modeArgs of [["--mode", "normal"], ["--mode=normal"], ["--mode"]]) {
+  test(`wasm-pack 显式拒绝冲突或缺失的 mode：${modeArgs.join(" ")}`, { timeout: 10000 }, async () => fixture(async (root) => {
+    const { executeWasmPackBuild } = await api();
+    const build = command(root, path.join(root, "safe/wasm/pkg"));
+    build.args.push(...modeArgs);
+    let resolverCalls = 0;
+    let runnerCalls = 0;
+    await assert.rejects(executeWasmPackBuild(root, build, async () => { runnerCalls += 1; }, async () => {
+      resolverCalls += 1;
+      return bindgenIdentity(root);
+    }), /--mode.*no-install/);
+    assert.equal(resolverCalls, 0);
+    assert.equal(runnerCalls, 0);
+  }));
+}
+
+test("wasm-bindgen resolver 失败时不调用构建", { timeout: 10000 }, async () => fixture(async (root) => {
+  const { executeWasmPackBuild } = await api();
+  const failure = new Error("resolver fixture failed");
+  let runnerCalls = 0;
+  await assert.rejects(executeWasmPackBuild(root, command(root, path.join(root, "safe/wasm/pkg")), async () => { runnerCalls += 1; }, async () => { throw failure; }), (error) => error === failure);
+  assert.equal(runnerCalls, 0);
+}));
+
+for (const invalid of [
+  { ...bindgenIdentity("/fixture"), version: "wasm-bindgen 0.2.121" },
+  { ...bindgenIdentity("/fixture"), executable: "relative/wasm-bindgen" },
+  { ...bindgenIdentity("/fixture"), executableSha256: "not-a-sha256" },
+  { ...bindgenIdentity("/fixture"), name: "other-tool" },
+]) {
+  test(`wasm-pack 拒绝无效 resolver 身份：${invalid.name}/${invalid.version}/${invalid.executable}`, { timeout: 10000 }, async () => fixture(async (root) => {
+    const { executeWasmPackBuild } = await api();
+    let runnerCalls = 0;
+    await assert.rejects(executeWasmPackBuild(root, command(root, path.join(root, "safe/wasm/pkg")), async () => { runnerCalls += 1; }, async () => invalid), /wasm-bindgen/);
+    assert.equal(runnerCalls, 0);
+  }));
+}
+
 test("成功的默认 release wasm-pack 构建生成精确绑定实际 pkg bytes 的共享 metadata", { timeout: 10000 }, async () => fixture(async (root) => {
   const { executeWasmPackBuild } = await api();
   const outDir = path.join(root, "safe/wasm/pkg");
@@ -58,7 +140,9 @@ test("成功的默认 release wasm-pack 构建生成精确绑定实际 pkg bytes
   const capabilityBytes = await readFile(path.join(outDir, "verified-restore-capability.json"));
   const provenance = JSON.parse(provenanceBytes);
   const capability = JSON.parse(capabilityBytes);
-  assert.deepEqual(Object.keys(provenance), ["kind", "sourceSha256", "wasmSha256", "glueSha256", "profile", "toolchain"]);
+  assert.deepEqual(Object.keys(provenance), ["kind", "sourceSha256", "wasmSha256", "glueSha256", "profile", "toolchain", "buildConfig"]);
+  // 显式 abort/1 的 producer 行为见 scripts/wasm-package-capability.test.mjs:153 的「producer 显式记录 command.env 的 panic 与 no-opt 配置」。
+  assert.deepEqual(provenance.buildConfig, { panic: "unwind", wasmPackNoOpt: null });
   assert.deepEqual(Object.keys(capability), ["kind", "wasmSha256", "glueSha256", "sourceSha256", "buildManifestSha256", "exports"]);
   assert.equal(provenance.kind, "wasm-build-provenance");
   assert.equal(provenance.profile, "release");
@@ -72,7 +156,7 @@ test("成功的默认 release wasm-pack 构建生成精确绑定实际 pkg bytes
   assert.ok(capabilityBytes.toString("utf8").endsWith("\n"));
 }));
 
-for (const missing of ["wasm_wait_death_layout", "wasm_tombstone_init_primary", "wasm_tombstone_bind_ingress"]) {
+for (const missing of ["wasm_wait_death_layout", "wasm_tombstone_init_primary", "wasm_tombstone_bind_ingress", "market_runner_flush_runtime_sync"]) {
   test(`release 缺少必需的 World 导出 ${missing} 时拒绝发布 metadata`, { timeout: 10000 }, async () => fixture(async (root) => {
     const { executeWasmPackBuild } = await api();
     const outDir = path.join(root, "safe/wasm/pkg");

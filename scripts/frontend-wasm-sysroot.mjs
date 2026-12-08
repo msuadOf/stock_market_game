@@ -31,7 +31,9 @@ export async function withFrontendWasmSysroot(command, run, { tempRoot = tmpdir(
     await prepare(rustc, sysroot);
     const wrapper = path.join(temporary, host === "win32" || host === "windows" ? "rustc-wrapper.exe" : "rustc-wrapper");
     await compile(rustc, [path.join(import.meta.dirname, "wasm-panic/rustc-wrapper.rs"), "-o", wrapper]);
-    return await run({ ...command, env: { ...command.env, CARGO_ENCODED_RUSTFLAGS: encoded, RUSTC_WRAPPER: wrapper, WASM_PANIC_SYSROOT: sysroot } });
+    const buildEnv = { ...command.env, LIBOS_WASM_PANIC: panic };
+    if (buildEnv.WASM_PACK_NO_OPT === undefined && environment.WASM_PACK_NO_OPT !== undefined) buildEnv.WASM_PACK_NO_OPT = environment.WASM_PACK_NO_OPT;
+    return await run({ ...command, env: { ...buildEnv, CARGO_ENCODED_RUSTFLAGS: encoded, RUSTC_WRAPPER: wrapper, WASM_PANIC_SYSROOT: sysroot } });
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

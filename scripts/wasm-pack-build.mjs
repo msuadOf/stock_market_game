@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFile, lstat, mkdir, readFile, realpath, stat, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { captureWasmBuildSourceIdentity, invalidateWasmPackageMetadata, isDefaultFeaturesRelease, produceWasmPackageMetadata, wasmBuildSourceSha256 } from "./wasm-package-capability.mjs";
+import { resolveWasmBindgenExecutable } from "./frontend-build-identity.mjs";
 
 export const LOCKED_WASM_BINDGEN = "0.2.122";
 
@@ -36,10 +37,41 @@ async function assertUnchanged(filename, before) {
   return after;
 }
 
-export async function executeWasmPackBuild(root, command, commandRunner) {
+function wasmPackNoInstallArgs(args) {
+  const normalized = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (argument === "--") {
+      normalized.push(...args.slice(index));
+      break;
+    }
+    if (argument === "--mode") {
+      if (args[index + 1] !== "no-install") throw new Error("wasm-pack --mode must be no-install; other modes can trigger wasm-bindgen installation and are rejected.");
+      index += 1;
+      continue;
+    }
+    if (argument.startsWith("--mode=")) {
+      if (argument !== "--mode=no-install") throw new Error("wasm-pack --mode must be no-install; other modes can trigger wasm-bindgen installation and are rejected.");
+      continue;
+    }
+    normalized.push(argument);
+  }
+  normalized.splice(1, 0, "--mode", "no-install");
+  return normalized;
+}
+
+function assertWasmBindgenIdentity(identity) {
+  if (identity === null || typeof identity !== "object" || identity.name !== "wasm-bindgen" || identity.version !== `wasm-bindgen ${LOCKED_WASM_BINDGEN}` ||
+      typeof identity.executable !== "string" || !path.isAbsolute(identity.executable) || typeof identity.executableSha256 !== "string" || !/^[a-f0-9]{64}$/.test(identity.executableSha256)) {
+    throw new Error(`wasm-pack requires a resolved wasm-bindgen ${LOCKED_WASM_BINDGEN} identity with an absolute executable and SHA-256.`);
+  }
+}
+
+export async function executeWasmPackBuild(root, command, commandRunner, resolveWasmBindgen = resolveWasmBindgenExecutable) {
+  const buildArgs = wasmPackNoInstallArgs(command.args);
   const crate = path.join(root, "apps/web-wasm");
-  const outIndex = command.args.indexOf("--out-dir");
-  if (command.command !== "wasm-pack" || command.cwd !== root || command.args[0] !== "build" || command.args[1] !== "apps/web-wasm" || outIndex < 0 || command.args.lastIndexOf("--out-dir") !== outIndex || typeof command.args[outIndex + 1] !== "string" || command.args[outIndex + 1].length === 0) {
+  const outIndex = buildArgs.indexOf("--out-dir");
+  if (command.command !== "wasm-pack" || command.cwd !== root || buildArgs[0] !== "build" || buildArgs[1] !== "--mode" || buildArgs[2] !== "no-install" || buildArgs[3] !== "apps/web-wasm" || outIndex < 0 || buildArgs.lastIndexOf("--out-dir") !== outIndex || typeof buildArgs[outIndex + 1] !== "string" || buildArgs[outIndex + 1].length === 0) {
     throw new Error("LICENSE gate requires the workspace wasm-pack build with one explicit --out-dir.");
   }
   const manifest = await readFile(path.join(crate, "Cargo.toml"), "utf8");
@@ -51,9 +83,12 @@ export async function executeWasmPackBuild(root, command, commandRunner) {
       !manifest.split(/\r?\n/).includes(`wasm-bindgen = "=${LOCKED_WASM_BINDGEN}"`)) {
     throw new Error(`wasm-pack requires the exact wasm-bindgen CLI and crate version ${LOCKED_WASM_BINDGEN}`);
   }
+  const environment = { ...process.env, ...command.env };
+  const wasmBindgen = await resolveWasmBindgen(environment);
+  assertWasmBindgenIdentity(wasmBindgen);
   // wasm-pack 0.13.1 先将 out-dir 与 crate 拼接并 clean，再原样拼接 license-file。
   // 这里显式使用 resolve：Node path.join 对绝对参数的行为与 Rust Path::join 不同。
-  const outDir = path.resolve(crate, command.args[outIndex + 1]);
+  const outDir = path.resolve(crate, buildArgs[outIndex + 1]);
   const sourceFile = path.join(root, "LICENSE");
   // 先解析真实 outDir，再处理 ../..，避免目录符号链改变文件系统实际目标。
   const wasmPackLicense = async () => path.resolve(await realpath(outDir), "../../LICENSE");
@@ -74,6 +109,9 @@ export async function executeWasmPackBuild(root, command, commandRunner) {
     await rm(receiptPath);
   } catch (error) { if (error.code !== "ENOENT") throw error; }
   if (releaseDefaultFeatures && !producesCapability) throw new Error("WASM package metadata requires the actual release command to pin RUSTUP_TOOLCHAIN=nightly-2026-09-05.");
+  const bindgenDirectory = path.dirname(wasmBindgen.executable);
+  command.args.splice(0, command.args.length, ...buildArgs);
+  command.env = { ...command.env, PATH: environment.PATH === undefined ? bindgenDirectory : `${bindgenDirectory}${path.delimiter}${environment.PATH}`, WASM_BINDGEN: wasmBindgen.executable };
   let buildError;
   try { await commandRunner(command); } catch (error) { buildError = error; }
   let currentSource;
