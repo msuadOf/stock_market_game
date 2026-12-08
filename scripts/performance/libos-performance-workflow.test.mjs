@@ -47,6 +47,16 @@ test("整批只建立一个共享截止时间，所有长命令使用剩余预�
   assert.doesNotMatch(workflow, /run-long-validation\.mjs 300000 --/);
 });
 
+test("锁定 wasm-bindgen 解压时移除压缩包顶层目录，并校验版本与 SHA256", () => {
+  const install = steps.find((step) => step.includes("Install locked wasm-bindgen"));
+  assert.ok(install, "必须存在锁定 wasm-bindgen 安装步骤");
+  const body = blockRun(install);
+  assert.match(body, /https:\/\/github\.com\/wasm-bindgen\/wasm-bindgen\/releases\/download\/0\.2\.122\/wasm-bindgen-0\.2\.122-x86_64-unknown-linux-musl\.tar\.gz/);
+  assert.match(body, /run-long-validation\.mjs "\$remaining" -- tar -xzf "\$archive" -C "\$install_dir" --strip-components=1\n/);
+  assert.match(body, /test "\$\("\$install_dir\/wasm-bindgen" --version\)" = "wasm-bindgen 0\.2\.122"/);
+  assert.match(body, /test "\$\(sha256sum "\$install_dir\/wasm-bindgen" \| cut -d ' ' -f 1\)" = "970c6a0acf10bcdab0fadaae5bac27bbd5f424fd03dab61f5cc59de754115ce8"/);
+});
+
 test("Browser 构建拆成独立受监督的 Cargo 与 wasm-pack 阶段", () => {
   const compile = steps.find((step) => step.includes("Build Browser Cargo target library"));
   const pack = steps.find((step) => step.includes("Build Browser product WASM"));
