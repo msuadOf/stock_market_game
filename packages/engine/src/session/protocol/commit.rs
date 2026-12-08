@@ -62,17 +62,26 @@ impl<'candidate> TickCandidateProjection<'candidate> {
         &self,
         facts: Vec<EventFact>,
     ) -> Result<(TickFrame, PublicRuntimeState), StepFatal> {
-        let (snapshot, runtime) = match &self.candidate {
+        let (timeseries_payload, runtime) = match &self.candidate {
             ProjectionSource::Session(candidate) => {
                 let snapshot = candidate.runtime_snapshot();
                 let runtime = candidate.public_runtime_from_snapshot(&snapshot)?;
-                (snapshot, runtime)
+                let timeseries_payload = project_timeseries_with_maps(
+                    &facts,
+                    snapshot.markets,
+                    snapshot.active_daily_candles,
+                );
+                (timeseries_payload, runtime)
             }
             ProjectionSource::Prepared(candidate) => {
-                (candidate.snapshot.clone(), candidate.runtime.clone())
+                let timeseries_payload = project_timeseries_with_maps(
+                    &facts,
+                    candidate.snapshot.markets.clone(),
+                    candidate.snapshot.active_daily_candles.clone(),
+                );
+                (timeseries_payload, candidate.runtime.clone())
             }
         };
-        let timeseries_payload = project_timeseries(&facts, snapshot);
         Ok((
             TickFrame {
                 facts,
@@ -153,9 +162,17 @@ fn frame_fatal(error: super::ProtocolError) -> StepFatal {
 }
 
 pub fn project_timeseries(facts: &[EventFact], snapshot: crate::Snapshot) -> TickTimeseriesPayload {
+    project_timeseries_with_maps(facts, snapshot.markets, snapshot.active_daily_candles)
+}
+
+fn project_timeseries_with_maps(
+    facts: &[EventFact],
+    markets: std::collections::BTreeMap<crate::StockId, crate::session::MarketSnap>,
+    active_daily_candles: std::collections::BTreeMap<crate::StockId, crate::session::DailyCandle>,
+) -> TickTimeseriesPayload {
     let mut timeseries_payload = TickTimeseriesPayload {
-        markets: snapshot.markets,
-        active_daily_candles: snapshot.active_daily_candles,
+        markets,
+        active_daily_candles,
         ..TickTimeseriesPayload::default()
     };
     for fact in facts {

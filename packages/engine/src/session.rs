@@ -2211,7 +2211,12 @@ pub(in crate::session) enum FieldId {
 /// SpeculativePrepare 的历史 FieldId 数值槽保留，但不再属于可提交字段集合。
 /// 两套期望集除诊断项外逐项一致；诊断项位于 LastRetailOrderEvents 之后，
 /// 后续字段的数组下标随之变化，不能逐下标比较两套清单。
-#[cfg(all(test, not(feature = "simulation-diagnostics")))]
+#[cfg(all(
+    test,
+    feature = "verification-harness",
+    not(feature = "simulation-diagnostics"),
+    libos_native
+))]
 pub(in crate::session) const COMMIT_FIELD_EXPECTED: [FieldId; 29] = [
     FieldId::Setup,
     FieldId::ValidatedConfig,
@@ -2244,7 +2249,12 @@ pub(in crate::session) const COMMIT_FIELD_EXPECTED: [FieldId; 29] = [
     FieldId::Memberships,
 ];
 
-#[cfg(all(test, feature = "simulation-diagnostics"))]
+#[cfg(all(
+    test,
+    feature = "verification-harness",
+    feature = "simulation-diagnostics",
+    libos_native
+))]
 pub(in crate::session) const COMMIT_FIELD_EXPECTED: [FieldId; 31] = [
     FieldId::Setup,
     FieldId::ValidatedConfig,

@@ -479,6 +479,25 @@ fn real_trade_fact_retains_both_receipt_legs_and_t1_delivery() {
 }
 
 #[test]
+fn prepared_projection_shares_runtime_account_and_order_storage() {
+    let game = GameSession::new(two_stock_setup(), 69).unwrap();
+    let snapshot = game.runtime_snapshot();
+    let runtime =
+        GameSession::public_runtime_from_prepared(&snapshot, game.player_working_orders()).unwrap();
+    let prepared = crate::session::protocol::commit::PreparedTickProjection { snapshot, runtime };
+    let (_, projected) = crate::session::protocol::commit::TickCandidateProjection::from_prepared(
+        &prepared,
+        prepared.snapshot.seq,
+    )
+    .project_frame_and_runtime(Vec::new())
+    .unwrap();
+    assert!(
+        projected.test_shares_storage_with(&prepared.runtime),
+        "Prepared 投影必须共享账户与玩家订单存储"
+    );
+}
+
+#[test]
 fn civil_publication_copies_history_only_for_the_delivery_boundary() {
     use crate::session::protocol::take_frame_clones_for_test;
     let setup = two_stock_setup();
