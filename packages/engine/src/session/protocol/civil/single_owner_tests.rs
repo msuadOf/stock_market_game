@@ -484,16 +484,84 @@ fn prepared_projection_shares_runtime_account_and_order_storage() {
     let snapshot = game.runtime_snapshot();
     let runtime =
         GameSession::public_runtime_from_prepared(&snapshot, game.player_working_orders()).unwrap();
-    let prepared = crate::session::protocol::commit::PreparedTickProjection { snapshot, runtime };
+    let mut prepared =
+        crate::session::protocol::commit::PreparedTickProjection { snapshot, runtime };
+    let seq_from = prepared.snapshot.seq;
     let (_, projected) = crate::session::protocol::commit::TickCandidateProjection::from_prepared(
-        &prepared,
-        prepared.snapshot.seq,
+        &mut prepared,
+        seq_from,
     )
     .project_frame_and_runtime(Vec::new())
     .unwrap();
     assert!(
         projected.test_shares_storage_with(&prepared.runtime),
         "Prepared 投影必须共享账户与玩家订单存储"
+    );
+    assert!(prepared.snapshot.markets.is_empty());
+    assert!(prepared.snapshot.active_daily_candles.is_empty());
+}
+
+#[test]
+fn prepared_projection_moves_maps_and_preserves_clone_path_parity() {
+    use crate::session::protocol::{TickCandidateProjection, TickFrame};
+
+    let mut game = GameSession::new(two_stock_setup(), 70).unwrap();
+    let frame = game.step_frame().unwrap();
+    frame.validate().unwrap();
+    let mut snapshot = game.runtime_snapshot();
+    snapshot.tick = frame.tick;
+    snapshot.seq = frame.seq_to;
+    snapshot.phase = game.phase();
+    snapshot.mirror_origin = game.runtime_mirror_origin();
+    let expected = TickFrame {
+        facts: frame.facts.clone(),
+        tick: frame.tick,
+        timeseries_payload: crate::session::protocol::project_timeseries(
+            &frame.facts,
+            snapshot.clone(),
+        ),
+        seq_from: frame.seq_from,
+        seq_to: frame.seq_to,
+    };
+    let runtime =
+        GameSession::public_runtime_from_prepared(&snapshot, game.player_working_orders()).unwrap();
+    let expected_runtime = runtime.clone();
+    let metadata = (
+        snapshot.tick,
+        snapshot.seq,
+        snapshot.phase,
+        snapshot.mirror_origin,
+    );
+    let mut prepared =
+        crate::session::protocol::commit::PreparedTickProjection { snapshot, runtime };
+    let (actual, projected_runtime) =
+        TickCandidateProjection::from_prepared(&mut prepared, frame.seq_from)
+            .project_frame_and_runtime(frame.facts.clone())
+            .unwrap();
+
+    assert_eq!(actual, expected, "移动后必须逐字段保持旧 clone 路径结果");
+    assert_eq!(
+        serde_json::to_value(&actual).unwrap(),
+        serde_json::to_value(&expected).unwrap(),
+        "移动后必须保持 TickFrame serde 输出"
+    );
+    assert_eq!(
+        projected_runtime.test_projection(),
+        expected_runtime.test_projection(),
+        "移动后 runtime 字段与 serde 投影必须保持不变"
+    );
+    assert!(projected_runtime.test_shares_storage_with(&prepared.runtime));
+    assert!(prepared.snapshot.markets.is_empty());
+    assert!(prepared.snapshot.active_daily_candles.is_empty());
+    assert_eq!(
+        (
+            prepared.snapshot.tick,
+            prepared.snapshot.seq,
+            prepared.snapshot.phase,
+            prepared.snapshot.mirror_origin,
+        ),
+        metadata,
+        "移动两个 map 后安装校验元数据必须保持可读"
     );
 }
 
@@ -544,7 +612,7 @@ fn projection_moves_the_same_record_batch_and_rejected_callback_installs_nothing
         description: "拒绝已构造但未提交的 publication".into(),
     };
     let mut projected = 0;
-    let failure = game.step_frame_and_commit(false, |projection, facts| {
+    let failure = game.step_frame_and_commit(false, |mut projection, facts| {
         assert!(!facts.is_empty());
         let owner = facts.as_ptr();
         let frame = projection.project_frame(facts)?;

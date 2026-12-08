@@ -6059,7 +6059,9 @@ mod b2_bars_rollback_tests {
             )
             .unwrap();
         let frame = session
-            .step_frame_and_commit(true, |projection, facts| projection.project_frame(facts))
+            .step_frame_and_commit(true, |mut projection, facts| {
+                projection.project_frame(facts)
+            })
             .expect("serial 首步成交")
             .0;
         assert!(frame

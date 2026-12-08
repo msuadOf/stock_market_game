@@ -547,7 +547,7 @@ impl ProtocolSession {
             crate::session::pipeline::execute_authoritative_tick_with_projection(
                 &mut self.state.game,
                 false,
-                |projection, facts| {
+                |mut projection, facts| {
                     let frame = projection.project_frame(facts)?;
                     let frame = malformed_frame_if_requested(frame, malformed);
                     frame.validate().map_err(protocol_fatal)?;
@@ -594,7 +594,7 @@ impl ProtocolSession {
         let mut cursor = self.state.fact_cursor.clone();
         let ((frame, retained, runtime), evidence) = self.state.game.step_frame_and_commit(
             capture_commit_evidence,
-            |projection, facts| {
+            |mut projection, facts| {
                 let (frame, runtime) = projection.project_frame_and_runtime(facts)?;
                 #[cfg(test)]
                 let frame = malformed_frame_if_requested(frame, malformed);

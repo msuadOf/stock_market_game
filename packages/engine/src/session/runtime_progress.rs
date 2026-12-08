@@ -25,10 +25,10 @@ pub(crate) struct PreparedRuntimeProgress {
 }
 
 impl PreparedRuntimeCommit {
-    pub(super) fn projection(&self) -> &protocol::PreparedTickProjection {
+    pub(super) fn projection_mut(&mut self) -> &mut protocol::PreparedTickProjection {
         match self {
-            Self::Mirror(value) => &value.projection,
-            Self::Progress(value) => &value.projection,
+            Self::Mirror(value) => &mut value.projection,
+            Self::Progress(value) => &mut value.projection,
         }
     }
     #[cfg(test)]

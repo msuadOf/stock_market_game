@@ -175,7 +175,7 @@ fn v0_publication_failure_installs_nothing_and_keeps_session_steppable() {
             location: "spine_v0_contract_tests".to_owned(),
         };
         let error = session
-            .step_frame_and_commit(false, |projection, facts| {
+            .step_frame_and_commit(false, |mut projection, facts| {
                 let frame = projection.project_frame(facts)?;
                 frame
                     .validate()

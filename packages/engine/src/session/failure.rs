@@ -829,7 +829,7 @@ impl GameSession {
             crate::runtime::event_bridge::event_facts_with_stable_keys(prepared.take_events());
         let value = match project(
             crate::session::protocol::TickCandidateProjection::from_prepared(
-                prepared.projection(),
+                prepared.projection_mut(),
                 seq_from,
             ),
             facts,

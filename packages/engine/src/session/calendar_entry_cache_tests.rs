@@ -346,7 +346,7 @@ fn mixed_hit_and_miss_cache_survive_real_last_frame_projection_failure() {
         };
         let mut reached = false;
         let result: Result<((), Option<crate::session::pipeline::TickCommitEvidence>), StepFatal> =
-            game.step_frame_and_commit_via_runtime(|projection, facts| {
+            game.step_frame_and_commit_via_runtime(|mut projection, facts| {
                 reached = true;
                 let frame = projection.project_frame(facts)?;
                 frame.validate().unwrap();

@@ -4,7 +4,7 @@ use super::{
 };
 use crate::session::{Event, GameSession, StepFatal};
 
-/// 借用已准备 tick candidate 的只读结构；禁止深克隆 GameSession。
+/// 借用已准备 tick candidate 的内部结构；禁止深克隆 GameSession。
 /// frame/runtime 投影都来自同一版冻结 candidate，不重读 live authority（#4 冻结门禁）。
 pub(in crate::session) struct TickCandidateProjection<'candidate> {
     candidate: ProjectionSource<'candidate>,
@@ -13,7 +13,7 @@ pub(in crate::session) struct TickCandidateProjection<'candidate> {
 
 enum ProjectionSource<'candidate> {
     Session(&'candidate GameSession),
-    Prepared(&'candidate PreparedTickProjection),
+    Prepared(&'candidate mut PreparedTickProjection),
 }
 
 pub(in crate::session) struct PreparedTickProjection {
@@ -30,7 +30,7 @@ impl<'candidate> TickCandidateProjection<'candidate> {
     }
 
     pub(in crate::session) fn from_prepared(
-        candidate: &'candidate PreparedTickProjection,
+        candidate: &'candidate mut PreparedTickProjection,
         seq_from: u64,
     ) -> Self {
         Self {
@@ -53,16 +53,16 @@ impl<'candidate> TickCandidateProjection<'candidate> {
         }
     }
 
-    pub fn project_frame(&self, facts: Vec<EventFact>) -> Result<TickFrame, StepFatal> {
+    pub fn project_frame(&mut self, facts: Vec<EventFact>) -> Result<TickFrame, StepFatal> {
         self.project_frame_and_runtime(facts)
             .map(|(frame, _)| frame)
     }
 
     pub(in crate::session) fn project_frame_and_runtime(
-        &self,
+        &mut self,
         facts: Vec<EventFact>,
     ) -> Result<(TickFrame, PublicRuntimeState), StepFatal> {
-        let (timeseries_payload, runtime) = match &self.candidate {
+        let (timeseries_payload, runtime) = match &mut self.candidate {
             ProjectionSource::Session(candidate) => {
                 let snapshot = candidate.runtime_snapshot();
                 let runtime = candidate.public_runtime_from_snapshot(&snapshot)?;
@@ -76,8 +76,8 @@ impl<'candidate> TickCandidateProjection<'candidate> {
             ProjectionSource::Prepared(candidate) => {
                 let timeseries_payload = project_timeseries_with_maps(
                     &facts,
-                    candidate.snapshot.markets.clone(),
-                    candidate.snapshot.active_daily_candles.clone(),
+                    std::mem::take(&mut candidate.snapshot.markets),
+                    std::mem::take(&mut candidate.snapshot.active_daily_candles),
                 );
                 (timeseries_payload, candidate.runtime.clone())
             }
@@ -104,7 +104,7 @@ impl GameSession {
     /// 本方法只做 publication 回调包装与 poison 处理，不做阶段本体。
     pub fn step_frame(&mut self) -> Result<TickFrame, StepFatal> {
         let (frame, _) = self
-            .step_frame_and_commit(false, |projection, facts| {
+            .step_frame_and_commit(false, |mut projection, facts| {
                 let frame = projection.project_frame(facts)?;
                 frame.validate().map_err(frame_fatal)?;
                 Ok(frame)
@@ -119,7 +119,7 @@ impl GameSession {
         &mut self,
     ) -> Result<(TickFrame, crate::session::pipeline::TickCommitEvidence), StepFatal> {
         let (frame, evidence) = self
-            .step_frame_and_commit(true, |projection, facts| {
+            .step_frame_and_commit(true, |mut projection, facts| {
                 let frame = projection.project_frame(facts)?;
                 frame.validate().map_err(frame_fatal)?;
                 Ok(frame)
@@ -263,4 +263,39 @@ fn project_timeseries_with_maps(
         points.sort_by(|left, right| left.key.cmp(&right.key));
     }
     timeseries_payload
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn prepared_projection_moves_timeseries_maps_without_cloning() {
+        let source = include_str!("commit.rs");
+        let source = source
+            .split_once("#[cfg(test)]")
+            .map(|(production, _)| production)
+            .expect("实现与测试必须分离");
+        let prepared_branch = source
+            .match_indices("ProjectionSource::Prepared(candidate) => {")
+            .last()
+            .map(|(start, marker)| &source[start + marker.len()..])
+            .expect("Prepared 投影分支必须存在");
+        for forbidden in [
+            concat!("candidate.snapshot.markets", ".clone()"),
+            concat!("candidate.snapshot.active_daily_candles", ".clone()"),
+        ] {
+            assert!(
+                !prepared_branch.contains(forbidden),
+                "Prepared 投影必须移动行情与日线 map，不得克隆：{forbidden}"
+            );
+        }
+        assert!(
+            prepared_branch.contains("std::mem::take(&mut candidate.snapshot.markets)"),
+            "Prepared 投影必须移动 markets"
+        );
+        assert!(
+            prepared_branch
+                .contains("std::mem::take(&mut candidate.snapshot.active_daily_candles)"),
+            "Prepared 投影必须移动 active_daily_candles"
+        );
+    }
 }

@@ -93,7 +93,7 @@ fn mixed_full_projection_callback_rejection_does_not_install_any_session_domain(
         };
         let mut reached = false;
         let result: Result<(), StepFatal> =
-            game.runtime_step_with_prepared_mirror(&mut driver, |projection, facts| {
+            game.runtime_step_with_prepared_mirror(&mut driver, |mut projection, facts| {
                 reached = true;
                 assert_eq!(projection.tick(), 1);
                 projection.project_frame(facts)?.validate().unwrap();
