@@ -147,7 +147,7 @@ test("T0 构建计划锁定 nightly、release、locked 与目标 features", { ti
   assert.deepEqual(TARGET_FEATURES, { native: ["host-parity"], browser: [] });
   assert.deepEqual(nativeArgs(8), ["+nightly-2026-09-05", "build", "--locked", "--release", "-p", "server",
     "--bin", "server", "--features", "host-parity", "--jobs", "8"]);
-  assert.deepEqual(browserArgs("/repo", 8), ["build", "apps/web-wasm", "--target", "web", "--release",
+  assert.deepEqual(browserArgs("/repo", 8), ["build", "--mode", "no-install", "apps/web-wasm", "--target", "web", "--release",
     "--out-dir", "/repo/apps/web-wasm/wasm-pack-output/libos-perf/wasm/pkg", "--locked"]);
   assert.doesNotThrow(() => validateBuildArguments("/repo", { args: nativeArgs(8) }, { args: browserArgs("/repo", 8) }));
   assert.throws(() => validateBuildArguments("/repo", { args: [...nativeArgs(8).slice(0, -1), "bad"] },
