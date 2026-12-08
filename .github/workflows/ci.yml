@@ -135,7 +135,7 @@ jobs:
       # ---- 缓存 pnpm -----------------------------------------------
       - name: Get pnpm store dir
         id: pnpm-store
-        run: echo "dir=$(pnpm store path --silent)" >> $GITHUB_OUTPUT
+        run: echo "dir=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
         shell: bash
 
       - name: Cache pnpm

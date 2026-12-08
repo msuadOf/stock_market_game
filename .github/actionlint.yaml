@@ -1,0 +1,17 @@
+# actionlint v1.7.7 尚不识别 GitHub 官方 concurrency.queue 与 YAML steps alias。
+# 仅忽略下列精确诊断，保留 queue: max 与 anchor 的既有语义。
+paths:
+  .github/workflows/build-web.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+  .github/workflows/ci.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+  .github/workflows/distributions.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+      - '^"steps" section is missing in job "server"$'
+      - '^"steps" section must be sequence node but got alias node with "" tag$'
+  .github/workflows/release.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
