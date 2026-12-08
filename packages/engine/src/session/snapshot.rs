@@ -141,47 +141,20 @@ impl GameSession {
         include_daily_candles: bool,
         include_npc_accounts: bool,
     ) -> Snapshot {
+        let markets = self.snapshot_markets();
+        let active_daily_candles = self.state.candle_book.active().clone();
+        self.snapshot_from_market_data(
+            include_daily_candles,
+            include_npc_accounts,
+            markets,
+            active_daily_candles,
+        )
+    }
+
+    fn snapshot_markets(&self) -> BTreeMap<StockId, MarketSnap> {
         let runtime_mirrored = !self.state.desk_book_mirror.is_empty();
-        let mut reservations = LiveOrderReservations::default();
-        if runtime_mirrored {
-            // D5 attention：desk 簿镜像承载（runtime 形态——公开面/预留
-            // 从镜像算；A 股竞价可见性门禁的相位+截点过滤）。
-            for (code, mirror) in &self.state.desk_book_mirror {
-                for (owner, side, price, qty, _serial, filled_value, _fq) in &mirror.orders {
-                    if !include_npc_accounts && *owner != AccountId(0) {
-                        continue;
-                    }
-                    reservations.record_order(
-                        *owner,
-                        code,
-                        *side,
-                        *price,
-                        *qty,
-                        crate::Money::from_cents(*filled_value),
-                        &self.state.setup.config,
-                    );
-                }
-            }
-        } else {
-            for (code, market) in &self.state.markets {
-                for order in market
-                    .resting_order_refs()
-                    .filter(|order| include_npc_accounts || order.owner == AccountId(0))
-                {
-                    reservations.record_order(
-                        order.owner,
-                        code,
-                        order.side,
-                        order.price,
-                        order.qty,
-                        order.filled_value,
-                        &self.state.setup.config,
-                    );
-                }
-            }
-        }
         let public_policy = pipeline::phase::PhasePolicy::capture(self);
-        let markets = if runtime_mirrored {
+        if runtime_mirrored {
             self.state
                 .desk_book_mirror
                 .iter()
@@ -225,7 +198,55 @@ impl GameSession {
                     )
                 })
                 .collect()
-        };
+        }
+    }
+
+    pub(in crate::session) fn snapshot_from_market_data(
+        &self,
+        include_daily_candles: bool,
+        include_npc_accounts: bool,
+        markets: BTreeMap<StockId, MarketSnap>,
+        active_daily_candles: BTreeMap<StockId, DailyCandle>,
+    ) -> Snapshot {
+        let runtime_mirrored = !self.state.desk_book_mirror.is_empty();
+        let mut reservations = LiveOrderReservations::default();
+        if runtime_mirrored {
+            // D5 attention：desk 簿镜像承载（runtime 形态——公开面/预留
+            // 从镜像算；A 股竞价可见性门禁的相位+截点过滤）。
+            for (code, mirror) in &self.state.desk_book_mirror {
+                for (owner, side, price, qty, _serial, filled_value, _fq) in &mirror.orders {
+                    if !include_npc_accounts && *owner != AccountId(0) {
+                        continue;
+                    }
+                    reservations.record_order(
+                        *owner,
+                        code,
+                        *side,
+                        *price,
+                        *qty,
+                        crate::Money::from_cents(*filled_value),
+                        &self.state.setup.config,
+                    );
+                }
+            }
+        } else {
+            for (code, market) in &self.state.markets {
+                for order in market
+                    .resting_order_refs()
+                    .filter(|order| include_npc_accounts || order.owner == AccountId(0))
+                {
+                    reservations.record_order(
+                        order.owner,
+                        code,
+                        order.side,
+                        order.price,
+                        order.qty,
+                        order.filled_value,
+                        &self.state.setup.config,
+                    );
+                }
+            }
+        }
         // 高频 protocol 只发布经济成员账户（B3 远程登录前=仅账户 0 的单人
         // 优化；多成员市场=账户 0 ∪ 市场成员账户——NPC 账户仍不发）。
         // 直接查找，避免每帧扫描全部 NPC 账户。
@@ -299,7 +320,7 @@ impl GameSession {
             },
             // 当前交易日累计很小且是 UI 权威统计来源；成交/竞价完成等低频状态
             // 快照必须携带它，不能迫使客户端从可压缩逐笔流重算。
-            active_daily_candles: self.state.candle_book.active().clone(),
+            active_daily_candles,
         }
     }
 }
@@ -484,6 +505,67 @@ mod tests {
             serde_json::to_value(&player.accounts[&AccountId(0)]).unwrap(),
             serde_json::to_value(&full.accounts[&AccountId(0)]).unwrap()
         );
+    }
+
+    #[test]
+    fn snapshot_from_market_data_matches_public_snapshot_paths() {
+        let mut setup = super::super::npc_working_quote_tests::quote_setup(0);
+        setup.npcs.inst_count = 0;
+        let mut session = GameSession::new(setup, 42).unwrap();
+        let code = session.stock_id("600888").unwrap();
+        session
+            .state
+            .markets
+            .get_mut(&code)
+            .unwrap()
+            .place(Order {
+                id: OrderId(1),
+                owner: AccountId(0),
+                side: Side::Buy,
+                price: Money::from_cents(900),
+                qty: 100,
+                original_qty: 100,
+                filled_qty: 0,
+                filled_value: Money::ZERO,
+                seq: 1,
+            })
+            .unwrap();
+        session
+            .fixture_append_auction_orders(
+                code,
+                vec![AuctionOrderSnap {
+                    order_id: 2,
+                    owner: AccountId(0),
+                    side: Side::Sell,
+                    limit: Money::from_cents(1_100),
+                    qty: 200,
+                }],
+            )
+            .unwrap();
+
+        let runtime = session.runtime_snapshot();
+        RESERVATION_RECORD_COUNT.with(|count| count.set(0));
+        let runtime_from_parts = session.snapshot_from_market_data(
+            false,
+            false,
+            runtime.markets.clone(),
+            runtime.active_daily_candles.clone(),
+        );
+        assert_eq!(
+            RESERVATION_RECORD_COUNT.with(|count| count.get()),
+            2,
+            "内部构造函数仍须扫描连续与竞价订单预留"
+        );
+        assert_eq!(runtime_from_parts, runtime);
+
+        let full = session.snapshot_inner(true, true);
+        let full_from_parts = session.snapshot_from_market_data(
+            true,
+            true,
+            full.markets.clone(),
+            full.active_daily_candles.clone(),
+        );
+        assert_eq!(full_from_parts, full);
     }
 
     #[test]
