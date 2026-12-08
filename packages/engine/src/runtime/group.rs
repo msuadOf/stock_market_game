@@ -32,6 +32,10 @@ use std::time::Duration;
 #[path = "pending_cash_tests.rs"]
 mod pending_cash_tests;
 
+#[cfg(all(test, libos_native))]
+#[path = "group/observation_borrow_tests.rs"]
+mod observation_borrow_tests;
+
 /// ⑤a 收袋刀红证锚（cfg(test)）：due 筛选每拍触达位计数（全进程累计
 /// ——测试读增量判别；并行测试用小 fixture 贡献微小，主测量由本测试
 /// 的大名册主导）。全扫描路径=名册长/拍；heap 延迟删除路径=O(due 数
@@ -211,27 +215,30 @@ impl GroupAccount {
 /// desk 侧已按行为窗口截断，组侧不二次截断）。
 #[derive(Clone, Default)]
 struct ObservationInputs {
-    minutes: Vec<(u64, i64)>,
-    /// 已完成日（尾部 250，不过滤零成交日）。
-    daily_bars: Vec<(i64, i64, i64, i64, u64)>,
-    /// 当日活动 K。
-    daily_active: Option<(i64, i64, i64, i64, u64)>,
-    /// 已完成日总数（绝对索引基）。
-    daily_total_completed: u64,
-    /// 历史累计 traded 日数。
-    daily_total_traded: u64,
+    /// 测试覆盖槽只在 Start 捕获 Arc 句柄；生产构建不拥有任何观察数据。
+    #[cfg(test)]
+    minute_override: Option<Arc<Vec<(u64, i64)>>>,
 }
 
 impl ObservationInputs {
+    fn minutes<'a>(&'a self, stock: Option<&'a super::protocol::StockPublic>) -> &'a [(u64, i64)] {
+        #[cfg(test)]
+        if let Some(minutes) = &self.minute_override {
+            return minutes.as_slice();
+        }
+        stock.map_or(&[], |stock| stock.minute_closes.as_slice())
+    }
+
     /// 链观察构建（与 session 读面同源纯函数——字段不得分叉）。
     fn build_observations(
         &self,
+        stock: Option<&super::protocol::StockPublic>,
     ) -> (
         crate::observation::PricePathObservation,
         crate::observation::TechnicalObservation,
     ) {
-        let minute_closes: Vec<crate::observation::MarketMinuteClose> = self
-            .minutes
+        let minutes = self.minutes(stock);
+        let minute_closes: Vec<crate::observation::MarketMinuteClose> = minutes
             .iter()
             .map(|&(minute, c)| crate::observation::MarketMinuteClose {
                 absolute_trading_minute: minute,
@@ -241,10 +248,13 @@ impl ObservationInputs {
         // 行为路径口径：已完成日**不过滤**（含零成交日）——绝对索引
         // trading_day = total_completed − kept + offset（同
         // retained_behavior_daily_closes_history）。
-        let kept = self.daily_bars.len();
-        let start = self.daily_total_completed.saturating_sub(kept as u64);
-        let completed_days: Vec<crate::observation::CompletedDayClose> = self
-            .daily_bars
+        let daily_bars = stock.map_or(&[][..], |stock| stock.daily_bars.as_slice());
+        let daily_active = stock.and_then(|stock| stock.daily_active);
+        let daily_total_completed = stock.map_or(0, |stock| stock.daily_total_completed);
+        let daily_total_traded = stock.map_or(0, |stock| stock.daily_total_traded);
+        let kept = daily_bars.len();
+        let start = daily_total_completed.saturating_sub(kept as u64);
+        let completed_days: Vec<crate::observation::CompletedDayClose> = daily_bars
             .iter()
             .enumerate()
             .map(|(offset, bar)| crate::observation::CompletedDayClose {
@@ -252,8 +262,7 @@ impl ObservationInputs {
                 close: crate::money::Money::from_cents(bar.3.max(1)),
             })
             .collect();
-        let current_day_open = self
-            .daily_active
+        let current_day_open = daily_active
             .filter(|bar| bar.4 > 0)
             .map(|bar| crate::money::Money::from_cents(bar.0.max(1)));
         let price_path = crate::observation::build_price_path_observation(
@@ -266,8 +275,8 @@ impl ObservationInputs {
         // （60）滚动；valid_sample_count=历史累计 traded 总数（同
         // session traded_count()）。
         let mut bars: Vec<crate::strategy::TechnicalDailyBar> = Vec::new();
-        let mut all: Vec<&(i64, i64, i64, i64, u64)> = self.daily_bars.iter().collect();
-        if let Some(active) = &self.daily_active {
+        let mut all: Vec<&(i64, i64, i64, i64, u64)> = daily_bars.iter().collect();
+        if let Some(active) = &daily_active {
             all.push(active);
         }
         for bar in all.into_iter().filter(|bar| bar.4 > 0) {
@@ -283,7 +292,7 @@ impl ObservationInputs {
         }
         let technical = crate::observation::build_technical_observation_from_recent_trades(
             &bars,
-            self.daily_total_traded as usize,
+            daily_total_traded as usize,
         );
         (price_path, technical)
     }
@@ -1035,7 +1044,7 @@ pub struct GroupState {
     /// D3b 件 4 fixture 通道：观察基分钟覆盖（股 idx 键——Start 整值
     /// 刷新后套用；set_urgency_minutes 的组内等价面，持续到显式改写）。
     #[cfg(test)]
-    observation_overrides: std::collections::BTreeMap<u16, Vec<(u64, i64)>>,
+    observation_overrides: std::collections::BTreeMap<u16, Arc<Vec<(u64, i64)>>>,
     /// step_frame 接轨前置约束① fixture 通道（cfg(test)）：下一次轮
     /// 上报强制 `continuation=true`（一次消费即清——驱动 Continue 轮
     /// 的确定性触发）。
@@ -2614,40 +2623,6 @@ impl GroupState {
                 ),
             });
         }
-        // D3a-2：观察基——快照即权威（desk 的 minute_closes/daily_bars
-        // 每 tick 整值刷新，无累积无窗口截断——与 session 读面同源）。
-        if let Some(snapshot) = &self.snapshot {
-            #[cfg(test)]
-            let overrides = self.observation_overrides.clone();
-            let observation_stocks = self
-                .observation_inputs
-                .iter_mut()
-                .zip(snapshot.stocks.iter());
-            #[cfg(test)]
-            let observation_stocks = observation_stocks.enumerate();
-            for entry in observation_stocks {
-                #[cfg(test)]
-                let (stock_idx, (inputs, stock)) = entry;
-                #[cfg(not(test))]
-                let (inputs, stock) = entry;
-                // D3b 件 4 fixture 通道：权威刷新后套用分钟覆盖槽。
-                #[cfg(test)]
-                {
-                    inputs.minutes = stock.minute_closes.clone();
-                    if let Some(minutes) = overrides.get(&(stock_idx as u16)) {
-                        inputs.minutes = minutes.clone();
-                    }
-                }
-                #[cfg(not(test))]
-                {
-                    inputs.minutes = stock.minute_closes.clone();
-                }
-                inputs.daily_bars = stock.daily_bars.clone();
-                inputs.daily_active = stock.daily_active;
-                inputs.daily_total_completed = stock.daily_total_completed;
-                inputs.daily_total_traded = stock.daily_total_traded;
-            }
-        }
         // Q2 Seal 后防御核对（协调者守卫 2，eager 分域版）：SealAck 后
         // 延迟载荷必须恒空且无基线外 undo 记录——非空=锁步破坏（批次
         // 绕过 Seal 到达或 Seal drain 缺漏），显式失败上报不静默落账。
@@ -2671,6 +2646,18 @@ impl GroupState {
                     self.batches_after_seal
                 ),
             });
+        }
+        // D3a-2：日 K 标量随 snapshot 即读即用；测试分钟覆盖仅在 Start
+        // 防御检查通过后捕获 Arc 句柄。mid-tick 替换覆盖槽不改变本轮值，
+        // 下一次 Start 才重新捕获。
+        #[cfg(test)]
+        if let Some(snapshot) = &self.snapshot {
+            for (stock_idx, inputs) in self.observation_inputs.iter_mut().enumerate() {
+                if snapshot.stocks.get(stock_idx).is_some() {
+                    inputs.minute_override =
+                        self.observation_overrides.get(&(stock_idx as u16)).cloned();
+                }
+            }
         }
         // 防御核对保留（恒空批次过 verify——历史接口兼容；上一 tick 的
         // 尾巴已由 Seal 落账）。eager 分域后延迟相已在 Seal 消费——此处
@@ -3547,7 +3534,7 @@ impl GroupState {
                 (
                     crate::StockId(idx as u32),
                     inputs
-                        .minutes
+                        .minutes(snapshot.stocks.get(idx))
                         .iter()
                         .map(|&(minute, c)| crate::observation::MarketMinuteClose {
                             absolute_trading_minute: minute,
@@ -6019,7 +6006,7 @@ fn build_chain_observation(
     let mut paths = std::collections::BTreeMap::new();
     let mut technical = std::collections::BTreeMap::new();
     for (stock, inputs) in inputs.iter().enumerate() {
-        let (path, tech) = inputs.build_observations();
+        let (path, tech) = inputs.build_observations(snapshot.stocks.get(stock));
         paths.insert(crate::StockId(stock as u32), path);
         technical.insert(crate::StockId(stock as u32), tech);
     }
@@ -6996,7 +6983,7 @@ pub(crate) fn group_main(
             GroupIn::InjectObservationMinutes { stock, minutes } => {
                 // D3b 件 4 fixture 通道：观察基分钟覆盖槽登记（Start 的
                 // 整值刷新会覆盖直写——覆盖槽在刷新后套用，持续到改写）。
-                state.observation_overrides.insert(stock, minutes);
+                state.observation_overrides.insert(stock, Arc::new(minutes));
             }
             #[cfg(test)]
             GroupIn::MutateBeliefForTest { account, mutate } => {
@@ -7256,7 +7243,15 @@ pub(crate) fn group_main(
                 )> = state
                     .observation_inputs
                     .iter()
-                    .map(|inputs| inputs.build_observations())
+                    .enumerate()
+                    .map(|(idx, inputs)| {
+                        inputs.build_observations(
+                            state
+                                .snapshot
+                                .as_deref()
+                                .and_then(|snapshot| snapshot.stocks.get(idx)),
+                        )
+                    })
                     .collect();
                 if up_tx
                     .send(UpMsg::GroupObservations {
