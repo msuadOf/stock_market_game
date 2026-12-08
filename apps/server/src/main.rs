@@ -3,24 +3,39 @@ use server::deployment::{
 };
 use server::init_tracing;
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    let options = match DeploymentOptions::parse(
+        std::env::args_os().skip(1),
+        std::env::var("STOCK_MARKET_GAME_SERVER_BIND_ADDR"),
+    ) {
+        Ok(options) => options,
+        Err(error) => {
+            eprintln!("server startup failed: {error}");
+            std::process::exit(1);
+        }
+    };
+    if options.help {
+        println!("{DEPLOYMENT_HELP}");
+        return;
+    }
     init_tracing();
-    if let Err(error) = run().await {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("server startup failed: {error}");
+            std::process::exit(1);
+        }
+    };
+    if let Err(error) = runtime.block_on(run(options)) {
         eprintln!("server startup failed: {error}");
         std::process::exit(1);
     }
 }
 
-async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let options = DeploymentOptions::parse(
-        std::env::args_os().skip(1),
-        std::env::var("STOCK_MARKET_GAME_SERVER_BIND_ADDR"),
-    )?;
-    if options.help {
-        println!("{DEPLOYMENT_HELP}");
-        return Ok(());
-    }
+async fn run(options: DeploymentOptions) -> Result<(), Box<dyn std::error::Error>> {
     let web_root = if options.services.includes_web_ui() {
         Some(resolve_web_root(
             options.web_root.as_deref(),
