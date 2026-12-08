@@ -12,9 +12,9 @@ use engine::runtime::decision::{DecisionSetup, NpcProfile};
 use engine::runtime::watchdog::WatchdogConfig;
 use engine::runtime::world::{DeskStockSpec, ShutdownReport, World, WorldSpec};
 use engine::strategy::StrategyData;
+use libos::clock::Instant;
 use std::sync::Arc;
 use std::time::Duration;
-use libos::clock::Instant;
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();

@@ -6,7 +6,7 @@
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use core::time::Duration;
 use std::io::{self, Read};
-use std::sync::{Arc, mpsc};
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::Instant;
 
@@ -1109,11 +1109,9 @@ fn fault_concurrent_reports_preserve_one_root_and_count_every_cascade() {
         assert!(root.thread_id < u64::from(REPORTERS));
         assert_eq!(u64::from(root.code.0), root.thread_id % 4);
         assert_eq!(root.cascade, REPORTERS - 1);
-        assert!(
-            observed
-                .iter()
-                .all(|seen| (seen.thread_id, seen.code) == (root.thread_id, root.code))
-        );
+        assert!(observed
+            .iter()
+            .all(|seen| (seen.thread_id, seen.code) == (root.thread_id, root.code)));
     });
 }
 
@@ -1123,4 +1121,6 @@ fn 两个等待中的句柄都在目标解除阻塞前收到根因() {
 }
 
 #[test]
-fn public_handle_and_channel_contract() { super::contracts::public_handle_contract(); }
+fn public_handle_and_channel_contract() {
+    super::contracts::public_handle_contract();
+}

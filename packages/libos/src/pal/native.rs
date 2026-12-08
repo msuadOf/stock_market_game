@@ -3,7 +3,7 @@
 use core::num::NonZeroUsize;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use core::time::Duration;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Instant;
@@ -153,7 +153,7 @@ impl RawFutex for NativePal {
 // FUTEX_WAIT_PRIVATE 接收相对超时；32 位 Linux 的旧 SYS_futex 可能使用 time32。
 // 已在 x86_64 实跑；aarch64 未实跑。
 mod futex {
-    use super::{AtomicU32, Duration, FAULT_WORD, FutexWaitOutcome};
+    use super::{AtomicU32, Duration, FutexWaitOutcome, FAULT_WORD};
     use core::ptr;
     use std::io;
     use std::time::Instant;

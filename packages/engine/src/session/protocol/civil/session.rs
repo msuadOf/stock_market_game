@@ -2672,10 +2672,16 @@ mod rollback_tests {
         live.end_civil_day_update().unwrap();
         let mut slot = live.save().unwrap();
         assert!(slot.session_event_index.is_some());
-        assert_eq!(live.game().save().unwrap().session_event_index, slot.session_event_index);
+        assert_eq!(
+            live.game().save().unwrap().session_event_index,
+            slot.session_event_index
+        );
 
         let mut raw = GameSession::restore(&slot).unwrap();
-        assert_eq!(raw.save().unwrap().session_event_index, slot.session_event_index);
+        assert_eq!(
+            raw.save().unwrap().session_event_index,
+            slot.session_event_index
+        );
         raw.step().unwrap();
         assert!(raw.tick() > slot.snapshot.tick);
         assert_eq!(raw.save().unwrap().session_event_index, None);
@@ -2693,10 +2699,16 @@ mod rollback_tests {
         while !live.civil_day_ready().unwrap() {
             live.step_frame().unwrap();
         }
-        assert_eq!(live.end_civil_day_update().unwrap().civil_date, "2030-01-05");
+        assert_eq!(
+            live.end_civil_day_update().unwrap().civil_date,
+            "2030-01-05"
+        );
         let mut restored = ProtocolSession::restore(&live.save().unwrap()).unwrap();
         for _ in 0..2 {
-            assert_eq!(live.end_civil_day_update().unwrap().facts, restored.end_civil_day_update().unwrap().facts);
+            assert_eq!(
+                live.end_civil_day_update().unwrap().facts,
+                restored.end_civil_day_update().unwrap().facts
+            );
         }
     }
 }

@@ -119,8 +119,7 @@ impl WaitRuntime for Runtime<'_> {
         }
         use crate::pal::{Platform, RawFault};
         // 外层已限制本分片的时长，醒后会按原截止时间重算。
-        Platform::wait_while_healthy(Some(duration))
-            .expect("当前宿主线程禁止阻塞等待");
+        Platform::wait_while_healthy(Some(duration)).expect("当前宿主线程禁止阻塞等待");
     }
     fn spin(&self) {
         #[cfg(feature = "verification-harness")]
@@ -237,7 +236,12 @@ pub fn worker_recv_spin<T>(
     } else {
         Duration::ZERO
     };
-    worker_recv_with_budget(rx, shutdown, settings().map_err(WaitFailure::Uninitialized)?, budget)
+    worker_recv_with_budget(
+        rx,
+        shutdown,
+        settings().map_err(WaitFailure::Uninitialized)?,
+        budget,
+    )
 }
 
 /// 探针只观测真实等待，不替换时钟、消息通道或关停算法。

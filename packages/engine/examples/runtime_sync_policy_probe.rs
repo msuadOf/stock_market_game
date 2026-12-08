@@ -3,9 +3,9 @@
 
 use engine::session::protocol::{ProtocolSession, SaveCandidateKey};
 use engine::{RuntimeSyncPolicy, SessionSetup};
+use libos::clock::Instant;
 use serde_json::{json, Value};
 use std::{env, fs};
-use libos::clock::Instant;
 
 #[derive(Debug)]
 struct CivilStopPoint {

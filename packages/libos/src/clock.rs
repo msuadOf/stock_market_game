@@ -81,9 +81,7 @@ mod wasm_impl {
         }
         let delta_ns = delta_ms * 1_000_000.0;
         if delta_ns >= ANCHOR_NANOS as f64 {
-            panic!(
-                "libos::clock 时间线纳秒溢出：{delta_ns}——协调者 timeOrigin 未锚定即跨实例取时"
-            );
+            panic!("libos::clock 时间线纳秒溢出：{delta_ns}——协调者 timeOrigin 未锚定即跨实例取时");
         }
         delta_ns as u64
     }
@@ -164,9 +162,9 @@ mod wasm_impl {
 }
 
 #[cfg(target_family = "wasm")]
-pub use wasm_impl::Instant;
-#[cfg(target_family = "wasm")]
 pub(crate) use wasm_impl::shared_line_nanos;
+#[cfg(target_family = "wasm")]
+pub use wasm_impl::Instant;
 
 #[cfg(test)]
 mod tests {

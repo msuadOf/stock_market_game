@@ -1,9 +1,9 @@
 //! 在独立进程注入 Native PAL 错误，核对 stderr 异常时的线程或进程退场。
 
 use super::{
-    GUARD, Platform, RawJoin, RawThread, RawThreadConfig, drain_child_output, host_thread_exited,
-    is_join_waiting_on_both, is_waiting_on_address, require_procfs, spawn_plain, syscall_args, tid,
-    wait_for_child, wait_until,
+    drain_child_output, host_thread_exited, is_join_waiting_on_both, is_waiting_on_address,
+    require_procfs, spawn_plain, syscall_args, tid, wait_for_child, wait_until, Platform, RawJoin,
+    RawThread, RawThreadConfig, GUARD,
 };
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::io::{self, Write};
@@ -17,9 +17,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::super::native::{
-    COMPLETION_WAKE_FAILED, EXIT_REGISTRATION_FAILED, FatalOperation, NativeJoin, fatal_diagnostic,
-    inject_exit_registration_error, inject_wake_errors, last_fault_wake_count,
-    recoverable_completion_wake_diagnostic, set_before_fatal_abort_hook,
+    fatal_diagnostic, inject_exit_registration_error, inject_wake_errors, last_fault_wake_count,
+    recoverable_completion_wake_diagnostic, set_before_fatal_abort_hook, FatalOperation,
+    NativeJoin, COMPLETION_WAKE_FAILED, EXIT_REGISTRATION_FAILED,
 };
 use super::{FaultRecord, RawFault, RawJoinFailure};
 
@@ -486,21 +486,19 @@ fn fail_with_queued_joiner(failure: Failure, require_waitv: bool) -> ! {
     });
     let join_tid = waiting.recv_timeout(GUARD).expect("读取 joiner 线程号");
     let mut queued_on_waitv = false;
-    assert!(
-        wait_until(|| {
-            if is_join_waiting_on_both(join_tid, entry_address)? {
-                queued_on_waitv = true;
-                println!("确认 joiner 已入队 futex_waitv，完成字={entry_address:#x}");
-                return Ok(true);
-            }
-            if !require_waitv && is_waiting_on_address(join_tid, entry_address)? {
-                println!("确认 joiner 已入队 FUTEX_WAIT_PRIVATE，完成字={entry_address:#x}");
-                return Ok(true);
-            }
-            Ok(false)
-        })
-        .expect("读取 joiner 的准确等待字")
-    );
+    assert!(wait_until(|| {
+        if is_join_waiting_on_both(join_tid, entry_address)? {
+            queued_on_waitv = true;
+            println!("确认 joiner 已入队 futex_waitv，完成字={entry_address:#x}");
+            return Ok(true);
+        }
+        if !require_waitv && is_waiting_on_address(join_tid, entry_address)? {
+            println!("确认 joiner 已入队 FUTEX_WAIT_PRIVATE，完成字={entry_address:#x}");
+            return Ok(true);
+        }
+        Ok(false)
+    })
+    .expect("读取 joiner 的准确等待字"));
     // 非 dumpable 进程无法打开上述 /proc 路径，因此在取样结束后设置。
     disable_core_dump();
     release

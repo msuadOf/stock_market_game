@@ -122,7 +122,9 @@ impl Task {
     fn set_failure(&self, state: u32) {
         if self.requires_ready {
             // 与入口的 READY CAS 使用同一修改序，不能覆盖已赢得的启动确认。
-            let _ = self.word.try_update(Release, Relaxed, |word| Some(state | (word & FLAGS)));
+            let _ = self
+                .word
+                .try_update(Release, Relaxed, |word| Some(state | (word & FLAGS)));
         } else {
             self.word.store(state, Release);
         }
@@ -202,7 +204,9 @@ impl WasmJoin {
             if remaining.is_zero() {
                 let cancelled = CANCELLED_BEFORE_ENTRY | (observed & SIGNAL);
                 if state == AWAITING_READY
-                    && word.compare_exchange(observed, cancelled, AcqRel, Acquire).is_err()
+                    && word
+                        .compare_exchange(observed, cancelled, AcqRel, Acquire)
+                        .is_err()
                 {
                     // 状态已变化，READY 先到时仍须交付句柄。
                     continue;
@@ -212,8 +216,9 @@ impl WasmJoin {
                     None => Error::new(ErrorKind::TimedOut, "Worker 启动回执超时"),
                 });
             }
-            WasmPoolPal::wait32(word, observed, Some(remaining))
-                .map_err(|_| Error::new(ErrorKind::WouldBlock, "当前宿主线程禁止等待 Worker 启动"))?;
+            WasmPoolPal::wait32(word, observed, Some(remaining)).map_err(|_| {
+                Error::new(ErrorKind::WouldBlock, "当前宿主线程禁止等待 Worker 启动")
+            })?;
         }
     }
 
@@ -301,7 +306,11 @@ impl WasmPoolPal {
             entry: Mutex::new(Some(entry)),
             returned: AtomicBool::new(false),
             requires_ready,
-            word: claim(if requires_ready { AWAITING_READY } else { PENDING }),
+            word: claim(if requires_ready {
+                AWAITING_READY
+            } else {
+                PENDING
+            }),
             panic_message_state: AtomicU8::new(0),
             panic_message_len: AtomicU16::new(0),
             panic_message_truncated: AtomicBool::new(false),
@@ -335,7 +344,11 @@ unsafe extern "C" fn libos_pal_enter(token: *const Task) {
         .expect("线程入口只能执行一次");
     if task.requires_ready {
         // 期限届满或熔断先取得启动状态时，不得再进入调用方闭包。
-        if task.word.compare_exchange(AWAITING_READY, READY, AcqRel, Acquire).is_err() {
+        if task
+            .word
+            .compare_exchange(AWAITING_READY, READY, AcqRel, Acquire)
+            .is_err()
+        {
             return;
         }
         WasmPoolPal::wake_one(task.word);
@@ -369,7 +382,11 @@ pub(crate) fn record_panic_message(ptr: *const u8, len: usize, has_message: bool
     }
     let task = unsafe { &*token };
     let bytes = if has_message {
-        if len == 0 { &[][..] } else { unsafe { std::slice::from_raw_parts(ptr, len) } }
+        if len == 0 {
+            &[][..]
+        } else {
+            unsafe { std::slice::from_raw_parts(ptr, len) }
+        }
     } else {
         "panic 消息不可用".as_bytes()
     };
@@ -379,19 +396,34 @@ pub(crate) fn record_panic_message(ptr: *const u8, len: usize, has_message: bool
 fn store_panic_message(task: &Task, bytes: &[u8], unavailable: bool, replace_unavailable: bool) {
     let mut observed = task.panic_message_state.load(Acquire);
     loop {
-        let writable = observed == 0 || replace_unavailable && observed == PANIC_MESSAGE_LIVE
-            && task.panic_message_unavailable.load(Acquire);
-        if !writable { return; }
-        match task.panic_message_state.compare_exchange(observed, PANIC_MESSAGE_WRITING, AcqRel, Acquire) {
+        let writable = observed == 0
+            || replace_unavailable
+                && observed == PANIC_MESSAGE_LIVE
+                && task.panic_message_unavailable.load(Acquire);
+        if !writable {
+            return;
+        }
+        match task.panic_message_state.compare_exchange(
+            observed,
+            PANIC_MESSAGE_WRITING,
+            AcqRel,
+            Acquire,
+        ) {
             Ok(_) => break,
             Err(actual) => observed = actual,
         }
     }
     let stored = bytes.len().min(PANIC_MESSAGE_BYTES);
     task.panic_message_len.store(stored as u16, Release);
-    task.panic_message_truncated.store(bytes.len() > PANIC_MESSAGE_BYTES, Release);
+    task.panic_message_truncated
+        .store(bytes.len() > PANIC_MESSAGE_BYTES, Release);
     task.panic_message_unavailable.store(unavailable, Release);
-    for (cell, byte) in task.panic_message.iter().zip(bytes).take(PANIC_MESSAGE_BYTES) {
+    for (cell, byte) in task
+        .panic_message
+        .iter()
+        .zip(bytes)
+        .take(PANIC_MESSAGE_BYTES)
+    {
         cell.store(*byte, Release);
     }
     task.panic_message_state.store(PANIC_MESSAGE_LIVE, Release);
@@ -400,8 +432,12 @@ fn store_panic_message(task: &Task, bytes: &[u8], unavailable: bool, replace_una
 /// unwind 的 catch_unwind 能取得 String payload；只替换早期 hook 的“消息不可用”占位。
 pub(crate) fn record_panic_payload(payload: &(dyn std::any::Any + Send)) {
     let token = CURRENT.get();
-    if token.is_null() { return; }
-    let message = payload.downcast_ref::<String>().map(String::as_str)
+    if token.is_null() {
+        return;
+    }
+    let message = payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
         .or_else(|| payload.downcast_ref::<&str>().copied());
     if let Some(message) = message {
         store_panic_message(unsafe { &*token }, message.as_bytes(), false, true);
@@ -410,7 +446,9 @@ pub(crate) fn record_panic_payload(payload: &(dyn std::any::Any + Send)) {
 
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 pub extern "C" fn libos_pal_panic_message(token: *const Task) -> *const u8 {
-    if token.is_null() || unsafe { (*token).panic_message_state.load(Acquire) } != PANIC_MESSAGE_LIVE {
+    if token.is_null()
+        || unsafe { (*token).panic_message_state.load(Acquire) } != PANIC_MESSAGE_LIVE
+    {
         return ptr::null();
     }
     unsafe { (*token).panic_message.as_ptr().cast::<u8>() }
@@ -418,13 +456,17 @@ pub extern "C" fn libos_pal_panic_message(token: *const Task) -> *const u8 {
 
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 pub extern "C" fn libos_pal_panic_message_len(token: *const Task) -> u32 {
-    if token.is_null() { return 0; }
+    if token.is_null() {
+        return 0;
+    }
     u32::from(unsafe { (*token).panic_message_len.load(Acquire) })
 }
 
 #[cfg_attr(feature = "wasm-pal-host", no_mangle)]
 pub extern "C" fn libos_pal_panic_message_truncated(token: *const Task) -> u32 {
-    if token.is_null() { return 0; }
+    if token.is_null() {
+        return 0;
+    }
     u32::from(unsafe { (*token).panic_message_truncated.load(Acquire) })
 }
 
@@ -522,7 +564,11 @@ unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
     };
     let started = pending & STARTED;
     let stamping = STAMPING | started;
-    if task.word.compare_exchange(pending, stamping, Release, Relaxed).is_err() {
+    if task
+        .word
+        .compare_exchange(pending, stamping, Release, Relaxed)
+        .is_err()
+    {
         return;
     }
     #[cfg(feature = "pal-probe")]
@@ -534,7 +580,12 @@ unsafe extern "C" fn libos_pal_stamp(token: *const Task) {
     }
     let state = if healthy { BEFORE_FAULT } else { ABORTED };
     // 熔断扫描置入 SIGNAL 后无法再发布成功的退出标记，也不会覆盖其他失败终态。
-    if task.word.compare_exchange(stamping, state | started, AcqRel, Acquire).is_ok() && !healthy {
+    if task
+        .word
+        .compare_exchange(stamping, state | started, AcqRel, Acquire)
+        .is_ok()
+        && !healthy
+    {
         WasmPoolPal::wake_one(task.word);
     }
 }
