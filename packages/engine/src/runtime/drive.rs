@@ -880,6 +880,14 @@ impl RuntimeDriver {
             .map_err(|fatal| fatal.to_string())
     }
 
+    #[cfg(test)]
+    pub(crate) fn prepare_step_for_test(
+        &mut self,
+        session: &GameSession,
+    ) -> Result<PreparedDriverStep, String> {
+        self.prepare_step_with_capture(session, false)
+    }
+
     fn prepare_step_with_capture(
         &mut self,
         session: &GameSession,
@@ -938,14 +946,14 @@ impl RuntimeDriver {
             i64,
         > = {
             let _seg = step_profile::scope(StepSegment::VwapCalc);
-            let trades: Vec<_> = self
+            let trades = self
                 .world
                 .report_log
                 .last()
-                .map(|r| r.desk_trades.clone())
+                .map(|record| record.desk_trades.as_slice())
                 .unwrap_or_default();
             let mut sums: std::collections::BTreeMap<_, (i128, u64)> = Default::default();
-            for fact in &trades {
+            for fact in trades {
                 // 归一化身份：maker≡卖方、taker≡买方（Sol 七审修复 2：
                 // 此前按原始 taker_side 判买腿——主动卖时把卖方当买方，
                 // 真买方缺 VWAP 退用上一价，经历入场价错）。
@@ -1002,10 +1010,8 @@ impl RuntimeDriver {
             .ok_or_else(|| "runtime 成功收束但缺少 Retail TickRecord".to_owned())?;
         self.pending_retail = std::mem::take(&mut record.retail);
         self.pending_retail_rejections.clear();
-        let fact_rec = self.world.report_log.last().cloned();
         let _ = self.id_map.len();
-        // 【P0 画像】acct_echo_collect 段（残余=发布版本分片重组；
-        // fact_rec 的 clone 归 remainder——事件面 R4 必留）。
+        // 【P0 画像】acct_echo_collect 段（残余=发布版本分片重组）。
         let snapshots = {
             let _seg = step_profile::scope(StepSegment::AcctEchoCollect);
             let skip_all =
@@ -1033,7 +1039,7 @@ impl RuntimeDriver {
                     *slot = std::sync::Arc::clone(&shard.accounts);
                 }
                 ensure_fact_owners_covered_arc(
-                    fact_rec.as_ref(),
+                    self.world.report_log.last(),
                     &shards,
                     self.accounts_per_group,
                 )?;
@@ -1065,42 +1071,39 @@ impl RuntimeDriver {
             }
         };
         // 事件：Trade（双腿）+ 生命周期（受理/撤单/到期）+ 回执拒收。
-        let rec = fact_rec;
+        let rec = self.world.report_log.last();
         // Q2 批 4（D3 退役）：同拍成交公开投影删除——Seal 落账（批 2）
         // 使组账户在发布点已含本拍全部成交，驱动器回写（发布分片）
         // 即期末权威值，无"组 staging 未落账尾巴"可叠加。原投影的
         // 双写补偿语义（Sol 五审修复 1）由 Seal 承接；Continue 早轮
         // 的恰一次落账不变（prereq1 合同承载）。
         // 【P0 画像】event_assembly 段（事件投影——R4 必留面的成本基线）。
-        let (trades, events) = {
+        let (trade_owners, events) = {
             let _seg = step_profile::scope(StepSegment::EventAssembly);
             let trades = rec
-                .as_ref()
-                .map(|r| r.desk_trades.clone())
+                .map(|record| record.desk_trades.as_slice())
                 .unwrap_or_default();
             let lifecycle = rec
-                .as_ref()
-                .map(|r| r.desk_lifecycle.clone())
+                .map(|record| record.desk_lifecycle.as_slice())
                 .unwrap_or_default();
-            let mut receipts = rec
-                .as_ref()
-                .map(|r| r.desk_receipts.clone())
+            let receipts = rec
+                .map(|record| {
+                    let mut merged = record.desk_receipts.clone();
+                    merged.extend(record.group_rejections.iter().copied());
+                    merged
+                })
                 .unwrap_or_default();
             // Sol 复审修复 2：组端业务拒绝（资金/可卖/零股/竞价×市价）与
             // desk 回执同入事件流（IntentRejected 映射）。
-            if let Some(r) = rec.as_ref() {
-                receipts.extend(r.group_rejections.iter().copied());
-            }
             let auction = rec
-                .as_ref()
-                .map(|r| r.desk_auction.clone())
+                .map(|record| record.desk_auction.as_slice())
                 .unwrap_or_default();
             // D4 相位：回执聚合段（事件/回执投影）。
             crate::verification_evidence::enter_phase(
                 crate::session::pipeline::TickPhase::ReceiptAggregation,
             );
             let mut events = project_trade_events_for_roster(
-                &trades,
+                trades,
                 &self.id_map,
                 self.accounts_per_group,
                 &mut self.next_seq,
@@ -1157,9 +1160,9 @@ impl RuntimeDriver {
                     super::event_bridge::rejection_reason(receipt.kind),
                 ));
             }
-            let input = collect_lifecycle(&lifecycle, &receipts);
+            let input = collect_lifecycle(lifecycle, &receipts);
             events.extend(project_lifecycle_events(&input, &mut self.next_seq));
-            events.extend(project_auction_events(&auction, &mut self.next_seq));
+            events.extend(project_auction_events(auction, &mut self.next_seq));
             // D5 组端校验拒收（路由层 qty=0 等）——本拍事件流投影。
             // step_frame 接轨件 2：先加后取（对齐旧管线 collect 语义）。
             for (code, owner) in std::mem::take(&mut self.pending_rejections) {
@@ -1176,7 +1179,11 @@ impl RuntimeDriver {
                     reason: crate::RejectionReason::InvalidQuantity,
                 });
             }
-            (trades, events)
+            let trade_owners = trades
+                .iter()
+                .map(|trade| (trade.maker, trade.taker))
+                .collect::<Vec<_>>();
+            (trade_owners, events)
         };
         // D4 相位：派生审计段（回写后对账面——本批为标记位，D3 候选
         // 校验接入后承载实质校验计时）。
@@ -1231,8 +1238,8 @@ impl RuntimeDriver {
             plans
         };
         let mut touched = Vec::new();
-        for trade in &trades {
-            for owner in [trade.maker, trade.taker] {
+        for (maker, taker) in trade_owners {
+            for owner in [maker, taker] {
                 let account = self
                     .account_by_owner(owner)
                     .ok_or_else(|| format!("成交个人裁剪 owner 不在真实名册：{owner:?}"))?;
