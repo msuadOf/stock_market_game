@@ -73,6 +73,73 @@ fn rejects_change_before_start(change: impl FnOnce(&mut RuntimeDriver)) {
 }
 
 #[test]
+fn routed_step_scans_roster_once_per_tick() {
+    let mut setup = crate::runtime::bridge_tests::setup_fixture();
+    setup.start_date = crate::calendar::CivilDate::from_ymd(2026, 1, 5).unwrap();
+    setup.ticks_per_day = 64;
+    setup.auction_ticks = 1;
+    setup.closing_auction_ticks = 0;
+    let mut session = GameSession::new(setup, 42).unwrap();
+    session.step_via_runtime().expect("routed 惰性构造预热");
+    let before = session
+        .runtime_driver_for_test()
+        .expect("routed 常驻驱动器")
+        .lock()
+        .expect("驱动器锁")
+        .plan_ownership_scans_for_test();
+    for expected in 1..=2 {
+        session.step_via_runtime().expect("routed 真实 tick");
+        let scans = session
+            .runtime_driver_for_test()
+            .expect("routed 常驻驱动器")
+            .lock()
+            .expect("驱动器锁")
+            .plan_ownership_scans_for_test();
+        assert_eq!(
+            scans - before,
+            expected,
+            "routed step 每拍只能完整扫描名册一次"
+        );
+    }
+}
+
+#[test]
+fn direct_step_scans_roster_once_per_tick() {
+    let mut setup = crate::runtime::bridge_tests::setup_fixture();
+    setup.start_date = crate::calendar::CivilDate::from_ymd(2026, 1, 5).unwrap();
+    setup.ticks_per_day = 64;
+    setup.auction_ticks = 1;
+    setup.closing_auction_ticks = 0;
+    let mut session = GameSession::new(setup, 42).unwrap();
+    let mut driver = RuntimeDriver::from_session(&mut session).unwrap();
+    let before = driver.plan_ownership_scans_for_test();
+    for expected in 1..=2 {
+        driver.step(&mut session).expect("direct 真实 tick");
+        assert_eq!(
+            driver.plan_ownership_scans_for_test() - before,
+            expected,
+            "direct step 每拍只能完整扫描名册一次"
+        );
+    }
+}
+
+#[test]
+fn authority_token_cannot_be_reused_across_sessions() {
+    let (owner, mut driver) = fixture();
+    let mut other_setup = crate::runtime::bridge_tests::setup_fixture();
+    other_setup.start_date = crate::calendar::CivilDate::from_ymd(2026, 1, 5).unwrap();
+    let other = GameSession::new(other_setup, 43).unwrap();
+    let token = driver.authorize_session(&owner).expect("签发完整授权");
+    let before = driver.plan_ownership_scans_for_test();
+    let error = match driver.prepare_driver_step_authorized(&other, true, Some(token)) {
+        Ok(_) => panic!("授权不得跨 Session 复用"),
+        Err(error) => error,
+    };
+    assert_eq!(error, "driver Session 身份不匹配，拒绝写入其他会话");
+    assert_eq!(driver.plan_ownership_scans_for_test(), before);
+}
+
+#[test]
 fn changed_owner_is_rejected_before_start_without_losing_pending_values() {
     rejects_change_before_start(|driver| driver.id_map[1] = AccountId(999));
 }

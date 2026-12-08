@@ -447,12 +447,26 @@ impl RuntimeDriver {
         self.prepare_driver_step_with_day_end(session, true)
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn prepare_driver_step_with_day_end(
         &mut self,
         session: &GameSession,
         automatic_day_end: bool,
     ) -> Result<PreparedDriverStep, String> {
-        self.ensure_session_authority(session)?;
+        let authority = self.authorize_session(session)?;
+        self.prepare_driver_step_authorized(session, automatic_day_end, Some(authority))
+    }
+
+    /// 调用方已完成完整 authority 校验时复用同一拍授权，避免重复扫描名册。
+    pub(crate) fn prepare_driver_step_authorized(
+        &mut self,
+        session: &GameSession,
+        automatic_day_end: bool,
+        authority: Option<super::SessionAuthorityToken>,
+    ) -> Result<PreparedDriverStep, String> {
+        if let Some(token) = authority {
+            self.ensure_authorized_session_authority(session, token)?;
+        }
         self.clear_information_due_after_prepare();
         let next_tick = self
             .world_committed_tick()

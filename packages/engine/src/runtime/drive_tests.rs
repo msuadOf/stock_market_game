@@ -4952,7 +4952,7 @@ fn session_setup_ticks_per_day_accessor_matches_exported_setup() {
 #[test]
 fn driver_step_source_guard_reads_ticks_per_day_without_setup_clone() {
     let source = include_str!("drive/convergence.rs");
-    let body = named_function_body(source, "prepare_driver_step_with_day_end");
+    let body = named_function_body(source, "prepare_driver_step_authorized");
     assert!(
         !body.contains("export_setup_for_runtime().ticks_per_day"),
         "每拍日界判定不得克隆完整 SessionSetup"

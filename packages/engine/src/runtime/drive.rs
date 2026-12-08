@@ -214,6 +214,12 @@ impl RuntimeAuthorityLease {
     }
 }
 
+/// 一次完整名册校验后签发的私有授权，只能由 RuntimeDriver 构造与消费。
+pub(crate) struct SessionAuthorityToken {
+    session_identity: std::sync::Weak<()>,
+    epoch: u64,
+}
+
 /// 常驻 runtime 驱动器。
 pub struct RuntimeDriver {
     initial_static_seed: Option<static_projection::InitialStaticSeed>,
@@ -314,10 +320,33 @@ pub struct RuntimeDriver {
     force_full_envelope_rebuild: bool,
     /// 最后释放：World 必须先 Drop/shutdown/join，再让 Session 的 Weak 失效。
     authority_lease: std::sync::Arc<RuntimeAuthorityLease>,
+    #[cfg(test)]
+    plan_ownership_scans: std::cell::Cell<usize>,
 }
 
 impl RuntimeDriver {
+    #[cfg(test)]
+    pub(crate) fn plan_ownership_scans_for_test(&self) -> usize {
+        self.plan_ownership_scans.get()
+    }
+
     pub(crate) fn ensure_session_authority(&self, session: &GameSession) -> Result<(), String> {
+        self.authorize_session(session).map(|_| ())
+    }
+
+    pub(crate) fn authorize_session(
+        &self,
+        session: &GameSession,
+    ) -> Result<SessionAuthorityToken, String> {
+        let token = self.ensure_authority_identity(session)?;
+        self.ensure_plan_ownership()?;
+        Ok(token)
+    }
+
+    fn ensure_authority_identity(
+        &self,
+        session: &GameSession,
+    ) -> Result<SessionAuthorityToken, String> {
         if !std::sync::Weak::ptr_eq(
             &self.authority_lease.session_identity,
             &session.runtime_authority_identity(),
@@ -327,10 +356,35 @@ impl RuntimeDriver {
         if !self.authority_lease.matches(session) {
             return Err("driver authority_epoch 已失效，拒绝旧 owner 写入".to_owned());
         }
-        self.ensure_plan_ownership()
+        Ok(SessionAuthorityToken {
+            session_identity: std::sync::Weak::clone(&self.authority_lease.session_identity),
+            epoch: self.authority_lease.epoch,
+        })
+    }
+
+    /// 仅复核一次性授权的 Session 与 epoch；名册内容须由签发时的完整校验保证。
+    pub(crate) fn ensure_authorized_session_authority(
+        &self,
+        session: &GameSession,
+        token: SessionAuthorityToken,
+    ) -> Result<(), String> {
+        self.ensure_authority_identity(session)?;
+        if !std::sync::Weak::ptr_eq(
+            &self.authority_lease.session_identity,
+            &token.session_identity,
+        ) || self.authority_lease.epoch != token.epoch
+        {
+            return Err("driver Session 身份不匹配，拒绝写入其他会话".to_owned());
+        }
+        Ok(())
     }
 
     fn ensure_plan_ownership(&self) -> Result<(), String> {
+        #[cfg(test)]
+        {
+            self.plan_ownership_scans
+                .set(self.plan_ownership_scans.get() + 1);
+        }
         if self.id_map.as_slice() != self.id_map_shared.as_slice()
             || !self
                 .plan_owners
@@ -868,6 +922,8 @@ impl RuntimeDriver {
                 session_identity: session.runtime_authority_identity(),
                 epoch: authority_epoch,
             }),
+            #[cfg(test)]
+            plan_ownership_scans: std::cell::Cell::new(0),
         };
         Ok(driver)
     }

@@ -678,21 +678,24 @@ impl GameSession {
         driver: &mut crate::runtime::drive::RuntimeDriver,
     ) -> Result<Vec<Event>, StepFatal> {
         self.require_healthy()?;
-        driver
-            .ensure_session_authority(self)
-            .map_err(|description| StepFatal::InvariantViolation {
+        let authority = driver.authorize_session(self).map_err(|description| {
+            StepFatal::InvariantViolation {
                 location: "RuntimeDriver::step::authority".to_owned(),
                 description,
-            })?;
+            }
+        })?;
         self.check_step_start()
             .map_err(|fatal| self.poison_runtime_step(fatal))?;
         let (day, tick) = self
             .prepare_market_calendar_tick()
             .map_err(|fatal| self.poison_runtime_step(fatal))?;
         let result = self.with_routed_runtime_driver_ref(driver, tick, |session, driver| {
-            session.runtime_step_with_prepared_mirror_mode(driver, false, |_, facts| {
-                Ok(facts.into_iter().map(|fact| fact.event).collect())
-            })
+            session.runtime_step_with_prepared_mirror_mode(
+                driver,
+                false,
+                Some(authority),
+                |_, facts| Ok(facts.into_iter().map(|fact| fact.event).collect()),
+            )
         });
         if result.is_ok() {
             self.install_market_calendar_day(day);
@@ -737,7 +740,7 @@ impl GameSession {
             Vec<crate::session::protocol::EventFact>,
         ) -> Result<P, StepFatal>,
     ) -> Result<P, StepFatal> {
-        self.runtime_step_with_prepared_mirror_mode(driver, true, project)
+        self.runtime_step_with_prepared_mirror_mode(driver, true, None, project)
     }
 
     /// direct owner 保留显式市场日结 API；逐拍提交仍与常驻 owner 共用唯一 core。
@@ -745,18 +748,22 @@ impl GameSession {
         &mut self,
         driver: &mut crate::runtime::drive::RuntimeDriver,
         automatic_day_end: bool,
+        authority: Option<crate::runtime::drive::SessionAuthorityToken>,
         project: impl FnOnce(
             crate::session::protocol::TickCandidateProjection<'_>,
             Vec<crate::session::protocol::EventFact>,
         ) -> Result<P, StepFatal>,
     ) -> Result<P, StepFatal> {
         self.require_healthy()?;
-        driver
-            .ensure_session_authority(self)
-            .map_err(|description| StepFatal::InvariantViolation {
-                location: "runtime_mirror::authority".to_owned(),
-                description,
-            })?;
+        let authority = Some(match authority {
+            Some(token) => token,
+            None => driver.authorize_session(self).map_err(|description| {
+                StepFatal::InvariantViolation {
+                    location: "runtime_mirror::authority".to_owned(),
+                    description,
+                }
+            })?,
+        });
         self.runtime_clear_account_undo();
         #[cfg(test)]
         self.compute_context()
@@ -780,7 +787,7 @@ impl GameSession {
             .causal_time()
             .map_err(|fatal| self.poison_runtime_step(fatal))?;
         let prepared = driver
-            .prepare_driver_step_with_day_end(self, automatic_day_end)
+            .prepare_driver_step_authorized(self, automatic_day_end, authority)
             .and_then(|input| self.prepare_runtime_publication(driver, input, tick));
         let mut prepared = prepared.map_err(|description| {
             let fatal = StepFatal::InvariantViolation {
