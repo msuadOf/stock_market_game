@@ -1,4 +1,38 @@
 // 浏览器和 Native 探针共享同一个测量窗，不依赖目标平台。
+export function summarizeChromiumProcessCpu(start, end) {
+  if (!(start instanceof Map) || !(end instanceof Map)) throw new Error("Chromium 进程 CPU 观测必须是 Map");
+  for (const processes of [start, end]) {
+    if (!(processes.size > 1 &&
+      [...processes.values()].some(({ type }) => type === "renderer") &&
+      [...processes.entries()].every(([id, { type, cpuTime }]) =>
+        (typeof id === "string" && id.length > 0 || typeof id === "number" && Number.isFinite(id)) &&
+        typeof type === "string" && type.length > 0 && Number.isFinite(cpuTime) && cpuTime >= 0))) {
+      throw new Error("Chromium 进程 CPU 观测不完整");
+    }
+  }
+  const startIds = [...start.keys()].map(String).sort();
+  const endIds = [...end.keys()].map(String).sort();
+  if (startIds.length !== endIds.length || startIds.some((id, index) => id !== endIds[index])) {
+    throw new Error("测量窗内 Chromium 进程有进出，无法完整归因 CPU");
+  }
+  let cpuSeconds = 0;
+  const cpuByProcess = [];
+  for (const [id, { type, cpuTime }] of end) {
+    const previous = start.get(id);
+    if (previous === undefined) throw new Error("测量窗内 Chromium 进程有进出，无法完整归因 CPU");
+    if (previous.type !== type || cpuTime < previous.cpuTime) throw new Error("Chromium 进程 CPU 计数不可归因");
+    cpuSeconds += cpuTime - previous.cpuTime;
+    cpuByProcess.push({ id, type, deltaNs: Math.round((cpuTime - previous.cpuTime) * 1e9) });
+  }
+  const cpuNs = Math.round(cpuSeconds * 1e9);
+  if (!(Number.isSafeInteger(cpuNs) && cpuNs >= 0 &&
+    cpuByProcess.every(({ deltaNs }) => Number.isSafeInteger(deltaNs) && deltaNs >= 0))) {
+    throw new Error("Chromium 进程 CPU 计数超出安全整数范围");
+  }
+  cpuByProcess.sort((left, right) => String(left.id).localeCompare(String(right.id)));
+  return { cpuNs, cpuByProcess };
+}
+
 export function instrumentWindow(host, { warmupTicks, measuredTicks, now, start, end }) {
   if (!Number.isSafeInteger(warmupTicks) || warmupTicks < 0 ||
     !Number.isSafeInteger(measuredTicks) || measuredTicks < 1) {

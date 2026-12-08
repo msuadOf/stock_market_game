@@ -7,9 +7,11 @@ import { fileURLToPath } from "node:url";
 import { after, before } from "node:test";
 
 import {
+  buildSimulationDeadline,
   buildSimulationResourcePolicy,
   captureAfter as captureAfterWithPreparedFixture,
   captureSensitivity as captureSensitivityWithPreparedFixture,
+  collectSimulationSourceFingerprint,
 } from "./baseline-run.mjs";
 import { prepareWorkspacePaths } from "../workspace-paths.mjs";
 
@@ -39,12 +41,26 @@ async function fakePrepareFixture({ sourceFingerprint, workspacePaths }) {
   };
 }
 
+// 验证进程只采集一次真实源码指纹；调用级 deadline、exec 与失败不得跨 capture 缓存。
+// 生产 capture 仍使用自己的默认 collector，在构建前后独立执行两次真实扫描。
+const testSourceFingerprint = await (async () => {
+  const deadline = buildSimulationDeadline();
+  try {
+    return await collectSimulationSourceFingerprint(fakeSimulationExec(), REPO_ROOT, deadline);
+  } finally {
+    deadline.dispose();
+  }
+})();
+async function collectTestSourceFingerprint() {
+  return testSourceFingerprint;
+}
+
 export function captureAfter(options) {
-  return captureAfterWithPreparedFixture({ prepareFixture: fakePrepareFixture, workspacePaths: TEST_WORKSPACE_PATHS, ...options });
+  return captureAfterWithPreparedFixture({ prepareFixture: fakePrepareFixture, workspacePaths: TEST_WORKSPACE_PATHS, ...options, collectSourceFingerprint: collectTestSourceFingerprint });
 }
 
 function captureSensitivity(options) {
-  return captureSensitivityWithPreparedFixture({ prepareFixture: fakePrepareFixture, workspacePaths: TEST_WORKSPACE_PATHS, ...options });
+  return captureSensitivityWithPreparedFixture({ prepareFixture: fakePrepareFixture, workspacePaths: TEST_WORKSPACE_PATHS, ...options, collectSourceFingerprint: collectTestSourceFingerprint });
 }
 
 export async function newTempDir(prefix = "verify-simulation-artifacts-test-") {

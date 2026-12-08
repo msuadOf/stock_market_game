@@ -9,7 +9,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { verifySharedMemoryArtifact } from "./check-web-release-wasm.mjs";
-import { instrumentWindow } from "./performance/libos-performance-window.mjs";
+import { instrumentWindow, summarizeChromiumProcessCpu } from "./performance/libos-performance-window.mjs";
 import { executeScenario, fixtureFacts, makeSetup, SCENARIO } from "./fixtures/libos-product-scenario.mjs";
 import { observeAuthorityPort } from "./fixtures/session-authority-happy-scenario.mjs";
 
@@ -79,6 +79,13 @@ function freeRestartContract({ checkpoint, freeRestart: { uninterrupted, restart
 }
 
 const now = () => Number(process.hrtime.bigint());
+
+export async function measureScenarioDiagnostic(now, diagnostics, key, operation) {
+  const startedAt = now();
+  const value = await operation();
+  diagnostics[key].push(now() - startedAt);
+  return value;
+}
 
 export function createPublicationQueue({
   timeoutMs = 10_000, now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout,
@@ -332,19 +339,13 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
       await page.exposeFunction("__libosMeasurementStart", async () => { start = await sample(); });
       await page.exposeFunction("__libosMeasurementEnd", async () => {
         const end = await sample();
-        assert.deepEqual([...start.keys()].sort(), [...end.keys()].sort(), "测量窗内 Chromium 进程有进出，无法完整归因 CPU");
-        let cpuSeconds = 0;
-        for (const [id, { type, cpuTime }] of end) {
-          const previous = start.get(id);
-          assert.ok(previous.type === type && cpuTime >= previous.cpuTime, "Chromium 进程 CPU 计数不可归因");
-          cpuSeconds += cpuTime - previous.cpuTime;
-        }
-        return { cpuNs: Math.round(cpuSeconds * 1e9) };
+        return summarizeChromiumProcessCpu(start, end);
       });
     }
-    return await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, warmupTicks, expectedGroups, publicationQueueSource }) => {
+    return await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, warmupTicks, expectedGroups, publicationQueueSource, diagnosticSource }) => {
       if (!crossOriginIsolated || location.search !== "") throw new Error("真实 Worker 必须启用隔离且不携带 runtime override");
       const createPublicationQueue = (0, eval)("(" + publicationQueueSource + ")");
+      const measureScenarioDiagnostic = (0, eval)("(" + diagnosticSource + ")");
       const { demand, executeScenario, fixtureFacts, SCENARIO } = await import(fixtureModule);
       const { observeAuthorityPort } = await import(fixtureModule.replace("libos-product-scenario.mjs", "session-authority-happy-scenario.mjs"));
       const { createWorkerHost } = await import("/src/host/worker-host.ts");
@@ -353,7 +354,10 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
       let baseline;
       const spawnNames = new Set();
       let finalRelease;
-      const publicationDiagnostics = { stepRequestNs: [], publicationWaitNs: [], pollCount: 0 };
+      const publicationDiagnostics = {
+        stepRequestNs: [], publicationWaitNs: [], workerStepNs: [],
+        stateNs: [], submitNs: [], civilNs: [], pollCount: 0,
+      };
       const publications = createPublicationQueue({ getFailure: () => failure });
       const now = () => Math.round(performance.now() * 1e6);
       const { instrumentWindow } = warmupTicks === undefined ? {} : await import(measurementModule);
@@ -383,15 +387,15 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
         await host.stop();
         const take = () => publications.take();
         const scenarioHost = {
-          async state() {
+          state: () => measureScenarioDiagnostic(now, publicationDiagnostics, "stateNs", async () => {
             await host.refreshBaseline();
             demand(baseline, "Browser Worker 未安装权威快照");
             return { ...baseline.snapshot, civilDate: baseline.civilDate };
-          },
-          submit: (intent) => host.submitIntent(intent),
+          }),
+          submit: (intent) => measureScenarioDiagnostic(now, publicationDiagnostics, "submitNs", () => host.submitIntent(intent)),
           async step() {
             const requestedAt = now();
-            const tick = await host.stepOnceForE2E();
+            const tick = await host.stepOnceForE2E((workerStepNs) => { publicationDiagnostics.workerStepNs.push(workerStepNs); });
             const stepRequestNs = now() - requestedAt;
             const waitingAt = now();
             const update = await take();
@@ -400,7 +404,10 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
             demand(fixtureFacts(update).tick === tick, "Browser Worker 单步与发布游标不一致");
             return update;
           },
-          async civil() { await host.endCivilDay(); return take(); },
+          civil: () => measureScenarioDiagnostic(now, publicationDiagnostics, "civilNs", async () => {
+            await host.endCivilDay();
+            return take();
+          }),
           async save(candidate) { return normalizeSerdeValue(await host.save(candidate), "product-parity.save"); },
           async restore(slot) {
             observeTopology();
@@ -452,6 +459,7 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
       setup, seed: SCENARIO.seed, fixtureModule: "/@fs" + fixture,
       measurementModule: "/@fs" + measurementModule, warmupTicks, expectedGroups,
       publicationQueueSource: createPublicationQueue.toString(),
+      diagnosticSource: measureScenarioDiagnostic.toString(),
     });
   } finally {
     await cdp?.detach();
