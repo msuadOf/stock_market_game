@@ -4916,6 +4916,169 @@ fn check_prepare_step_body_for_tick_record_clones(body: &str) -> Result<(), Stri
     }
 }
 
+fn named_function_body<'a>(source: &'a str, name: &str) -> &'a str {
+    let function_start = source
+        .find(&format!("fn {name}"))
+        .unwrap_or_else(|| panic!("生产源码须包含 {name}"));
+    let signature = &source[function_start..];
+    let body_start = function_start
+        + signature
+            .find('{')
+            .unwrap_or_else(|| panic!("{name} 签名须包含函数体"));
+    let body = &source[body_start + 1..];
+    let mut depth = 1usize;
+    for (offset, ch) in body.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &body[..offset];
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("{name} 函数体缺少结束花括号");
+}
+
+#[test]
+fn session_setup_ticks_per_day_accessor_matches_exported_setup() {
+    let setup = setup_fixture();
+    let session = GameSession::new(setup.clone(), 77).expect("会话构造");
+    assert_eq!(session.ticks_per_day(), setup.ticks_per_day);
+}
+
+#[test]
+fn driver_step_source_guard_reads_ticks_per_day_without_setup_clone() {
+    let source = include_str!("drive/convergence.rs");
+    let body = named_function_body(source, "prepare_driver_step_with_day_end");
+    assert!(
+        !body.contains("export_setup_for_runtime().ticks_per_day"),
+        "每拍日界判定不得克隆完整 SessionSetup"
+    );
+    assert_eq!(
+        body.matches("session.ticks_per_day()").count(),
+        2,
+        "两处日界判定必须共用只读 accessor"
+    );
+}
+
+#[test]
+fn runtime_mirror_history_source_guard_avoids_full_price_history_clone() {
+    let source = include_str!("../session/runtime_mirror.rs");
+    let body = named_function_body(source, "prepare_runtime_mirror_with_epoch");
+    assert!(
+        !body.contains("self.state.price_history.clone()"),
+        "不得在准备镜像时深克隆全部股票历史"
+    );
+    assert!(
+        body.contains("histories.entry(code)"),
+        "开放股票历史必须按 entry 按需构造"
+    );
+}
+
+#[test]
+fn published_tick_source_guard_reuses_prepared_publication() {
+    let drive = include_str!("drive.rs");
+    let mirror = include_str!("../session/runtime_mirror.rs");
+    for name in ["collect_resting_facts", "resting_snapshot_for_session"] {
+        let public_body = named_function_body(drive, name);
+        assert_eq!(
+            public_body
+                .matches("load_committed_published_tick()")
+                .count(),
+            1,
+            "{name} 公共入口必须只加载一次"
+        );
+        let internal_name = format!("{name}_with_published");
+        let internal_body = named_function_body(drive, &internal_name);
+        assert!(
+            !internal_body.contains("load_committed_published_tick()")
+                && !internal_body.contains("publication().load()"),
+            "{internal_name} 必须接受调用方已加载的 PublishedTick"
+        );
+        assert!(
+            internal_body.contains("validate_published_tick(published)"),
+            "{internal_name} 必须保留 published.tick 校验"
+        );
+    }
+    let prepare_body = named_function_body(drive, "prepare_step_with_capture");
+    assert_eq!(
+        prepare_body
+            .matches("load_committed_published_tick()")
+            .count(),
+        1,
+        "同拍账户稀疏与个人态稀疏路径必须共用一次 PublishedTick 加载"
+    );
+    let mirror_body = named_function_body(mirror, "prepare_runtime_mirror_with_epoch");
+    assert!(
+        !mirror_body.contains("publication().load()")
+            && !mirror_body.contains("load_committed_published_tick()"),
+        "镜像准备必须复用 PreparedDriverStep 中的 PublishedTick"
+    );
+    assert!(
+        mirror_body.contains("published.tick != tick"),
+        "镜像准备仍须校验 PublishedTick 与 candidate tick 一致"
+    );
+}
+
+#[test]
+fn prepared_published_tick_helpers_preserve_facts_and_reject_stale_tick() {
+    let mut session = GameSession::new(setup_fixture(), 77).expect("会话构造");
+    let mut driver = RuntimeDriver::from_session(&mut session).expect("驱动器构造");
+    let published = driver
+        .load_committed_published_tick()
+        .expect("已提交发布版本");
+    let expected = driver.collect_resting_facts().expect("公共在途单入口");
+    let actual = driver
+        .collect_resting_facts_with_published(&published)
+        .expect("复用发布版本收集在途单");
+    assert_eq!(actual, expected, "复用发布版本不得改变在途单事实");
+
+    let (facts, _) = driver
+        .resting_snapshot_for_session_with_published(&published)
+        .expect("复用发布版本构造会话快照");
+    for (facts, shard) in facts.iter().zip(&published.desks) {
+        assert!(
+            std::sync::Arc::ptr_eq(facts, &shard.resting),
+            "会话快照必须复用发布分片句柄"
+        );
+    }
+
+    let mut stale = (*published).clone();
+    stale.tick += 1;
+    let stale = std::sync::Arc::new(stale);
+    assert!(
+        driver.collect_resting_facts_with_published(&stale).is_err(),
+        "复用旧发布版本仍须拒绝 tick 错位"
+    );
+    assert!(
+        driver
+            .resting_snapshot_for_session_with_published(&stale)
+            .is_err(),
+        "会话快照复用旧发布版本仍须拒绝 tick 错位"
+    );
+}
+
+#[test]
+fn published_tick_source_guard_negative_control_rejects_repeated_loads() {
+    let legacy = r#"
+fn collect_resting_facts(&mut self) -> Result<(), String> {
+    let first = self.publication().load();
+    let second = self.publication().load();
+    Ok(())
+}
+"#;
+    assert_eq!(
+        named_function_body(legacy, "collect_resting_facts")
+            .matches("publication().load()")
+            .count(),
+        2,
+        "负控必须识别同一函数重复加载"
+    );
+}
+
 #[test]
 fn step_clone_source_guard_prevents_tick_record_regression() {
     let source = include_str!("drive.rs");

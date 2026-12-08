@@ -3664,6 +3664,11 @@ impl GameSession {
         self.state.setup.clone()
     }
 
+    /// 每拍读取交易日 tick 数，避免仅为该标量克隆完整 SessionSetup。
+    pub(crate) fn ticks_per_day(&self) -> u64 {
+        self.state.setup.ticks_per_day
+    }
+
     /// 公司系统 spine 只读面（B4b）：`None` = 本局无公司线。查询/协议面随
     /// B4e 在此基础上扩展。
     pub fn company_system(&self) -> Option<&crate::company::CompanySystem> {

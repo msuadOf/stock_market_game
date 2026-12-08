@@ -229,6 +229,7 @@ impl RuntimeDriver {
             personals,
             plans,
             touched: Vec::new(),
+            published: Some(self.load_committed_published_tick()?),
             events: Vec::new(),
             day_end: None,
             emit_price_tick: false,

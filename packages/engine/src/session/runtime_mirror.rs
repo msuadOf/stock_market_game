@@ -633,7 +633,8 @@ impl GameSession {
                 }
             }
         }
-        let mut histories = self.state.price_history.clone();
+        // 未遍历股票保留旧历史；开放股票直接构造本拍新历史，避免全表深克隆。
+        let mut histories = BTreeMap::new();
         let mut minutes = self.state.market_minute_closes.clone();
         let mut minute_bars = self.state.market_minute_bars.clone();
         let mut active = self.state.candle_book.active().clone();
@@ -641,7 +642,10 @@ impl GameSession {
         let day_tick = tick % setup.ticks_per_day;
         // desk 的 recent_prices 已按真实 open 拍及 history_len 限界；不再用共享日数裁本股历史。
         let history_len = setup.history_len;
-        let published = driver.publication().load();
+        let published = input
+            .published
+            .as_ref()
+            .ok_or_else(|| "镜像 candidate 缺已加载发布版本".to_owned())?;
         if published.tick != tick {
             return Err(format!(
                 "镜像 candidate 发布 tick 错位：{} != {tick}",
@@ -665,16 +669,15 @@ impl GameSession {
                     Money::from_cents(view.last_price),
                     Money::from_cents(view.last_close),
                 );
-                histories.insert(
-                    code,
+                histories.entry(code).or_insert_with(|| {
                     view.recent_prices
                         .iter()
                         .rev()
                         .take(history_len)
                         .rev()
                         .map(|price| Money::from_cents((*price).max(1)))
-                        .collect(),
-                );
+                        .collect()
+                });
                 let target = minutes.entry(code).or_default();
                 target.extend(view.minute_closes.iter().skip(target.len()).map(
                     |(minute, close)| MarketMinuteClose {
@@ -734,6 +737,17 @@ impl GameSession {
                     }
                 }
             }
+            // entry 已含开放股票新历史；这里只克隆休市或未遍历股票的旧历史。
+            for (code, history) in &self.state.price_history {
+                histories.entry(*code).or_insert_with(|| history.clone());
+            }
+        } else {
+            histories.extend(
+                self.state
+                    .price_history
+                    .iter()
+                    .map(|(&code, history)| (code, history.clone())),
+            );
         }
         let (attention, facts, id_map, serials, static_markets) = if let Some(read) = static_read {
             (
@@ -745,7 +759,7 @@ impl GameSession {
             )
         } else {
             let attention = driver.sync_attention_for_projection()?;
-            let (facts, ids) = driver.resting_snapshot_for_prepared(is_day_end)?;
+            let (facts, ids) = driver.resting_snapshot_for_prepared(is_day_end, Some(published))?;
             (
                 attention,
                 facts,

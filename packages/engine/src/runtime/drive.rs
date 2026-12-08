@@ -1012,18 +1012,13 @@ impl RuntimeDriver {
         self.pending_retail_rejections.clear();
         let _ = self.id_map.len();
         // 【P0 画像】acct_echo_collect 段（残余=发布版本分片重组）。
+        // 同拍稀疏账户与个人态共用同一 PublishedTick，避免重复加载。
+        let published = self.load_committed_published_tick()?;
         let snapshots = {
             let _seg = step_profile::scope(StepSegment::AcctEchoCollect);
             let skip_all =
                 !self.force_full_accounts && !self.world.pending_mirror_domains().accounts_full;
             if skip_all {
-                let published = self.world.publication().load();
-                if published.tick != self.world.global.committed_tick {
-                    return Err(format!(
-                        "发布版本滞后：published={} 而 committed={}（单点发布不变量破坏）",
-                        published.tick, self.world.global.committed_tick
-                    ));
-                }
                 let n_groups = self.world.n_groups();
                 // 归因优化：分片句柄直接借用（Arc deref）——免每拍全量
                 // clone 重组（净机实测该 clone 占 A 税 ~140μs/tick）。
@@ -1204,13 +1199,6 @@ impl RuntimeDriver {
                 }
             }
         } else {
-            let published = self.world.publication().load();
-            if published.tick != self.world.global.committed_tick {
-                return Err(format!(
-                    "个人态发布版本滞后：{} != {}",
-                    published.tick, self.world.global.committed_tick
-                ));
-            }
             for shard in &published.groups {
                 for (local, snapshot) in shard.belief.iter() {
                     let owner = (shard.group, *local);
@@ -1257,6 +1245,7 @@ impl RuntimeDriver {
             personals,
             plans,
             touched,
+            published: Some(published),
             events,
             day_end: None,
             emit_price_tick: true,
@@ -1588,6 +1577,29 @@ impl RuntimeDriver {
         self.id_map.get(self.global_index(owner)).copied()
     }
 
+    /// 加载并校验当前已提交发布版本；返回值可沿同拍准备链传递。
+    pub(crate) fn load_committed_published_tick(
+        &self,
+    ) -> Result<Arc<super::publication::PublishedTick>, String> {
+        let published = self.world.publication().load();
+        self.validate_published_tick(&published)?;
+        Ok(published)
+    }
+
+    /// 复用已加载发布版本时仍校验单点发布不变量，不持 World 锁等待 worker。
+    fn validate_published_tick(
+        &self,
+        published: &super::publication::PublishedTick,
+    ) -> Result<(), String> {
+        if published.tick != self.world.global.committed_tick {
+            return Err(format!(
+                "发布版本滞后：published={} 而 committed={}（单点发布不变量破坏）",
+                published.tick, self.world.global.committed_tick
+            ));
+        }
+        Ok(())
+    }
+
     /// D5 envelope 投影：desk 在途单收集（session 信封账本重建输入）。
     /// 附带缓存每股 desk 真实 next_serial（Sol 四轮修复：save 投影/
     /// DeskBookMirror 游标源——空簿也保留已耗序号）。
@@ -1598,13 +1610,16 @@ impl RuntimeDriver {
     pub fn collect_resting_facts(
         &mut self,
     ) -> Result<Vec<Vec<super::protocol::RestingFact>>, String> {
-        let published = self.world.publication().load();
-        if published.tick != self.world.global.committed_tick {
-            return Err(format!(
-                "发布版本滞后：published={} 而 committed={}（单点发布不变量破坏）",
-                published.tick, self.world.global.committed_tick
-            ));
-        }
+        let published = self.load_committed_published_tick()?;
+        self.collect_resting_facts_with_published(&published)
+    }
+
+    /// 接收同拍已加载发布版本；仍执行 committed tick 校验。
+    pub(crate) fn collect_resting_facts_with_published(
+        &mut self,
+        published: &super::publication::PublishedTick,
+    ) -> Result<Vec<Vec<super::protocol::RestingFact>>, String> {
+        self.validate_published_tick(published)?;
         let mut facts = vec![Vec::new(); published.desks.len()];
         let mut cursors = vec![0u64; published.desks.len()];
         for shard in &published.desks {
@@ -1755,13 +1770,16 @@ impl RuntimeDriver {
     pub fn resting_snapshot_for_session(
         &mut self,
     ) -> Result<super::type_aliases::RestingSessionSnapshot, String> {
-        let published = self.world.publication().load();
-        if published.tick != self.world.global.committed_tick {
-            return Err(format!(
-                "发布版本滞后：published={} 而 committed={}（单点发布不变量破坏）",
-                published.tick, self.world.global.committed_tick
-            ));
-        }
+        let published = self.load_committed_published_tick()?;
+        self.resting_snapshot_for_session_with_published(&published)
+    }
+
+    /// 接收同拍已加载发布版本；仍执行 committed tick 校验。
+    pub(crate) fn resting_snapshot_for_session_with_published(
+        &mut self,
+        published: &super::publication::PublishedTick,
+    ) -> Result<super::type_aliases::RestingSessionSnapshot, String> {
+        self.validate_published_tick(published)?;
         let n = published.desks.len();
         let empty_facts = std::sync::Arc::new(Vec::new());
         let mut facts = vec![empty_facts; n];

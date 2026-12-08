@@ -22,6 +22,8 @@ pub(crate) struct PreparedDriverStep {
     pub personals: Vec<(usize, AccountId, crate::session::SharedRuntimePersonal)>,
     pub plans: crate::plans::PlanBook,
     pub touched: Vec<(usize, AccountId)>,
+    /// 本拍已加载的发布版本；下游准备与收集共用，避免重复读取同一一致点。
+    pub published: Option<Arc<crate::runtime::publication::PublishedTick>>,
     pub events: Vec<Event>,
     pub day_end: Option<PreparedDriverDayEnd>,
     pub emit_price_tick: bool,
@@ -456,13 +458,12 @@ impl RuntimeDriver {
             .world_committed_tick()
             .checked_add(1)
             .ok_or_else(|| "driver sync 下一 tick 已耗尽".to_owned())?;
-        let registrations = if automatic_day_end
-            && next_tick.is_multiple_of(session.export_setup_for_runtime().ticks_per_day)
-        {
-            2
-        } else {
-            1
-        };
+        let registrations =
+            if automatic_day_end && next_tick.is_multiple_of(session.ticks_per_day()) {
+                2
+            } else {
+                1
+            };
         self.sync_source_seq
             .checked_add(registrations)
             .ok_or_else(|| "driver sync source_seq 在本拍完整登记前已耗尽".to_owned())?;
@@ -473,9 +474,7 @@ impl RuntimeDriver {
             .prepare_step_with_capture(session, true)
             .and_then(|mut input| {
                 let tick = self.world.global.committed_tick;
-                if automatic_day_end
-                    && tick.is_multiple_of(session.export_setup_for_runtime().ticks_per_day)
-                {
+                if automatic_day_end && tick.is_multiple_of(session.ticks_per_day()) {
                     input = self.prepare_day_end_input(session, input, true, true)?;
                 }
                 Ok(input)
@@ -507,6 +506,8 @@ impl RuntimeDriver {
         self.world
             .run_day_end_with_calendar(calendar)
             .map_err(|error| format!("日结私有准备失败：{error}"))?;
+        // 日结会发布新的同拍版本，旧 PublishedTick 不得继续沿候选链复用。
+        input.published = Some(self.load_committed_published_tick()?);
         let candidate = self
             .world
             .last_day_end_candidate
@@ -695,6 +696,7 @@ impl RuntimeDriver {
             plans: crate::plans::PlanBook::new(self.plan_policy)
                 .map_err(|error| error.to_string())?,
             touched: Vec::new(),
+            published: None,
             events: Vec::new(),
             day_end: None,
             emit_price_tick: false,
@@ -809,6 +811,7 @@ impl RuntimeDriver {
     pub(crate) fn resting_snapshot_for_prepared(
         &mut self,
         day_end: bool,
+        published: Option<&Arc<crate::runtime::publication::PublishedTick>>,
     ) -> Result<super::super::type_aliases::RestingSessionSnapshot, String> {
         if day_end {
             let facts = self.collect_resting_facts_live()?;
@@ -817,7 +820,8 @@ impl RuntimeDriver {
                 Arc::clone(&self.id_map_shared),
             ))
         } else {
-            self.resting_snapshot_for_session()
+            let published = published.ok_or_else(|| "非日结镜像缺已加载发布版本".to_owned())?;
+            self.resting_snapshot_for_session_with_published(published)
         }
     }
 
