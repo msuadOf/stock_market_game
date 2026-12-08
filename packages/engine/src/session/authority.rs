@@ -535,6 +535,34 @@ where
     manual_tick_with(port, |_| ())
 }
 
+/// 显式同步当前 runtime 来源，不推进 tick/seq，也不产生市场发布。
+pub fn manual_flush<P: AuthorityPort>(port: &mut P) -> ManualOutcome<crate::Snapshot>
+where
+    P::Error: Into<HostFailure>,
+{
+    if let Err(error) = require_port(port) {
+        let failure = match &error {
+            SessionError::Step(fatal) => Some(HostFailure::step(fatal)),
+            _ => None,
+        };
+        return reject_manual(error, failure);
+    }
+    match port.session_mut().flush_now() {
+        Ok(snapshot) => ManualOutcome {
+            result: Ok(snapshot),
+            failure: None,
+        },
+        Err(fatal) => {
+            let error = SessionError::Step(fatal);
+            let failure = match &error {
+                SessionError::Step(fatal) => Some(HostFailure::step(fatal)),
+                _ => None,
+            };
+            reject_manual(error, failure)
+        }
+    }
+}
+
 /// 手工日结保留已提交响应；归档交接失败另以有序权威失败交付，不重做日结。
 pub fn manual_civil<P: AuthorityPort>(
     port: &mut P,
