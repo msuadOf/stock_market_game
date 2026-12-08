@@ -1,4 +1,4 @@
-//! wasm 线程门面·请求槽协议核心（R4a 阶段 2）。
+//! wasm 线程门面·请求槽协议核心。
 //!
 //! 设计锚：`.tmp/wasm-thread-abstraction-design-input.md` §12.1（单复合字
 //! W=gen<<3|state、H1-H5、A1-A3）、§13.1-13.3（ANSWERING 写权、门链前提版

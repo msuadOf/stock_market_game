@@ -1,4 +1,4 @@
-// host 时钟门面的 JS bootstrap（wasm 线程抽象层 R4a 阶段 1）。
+// host 时钟门面的 JS bootstrap。
 //
 // 设计锚：设计输入 §7.3.2（唯一时间 import 白名单）/ §8.3（timeOrigin 映射）。
 //

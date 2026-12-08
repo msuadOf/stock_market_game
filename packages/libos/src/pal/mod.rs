@@ -26,7 +26,7 @@
 //! - std 优先（用户 2026-11-23 批准）：`Mutex`/`Condvar`/`mpsc` 不在本层重写；
 //!   是否自写，要等 Step 0b 的 Native A/B 结论（门禁 G1）。
 
-// 骨架阶段尚未接线，接线后删除本行。
+// Native 生产门面目前通过 native_facade 直接使用 std，ports 与 NativePal 主要在测试/WASM 路径消费。
 #![allow(dead_code, unused_imports)]
 
 mod ports;

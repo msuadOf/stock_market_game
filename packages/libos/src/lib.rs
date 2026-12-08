@@ -20,7 +20,7 @@
 //! | 目标 | 时钟 | 线程 | 阻塞等待 | 后台析构 |
 //! | --- | --- | --- | --- | --- |
 //! | Native（`target_family` 非 wasm） | `std::time::Instant` | `std::thread` | OS 线程阻塞 + 自旋窗口 | 专用后台线程 FIFO |
-//! | `wasm32-unknown-unknown` | `env.host_clock_now` 共享时间线 | `facade_slot` 槽协议 | 共享内存 `Atomics.wait` | 主线程内联（`FullInline`） |
+//! | `wasm32-unknown-unknown` | `env.host_clock_now` 共享时间线 | R+C 池 | 共享内存 `Atomics.wait` | 专用后台 Worker FIFO |
 //!
 //! 各模块的 `//!` 文档都写明了本模块的两端差异；**调用方不需要写平台条件编译**。
 //!
@@ -47,7 +47,7 @@ pub mod lifecycle;
 #[cfg(all(not(target_family = "wasm"), feature = "native-async"))]
 pub mod native_async;
 pub mod observer_mailbox;
-// 平台适配层（骨架阶段，尚未接到门面）：唯一的平台选择点。
+// 平台适配层：唯一的平台选择点。
 mod pal;
 pub mod thread_facade;
 pub mod tls;

@@ -1,32 +1,92 @@
 # 工作状态与旧任务核销
 
-核对日期：2026-10-01。本页区分已实现、未验收、已撤销的历史要求和需要新决策的工作；
+核对日期：2026-12-08。本页区分已实现、未验收、已撤销的历史要求和需要新决策的工作；
 不以计划复选框或协调器的 `completed` 状态代替运行证据。旧日志与密封证据不改写。
 
-## 2026-12-07 LIBOS 最终门禁状态（BLOCKED / 不可收口）
+## 2026-12-08 LIBOS 最终门禁状态（BLOCKED / 不可收口）
 
-当前文档基准为 `dev` / `a50d2e47`。Quickfix 的前端构建 fixture 11/11、Web lint
-与 Clippy 已在 Quickfix 提交 `6f668d50` 通过；E2E/runtime 修复后完整 E2E
-73/73、V1 测试环境 6/6、5 个 runtime 聚焦用例与 `deferred_drop` 并行 8/8 已通过，
-合并后 WASM/dist 重建、quick-load 2/2 与新游戏 1/1 也通过。最终 `types:check`
-已在 Node `v24.18.0`、`CARGO_BUILD_JOBS=32`、`RUST_TEST_THREADS=32` 和
-`TS_RS_EXPORT_DIR=/dev/shm/...` 下通过：退出码 0，耗时 208.557 秒，185 个
-`export_bindings` 用例通过，6 个 generated 文件均无漂移，最终 stale/untracked
-检查无输出。原始证据见[类型检查结果](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.result.json)、
-[日志](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.log)
-与[元数据](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.meta.txt)。
-这些单项通过不替代最终全量验收。依据见
-[Quickfix 复核](../agents/libos-closure-20261204/final-gate-quickfix/review.md)、
-[E2E/runtime 复核修复复审](../agents/libos-closure-20261204/final-e2e-runtime-fix/review-fix/review.md)、
-[V1 复核](../agents/libos-closure-20261204/final-e2e-runtime-fix/gate-fix/v1-review.md)
-与[合并后重建验证](../agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/validation.md)。
+当前文档基准为 `main` / `4251fa5c`，另加**尚未提交的 WS2 工作树改动**；不得将这些
+改动伪称已进入 `main` 或已提交。2026-12-08 最终当前树的 WS2、规范完整回归与聚合 lint
+均已通过并完成独立复核。此前 Quickfix 的前端构建 fixture 11/11、Web lint 与 Clippy
+已在 Quickfix 提交 `6f668d50` 通过；E2E/runtime 修复后完整 E2E 73/73、V1 测试环境
+6/6、5 个 runtime 聚焦用例与 `deferred_drop` 并行 8/8 已通过，合并后 WASM/dist 重建、
+quick-load 2/2 与新游戏 1/1 也通过。最终 `types:check` 已在 Node `v24.18.0`、
+`CARGO_BUILD_JOBS=32`、`RUST_TEST_THREADS=32` 和 `TS_RS_EXPORT_DIR=/dev/shm/...` 下通过：
+退出码 0，耗时 208.557 秒，185 个 `export_bindings` 用例通过，6 个 generated 文件均无
+漂移，最终 stale/untracked 检查无输出。原始证据见
+类型检查结果（`agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.result.json`）、
+日志（`agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.log`）
+与元数据（`agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.meta.txt`）。
 
-性能 30% 未通过、5% 为 `not-asserted`、WS2 transport 阻塞保持，engine lib 全量
-并行不稳定仍为已知红门。Stage 进度、脚本单测或历史阶段勾选均不等于发布验收。
-原始预审结论保留在[最终门禁预审](../agents/libos-closure-20261204/final-gate-preaudit.md)，
-其中被后续修复覆盖的红门以本节的较新证据为准。
+WS2、engine lib 全量并行、scripts 全套、规范完整回归与聚合 lint 均已从本地红门移除。
+性能 30% 正式 Action 未重跑、5% boundary 为 `not-asserted`，仍是仅存的两个外部红门。
+Stage 进度、脚本单测或历史阶段勾选均不等于发布验收。原始预审结论保留在
+最终门禁预审（`agents/libos-closure-20261204/final-gate-preaudit.md`），其中被后续修复
+覆盖的红门以本节的较新证据为准。
 
-### 性能与 WS2 外部门禁
+### WS2 已通过（2026-12-08 最终当前树）
+
+WS2 combo/reuse 的 compile、package、combo/reuse 三阶段均在最终当前未提交工作树通过，
+退出码均为 0：B1 compile 151484ms、B2 package 83346ms、C combo/reuse 171467ms。最终
+当前树证据目录见final-current-tree-20261208（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/`），
+阶段计时与退出码分别见
+B1 timing（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/B1-compile/timing.txt`）、
+B2 timing（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/B2-package/timing.txt`）
+和C timing（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/C-combo-reuse/timing.txt`）。
+
+源码冻结声明（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/identity-before/source-freeze.md`）
+记录 `git diff --binary` SHA256 为
+`aaa640625055dc90f3aa2ab778dd3453d052239069693448919eb5a7b2af2133`；
+身份复核（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/identity-after/compare.json`）
+确认 8448 个冻结源码路径全部重算，`identityMismatches=0`，且运行前后 diff、staged diff、
+Git HEAD 与状态均未变化。
+
+combo/reuse 断言（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/C-combo-reuse/assertions.json`）
+与独立复核（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/final-review/review.json`）
+共同确认 `frontendDistReuse=true`、`frontendRebuild=false`、`browserComboGreen=true`、
+`comboGreen=true`、`red=[]`、`skipped=[]`、`fullHostPassed=true`。
+full-host 故障序列（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/C-combo-reuse/full-host-failure-sequence.json`）
+记录 `failurePending` → `failure` → `terminal/unknown` 的完整收尾链。该
+`full-host.mjs` 是独立 `verification-harness` 在 browser-combo 成功后串行执行；
+该结果不能外推为产品包同链注入，只登记实际执行的 browser-combo 与 harness full-host
+两条证据边界。
+
+B1 制品哈希（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/B1-compile/artifact-hashes.txt`）
+记录 raw WASM SHA-256 为
+`b906612cc4a1c99763c02e678f8d3a3539c3b2674800b05d9fbe12e1b8bd412d`，raw glue SHA-256 为
+`01fa4d9f35da2fff3ec0b0e4098e97a05a04059f93aed6df23bfa60dd64c1d4f`。
+B2 最终 WASM/glue 哈希（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/B2-package/final-wasm-glue.sha256`）
+记录最终 WASM SHA-256 为
+`8e03a791b2e980d307a431aa9c47aff00456633898c09c1a74f8ef417e6b5d33`，glue SHA-256 为
+`01fa4d9f35da2fff3ec0b0e4098e97a05a04059f93aed6df23bfa60dd64c1d4f`。
+B2 manifest 自引用修复记录（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/B2-package/manifest-self-reference-fix/README.md`）
+明确唯一变化是删除清单对自身的哈希条目；修复后 B2 evidence manifest 39/39 OK、
+C SHA256SUMS 30/30 OK、B2 evidence artifacts 5/5 OK，均退出码 0。
+
+旧current-tree-rerun-20261208（`agents/libos-closure-20261204/ws2-resume-20261207/current-tree-rerun-20261208/`）
+与final-acceptance-formatted（`agents/libos-closure-20261204/ws2-resume-20261207/final-acceptance-formatted/`）
+仅保留为历史记录，已被 final-current-tree-20261208 取代。最终当前树独立复核 PASS。
+**这些 WS2 改动仍在工作树，尚未 commit/push。**
+
+### 2026-12-08 engine lib 全量并行复验
+
+此前三个 partial-Start 失败源于测试把 Start 消息 send 入队误当成 worker 已处理。
+修复仅涉及测试隔离与 `cfg(test)` 的 per-World 同步门：partial helper 先 arm 本 World
+的屏障，再由真实 worker 完整处理 Start 后产生同 stock 或 group-0/tick=241 回声，
+测试有界等待该回声后才继续；生产 `broadcast_start` 的逐个 send 路径不变。真实 panic
+传输与 calendar 同构用例均通过独立复核，**生产交易语义不变**。
+
+修复后的 engine lib 全量并行退出码为 0，耗时 50156ms，结果为 **3541 passed、
+0 failed、14 ignored**。原始证据见
+结果（`agents/libos-closure-20261204/engine-parallel-isolation-20261208/full-lib-after-partial-start-fix/result.txt`）、
+完整日志（`agents/libos-closure-20261204/engine-parallel-isolation-20261208/full-lib-after-partial-start-fix/full.log`）、
+退出码（`agents/libos-closure-20261204/engine-parallel-isolation-20261208/full-lib-after-partial-start-fix/exit-code.txt`）
+与耗时（`agents/libos-closure-20261204/engine-parallel-isolation-20261208/full-lib-after-partial-start-fix/elapsed-ms.txt`）；
+同步门设计、红绿记录与生产检查见
+partial-Start 同步修复记录（`agents/libos-closure-20261204/engine-parallel-isolation-20261208/partial-start-sync/result.md`）。
+该红门已关闭，但这些测试隔离改动仍在工作树，**尚未提交**。
+
+### 性能外部门禁与 WS2 历史失败
 
 [Actions `47638427299`](https://github.com/msuadOf/stock_market_game/actions/runs/47638427299)
 已运行，最终状态为 `completed/failure`，失败步骤是
@@ -41,37 +101,174 @@
 
 Native 与 Browser boundary 均已采集，但两者
 `budgetEvaluation.verdict=not-asserted`；仓库尚无经批准的
-`libos-boundary-budget-v1`，不能宣称 5% 达标。WS2 combo/reuse / transport 最终
-仍阻塞：正式构建重试曾在 300000ms 截止且未发布 receipt；后续 dataPort 初始化
-修复批的 full-host 已完成 init、setup、layout、configure，并出现真实 primary
-panic 与 `WASM_WORKER_DEATH` `failurePending`，但页面在 4000ms 内未显示
-`WASM_WORKER_DEATH` 错误码，也未进入 `failure` / `terminal` 的 unknown 释放收尾。
-该 full-host 退出 1，按立即停止条件未运行 combo。现有证据仍不满足 exit 0、
-`frontend_dist_reuse=true`、无 `FRONTEND_DIST_GATE_RED`、glue 匹配和无残留进程的
-收口标准。详见[性能归档摘要](../agents/libos-closure-20261204/perf-action-47638427299/summary.md)、
-[WS2 最终验收 brief](../agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md)、
-[重试结果](../agents/libos-closure-20261204/ws2-final-acceptance-retry/result.json)、
-[dataPort 修复摘要](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/summary.md)、
-[full-host 日志](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/07-full-host.log)
-与[未提交补丁](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/uncommitted.patch)。
+`libos-boundary-budget-v1`，不能宣称 5% 达标。性能证据见
+性能归档摘要（`agents/libos-closure-20261204/perf-action-47638427299/summary.md`）。
+该 Actions 的 30% 失败继续作为**历史基线**保留；当前工作树的诊断结果不覆盖、不重写这次失败。
+
+### 2026-12-08 当前工作树性能分段诊断与 Node24 combo（单次 smoke）
+
+WS2 通过后，当前未提交工作树继续完成性能分段诊断与 engine step 去克隆。
+证据目录为
+perf-step-clone-benchmark-20261208（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/`）；
+source-binding.json（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/source-binding.json`）
+绑定 `main` / `4251fa5c` 加脏工作树、Node `v24.18.0`，并记录该诊断批次未做 Git 状态变更。
+compare.json（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/compare.json`）
+明确这是 nearest-rank 分位数的**单次诊断 smoke**：8 个 warmup tick、52 个测量 tick，
+**不是正式配对性能门禁**。观测到前后改善如下（百分比为相对各自基线的降幅）：
+
+| 宿主与指标 | 基线 → 当前 | 降幅 |
+| --- | ---: | ---: |
+| Native tick p50 | 12.869021ms → 2.866783ms | 77.723379% |
+| Native tick p95 | 15.878569ms → 14.014855ms | 11.737292% |
+| Native elapsed | 754.591029ms → 484.763344ms | 35.758136% |
+| Native server process CPU | 200ms → 130ms | 35% |
+| Browser tick p50 | 8.395ms → 6.685ms | 20.369267% |
+| Browser tick p95 | 11.805ms → 10.455ms | 11.435832% |
+| Browser elapsed | 1040.485ms → 852.325ms | 18.083874% |
+| Browser Chromium process group CPU | 3340ms → 2650ms | 20.658683% |
+
+这里的 CPU 数字分别指 **Native=server process CPU**、**Browser=Chromium process group CPU**，
+不是 WASM engine CPU。Browser 分段诊断 p50 同时从 `workerStepNs` 7.305ms → 5.780ms、
+`stepRequestNs` 7.955ms → 6.230ms、`stateNs` 7.285ms → 5.375ms；这些是分段观测，
+不把进程组 CPU 归因给单一 engine 阶段。
+
+两侧各自的 authority `trace`、`checkpoint`、`freeRestart` 摘要均与对应基线一致。
+当前 Native/Browser 的 `trace` 与 `freeRestart` 一致；`checkpoint` 的跨 host 差异在基线中
+已经存在（`checkpointCrossHostDifferencePreExisting=true`），不是本批新增漂移。原始对照见
+compare.json（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/compare.json`），
+字段与证据完整性检查见
+field-checks.json（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/field-checks.json`）
+和最终验证（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/final-validation.json`）。
+`compare.json` 保留的初次 browser-package TypeScript TS2339 失败未被抹去；随后
+type-fix 记录（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/type-fix/result.json`）
+在不弱化原断言的前提下修复类型，并重新完成 compile、package 与 combo/reuse。
+
+修复后的正式 Node24 combo 在进程外 300000ms 监督下退出码为 0，真实记录
+`[combo/frontend-dist] reuse`，没有 rebuild 或 `GATE_RED`；`browser-combo` 为 green。
+`fullHostFailure=true` 是独立 `verification-harness` 的预期故障注入，不是产品链失败，
+也不能外推为产品包同链注入。证据见
+Node24 combo 验证（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/assertion-fix/node24-combo/final-validation.json`）、
+combo.log（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/assertion-fix/node24-combo/combo.log`）
+与关键证据检查（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/assertion-fix/node24-combo/key-evidence-check.log`）。
+
+正式 30% Action **尚未重跑**，本次 smoke 不宣称 30% 达标；5% boundary 仍为
+`not-asserted`。engine lib 全量并行、规范完整回归与聚合 lint 均已复验通过，仅剩
+上述两个外部性能红门，整体继续为 **BLOCKED / 不可收口**。当前性能诊断、去克隆、
+Node24 combo、静态门禁修复与测试隔离修复均仍在工作树，**尚未提交**。
+
+以下 WS2 记录均为**历史失败，不再代表当前状态**：正式构建重试曾在 300000ms
+截止且未发布 receipt；dataPort 初始化修复批的 full-host 已完成 init、setup、layout、
+configure，并出现真实 primary panic 与 `WASM_WORKER_DEATH` `failurePending`，但页面
+在 4000ms 内未显示 `WASM_WORKER_DEATH` 错误码，也未进入 `failure` / `terminal` 的
+unknown 释放收尾；该 full-host 退出 1，按立即停止条件未运行 combo。历史路径保留为
+WS2 最终验收 brief（`agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md`）、
+重试结果（`agents/libos-closure-20261204/ws2-final-acceptance-retry/result.json`）、
+dataPort 修复摘要（`agents/libos-closure-20261204/ws2-final-integration/dataport-fix/summary.md`）、
+full-host 日志（`agents/libos-closure-20261204/ws2-final-integration/dataport-fix/07-full-host.log`）
+与未提交补丁（`agents/libos-closure-20261204/ws2-final-integration/dataport-fix/uncommitted.patch`）；
+当前通过状态以上方“WS2 已通过”为准。
+
+### 2026-12-08 规范完整回归通过（最终 r2）
+
+最终完整回归 r2 按正式契约分为两个独立 300000ms 批次，均使用 Node `v24.18.0`、
+`CARGO_BUILD_JOBS=32` 与 `STOCK_GAME_FULL_REGRESSION_CARGO_BUILD_JOBS=32`。无参数
+`all` 仅为便利编排，不作为正式完整回归入口。
+
+- `build --inventory .tmp/full-regression/artifact-inventory.json` 退出码 0，耗时
+  20383ms，密封并发布 122 个 artifacts。证据见
+  build 目录（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/build/`）、
+  退出码（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/build/exit-code.txt`）、
+  耗时（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/build/timing.json`）
+  与inventory（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/build/artifact-inventory.json`）。
+- `execute --inventory .tmp/full-regression/artifact-inventory.json` 另起独立 300000ms
+  批次，退出码 0，耗时 164119ms；5524 个普通 Rust case、1 个 required long validation、
+  Rust workspace doctests、Web 2310 tests 与 scripts 926 tests 全部通过；Node 合计 3236 tests
+  为 Web 与 scripts 之和。scripts 926 tests 由 1 个隔离文件与 90 个批次文件构成，共 91 个
+  测试文件。证据见
+  execute 目录（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/execute/`）、
+  退出码（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/execute/exit-code.txt`）、
+  耗时（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/execute/elapsed-ms.txt`）
+  与完整执行日志（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/execute/stdout.log`）。
+
+build 与 execute 前后 `git diff --binary` SHA256 均为
+`ce5fc476994619ed3dc73318efce2e35be9857dc13d15abcddbf42ab0b9d88d4`，见
+build 前核对（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/build/pre-run-git-diff-check.json`）、
+build 后核对（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/build/post-run-git-diff-check.json`）
+与execute 后核对（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/execute/postflight-checks.txt`）。
+完整回归 source fingerprint 不包含 `docs/`，因此最终文档更新不会使该回归失效；非 docs
+源码与 WS2/lint 快照 `aaa640625055dc90f3aa2ab778dd3453d052239069693448919eb5a7b2af2133`
+逐项一致。
+
+最终 r2 已独立复核（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/independent-review.md`） PASS，Rust workspace / 规范完整回归红门关闭。execute 阶段的
+doctest 固定 `CARGO_BUILD_JOBS=1` 与 `--test-threads=1`；普通 case 的 10000ms 与两个
+长批次的 300000ms 硬上限均未放宽。旧
+full-regression-rebuild-after-direct-token-test-fix（`agents/libos-closure-20261204/remaining-gates-20261208/full-regression-rebuild-after-direct-token-test-fix/`）
+与full-regression-execute-after-direct-token-test-fix（`agents/libos-closure-20261204/remaining-gates-20261208/full-regression-execute-after-direct-token-test-fix/`）
+仅保留为历史记录，已被最终 r2 取代。
+
+### 2026-12-08 最终聚合 lint 通过
+
+最终聚合 lint 在 Node `v24.18.0`、`CARGO_BUILD_JOBS=32` 下运行
+`cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && corepack pnpm --filter web lint`，
+退出码 0，耗时 14087ms。cargo fmt、workspace/all-targets Clippy 与 Web lint 全通过；
+运行前后 `git diff --binary` SHA256 均为
+`aaa640625055dc90f3aa2ab778dd3453d052239069693448919eb5a7b2af2133`。证据见
+最终聚合 lint 目录（`agents/libos-closure-20261204/remaining-gates-20261208/final-aggregate-lint-r2/`）、
+命令（`agents/libos-closure-20261204/remaining-gates-20261208/final-aggregate-lint-r2/command.txt`）、
+stderr（`agents/libos-closure-20261204/remaining-gates-20261208/final-aggregate-lint-r2/stderr.txt`）、
+退出码（`agents/libos-closure-20261204/remaining-gates-20261208/final-aggregate-lint-r2/exit-code.txt`）
+与耗时（`agents/libos-closure-20261204/remaining-gates-20261208/final-aggregate-lint-r2/timing.txt`）。
+完整性检查（`agents/libos-closure-20261204/remaining-gates-20261208/final-aggregate-lint-r2/integrity-check.txt`）
+确认最终 r2 结果。本批独立复核（`agents/libos-closure-20261204/remaining-gates-20261208/final-aggregate-lint-r2/independent-review.md`） PASS，聚合 lint 红门关闭；此后仅更新 `docs/`，
+不改变非 docs 源码与 WS2/lint 快照的一致性。
+
+### 2026-12-08 静态门禁复验
+
+- `cargo fmt --all --check` 退出码为 0。此前 `cargo fmt --all` 对 23 个 Rust 文件
+  产生的变化经逐文件重建检查全部为纯 rustfmt（`failed_count=0`），不改变交易语义。
+  证据见格式检查（`agents/libos-closure-20261204/static-gates-20261208/cargo-fmt/fmt-check.txt`）、
+  格式化执行（`agents/libos-closure-20261204/static-gates-20261208/cargo-fmt/fmt.txt`）、
+  逐文件重建检查（`agents/libos-closure-20261204/static-gates-20261208/cargo-fmt/rustfmt-reconstruction-check.txt`）
+  与纯格式变化补丁（`agents/libos-closure-20261204/static-gates-20261208/cargo-fmt/fmt-only-delta.patch`）。
+- actionlint `v1.7.7` 全仓检查退出码为 0，stdout/stderr 均为空。仅对已确认的 GitHub
+  官方 `concurrency.queue` 与 YAML `steps` alias 误报使用路径限定、精确匹配的 ignore；
+  其他诊断仍按错误处理。未来工具升级支持这些官方语法后应移除对应 ignore。
+  证据见版本（`agents/libos-closure-20261204/static-gates-20261208/actionlint-current/version.stdout.txt`）、
+  全仓退出码（`agents/libos-closure-20261204/static-gates-20261208/actionlint-fix/actionlint-after.exit-code.txt`）、
+  精确 ignore 配置（`agents/libos-closure-20261204/static-gates-20261208/actionlint-fix/actionlint-config-after.patch`）
+  与工作流补丁（`agents/libos-closure-20261204/static-gates-20261208/actionlint-fix/ci-workflow-after.patch`）；
+  补丁同时修复 `ci.yml` 的 SC2086（为 `$GITHUB_OUTPUT` 加引号）。
+- scripts 全套较早独立运行已于 2026-12-08 复验通过：**91 个测试文件、911 个用例，退出码 0，
+  耗时 32201ms，残留 Node 测试进程 0**，该红门已关闭。该 911-case 结果为较早历史证据，
+  不是最终 r2 的 scripts 926 tests 计数。证据见
+  summary.json（`agents/libos-closure-20261204/static-gates-20261208/scripts-full/after-baseline-finalizer-fix/summary.json`）、
+  summary.txt（`agents/libos-closure-20261204/static-gates-20261208/scripts-full/after-baseline-finalizer-fix/summary.txt`）、
+  validation.log（`agents/libos-closure-20261204/static-gates-20261208/scripts-full/after-baseline-finalizer-fix/validation.log`）
+  与退出码（`agents/libos-closure-20261204/static-gates-20261208/scripts-full/after-baseline-finalizer-fix/exit-code.txt`）。
+  修复将 release-policy 中性能 workflow 的过时分类改为独立验收入口，同时保留其发布
+  禁令；simulation integrity 测试层仅复用一次真实 fingerprint 采集，production 默认
+  构建前后两次 fingerprint 校验保持不变；baseline finalizer 测试改为顺序无关契约；
+  测试 collector 使用独立、调用级 deadline，避免污染后续 capture。上述修复仍在
+  工作树，**尚未提交**。
 
 ### 本地完整门禁
 
 | 门禁 | 当前证据 |
 | --- | --- |
-| engine runtime | 5 个聚焦用例与 `deferred_drop` 并行 8/8 通过；engine lib 全量并行仍不稳定，不能据此宣称全量通过 |
-| Rust workspace / 完整回归 | 预审中 300000ms 截止，规范完整回归被 runtime case 阻断；修复后仍待完整重跑 |
+| engine lib 并行 | 修复后全量通过：3541 passed、0 failed、14 ignored，退出码 0，50156ms；证据见上文“engine lib 全量并行复验” |
+| Rust workspace / 完整回归 | 通过（最终 r2）：build 与 execute 为两个独立 300000ms 批次；build 退出码 0、20383ms、122 artifacts，execute 退出码 0、164119ms，5524 Rust case、1 required long validation、workspace doctests、Web 2310 tests、scripts 926 tests 全通过；scripts 为 1 个隔离文件 + 90 个批次文件，共 91 个文件；Node 合计 3236 tests 为 Web+scripts 之和；独立复核 PASS |
 | 类型检查 | 最终 `types:check` 通过：Node `v24.18.0`，Cargo jobs 32，Rust test threads 32，`/dev/shm` 导出目录；退出码 0，208.557 秒，6 个 generated 文件无漂移 |
-| lint | Quickfix 的 Web lint 与 Clippy 通过；Quickfix 复核明确全仓 `cargo fmt --all --check` 仍红，聚合 lint 未全绿 |
-| scripts | Quickfix 的 `frontend-build.test.mjs` 11/11 通过；scripts 全套仍待完整重跑 |
+| cargo fmt | 2026-12-08 全仓 `cargo fmt --all --check` 退出码 0；最终聚合 lint 再次通过，23 个新增变化均为纯 rustfmt |
+| lint | 最终聚合 lint 通过：cargo fmt、workspace/all-targets Clippy、Web lint 全绿，退出码 0，14087ms；独立复核 PASS |
+| scripts | 较早独立 scripts 运行（历史证据，非最终 r2 计数）：2026-12-08 全套通过，91 个测试文件、911 个用例，退出码 0，32201ms，残留 Node 测试进程 0；证据见上文“静态门禁复验” |
 | 浏览器 E2E | E2E/runtime 修复后完整 73/73 通过；合并后 quick-load 2/2、新游戏 1/1 通过 |
-| actionlint | 预审全 workflow 7 条诊断；仅性能 workflow 单独检查通过，不代表全仓全绿 |
+| actionlint | 2026-12-08 actionlint `v1.7.7` 全仓退出码 0；仅保留已确认官方语法误报的精确 ignore |
 
 预审日志位于审计工作树 `.tmp/final-gate-preaudit/`，退出码、命令与文件索引见上述预审。
 `docs/trading-rules.md` 的简化/不支持登记已核对通过，本批不修改；ADR-0044 保持
-`draft`，不把瞬时门禁状态写进 ADR 决策正文。性能 30%、5%、WS2 transport 与
-engine lib 并行稳定性未关闭前仍为 **BLOCKED / 不可收口**；修复后须重跑规范完整
-回归并完成未实施改动的独立 diff 复核。
+`draft`，不把瞬时门禁状态写进 ADR 决策正文。规范完整回归与聚合 lint 已通过并完成
+独立复核；性能 30% 正式 Action 尚未重跑、5% boundary 仍为 `not-asserted`，因此整体
+仍为 **BLOCKED / 不可收口**。上述修复与验证对应当前工作树，**尚未提交**。
 
 ## 2026-10-02 三平台未签名 CI 分发（实际编译打包通过）
 

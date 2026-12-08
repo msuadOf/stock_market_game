@@ -2,10 +2,10 @@
 
 当前任务记录的核销与推进条件见 [work-status.md](work-status.md)。Stage 状态不是完整发布验收承诺。
 
-2026-12-06 当前边界：LibOS 已进入最终门禁预审，但性能 30% 门槛未通过、5% 为
-`not-asserted`、WS2 combo/reuse 尚未最终通过，完整回归仍有红门，整体为
+2026-12-08 当前边界：LibOS 的 WS2 combo/reuse 与规范完整回归均已通过；当前仅剩性能
+30% 正式 Action 未重跑、5% boundary 为 `not-asserted` 两个外部红门，整体仍为
 **BLOCKED / 不可收口**。Stage 进度不等于发布验收，详见
-[最终门禁台账](work-status.md#2026-12-07-libos-最终门禁状态blocked--不可收口)。
+[最终门禁台账](work-status.md#2026-12-08-libos-最终门禁状态blocked--不可收口)。
 
 ## Stage 1 — 本地可玩（已实现）
 

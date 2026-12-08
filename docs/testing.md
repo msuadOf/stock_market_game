@@ -102,6 +102,8 @@ POSIX 帮助脚本进行 `.nvmrc` 诊断。CI 或隔离环境可将 `NODE_BIN` �
   构建实时输出 Cargo stderr，并记录阶段、累计耗时、配置的 CPU jobs 及每 30 秒的编译进度；
   `last_completed_target` 仅表示最近完成的目标，不代表正在阻塞的 crate 或实际活跃线程数。
   超时前已输出的进度保留在 CI 日志中，用于定位后续瓶颈；增加诊断本身不表示 Windows 构建超时已经解决。
+  source fingerprint 不包含 `docs/`；仅更新文档不会使已密封的源码指纹或最终 r2 回归失效，
+  但非 docs 源码、测试与工具改动仍必须重新构建并执行完整回归。
 - `scripts/run-full-regression.mjs execute --inventory <workspace-.tmp-path>` 另起独立 300000ms
   硬期限；先验证 inventory 自校验、当前源码指纹和每个二进制哈希，再按 `os.availableParallelism()`
   的可用 CPU 预算最多并发 8 个预构建 Rust test binaries 的 case 清单查询；分别读取完整清单与 ignored 清单，取差集，不运行 ignored 普通 case。
@@ -110,7 +112,10 @@ POSIX 帮助脚本进行 `.nvmrc` 诊断。CI 或隔离环境可将 `NODE_BIN` �
   case 并发数为 `min(case 数量, max(1, min(32, floor(CPU 数量 / 2))))`；`session::calendar_nonzero_plan_parity_tests` 和 `session::calendar_final_boundary_tests` 与三个 `extreme_phase_geometry` 测试共用一个串行队列，其余 case 同时并发，降低日历重 fixture 互相争用。`actor_market_goes_live_produces_trade_events` 的测试自身限定两秒，以及完整 Q1 合并报表逐日发布的 `mixed_group_closes_then_publishes_distinct_consolidated_public_report`，先各自独立运行，再启动其余 case；每个 case 分配一个 harness thread
   与其全部 CPU 预算（批 9 A7 起 Rayon threads 分量退役——引擎内部线程模型，
   不再按环境变量切分预算；单核时仍至少 1 线程，不宣称未超卖）。
-  独立执行的必跑 ignored 长用例使用 1 个 harness thread。
+  独立执行的必跑 ignored 长用例使用 1 个 harness thread。execute 阶段的 workspace
+  doctest 固定 `CARGO_BUILD_JOBS=1` 与 `--test-threads=1`，以降低 rustdoc snippet
+  compilation 的内存峰值；该固定值不改变普通 case 的并发预算。doctest 保留 rustdoc
+  固有的 snippet compilation，不冒充预构建 binary 执行。
   执行开始即记录清单查询、普通 case 和长用例的预算；任一查询或 case 失败即终止在途 siblings，停止启动排队 case。多核时 Rust 完整链（普通 case、长用例、doctest）与 Web 后接 scripts 的链并行，共享执行期限和失败取消，等待两侧清理后汇总；单核时串行。CPU 分配给 Web 链 `max(1, floor(CPU / 4))`，其余给 Rust；单核两链各用 1 核但不同时运行。Rust 的隔离前缀仅相对其他 Rust case 隔离。真实 Chromium 的 `mobile-color-contrast.test.ts` 独立为一个 Web 批次，避免与其他 Web 文件进程争用；所有 13 批仍共享执行阶段剩余期限。Web 文件 child 各受 10000ms 门禁。执行结束再次验证源码未漂移。
 - 根回归的 Web 测试完成后在同一执行期限内递归发现并执行 `scripts/**/*.test.mjs`，包括 runner 自身的
   短测。正式入口是 `scripts/run-script-tests.mjs`；复用原任务验证工具的完整发现方式，
@@ -125,15 +130,21 @@ POSIX 帮助脚本进行 `.nvmrc` 诊断。CI 或隔离环境可将 `NODE_BIN` �
   300000ms supervisor 约束，每文件和 case 的 10000ms 上限不变。
   手动开发 CI 通过现有 sealed `execute` 阶段纳入同一入口，无需另起一批测试；
   普通 commit、产品编译和标签发布仍不运行测试。
-- 无参数的 `scripts/run-full-regression.mjs` 只负责依次启动上述两个进程外阶段；构建耗时不挤占执行阶段，但任何一个长阶段都不得超过 5 分钟。doctest 保留 rustdoc 固有的 snippet compilation，不冒充预构建 binary 执行。
+- 无参数的 `scripts/run-full-regression.mjs` 仅为便利编排，依次启动 build 与 execute
+  两个阶段。正式验收必须分别运行两个独立 300000ms 批次：先
+  `build --inventory <workspace-.tmp-path>`，再 `execute --inventory <workspace-.tmp-path>`。
+  不得用单个 300000ms supervisor 包住冷构建后的无参数 `all`；那会把两个本应独立的
+  5 分钟预算错误压缩为共享预算。便利编排不改变任何普通 case 10000ms 或长批次
+  300000ms 的硬上限。
 - 完整回归默认强制使用 common workspace 的 `.tmp/build-cache/full-regression`，不接受环境变量
-  `CARGO_TARGET_DIR` 改写。需要复用外置 Cargo 缓存时，可显式运行
-  `node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs all --target-dir <absolute-existing-real-dir>`；
-  `build --inventory <workspace-.tmp-path>` 和 `execute --inventory <workspace-.tmp-path>`
-  也接受同一选项。指定目录必须已存在、可写，目标与祖先均不得为 symbolic link；不会自动创建。
-  build 与 execute 必须指定同一 canonical target，漏传或改换目录会因 inventory 绑定不符而拒绝；
-  artifact 的路径限制、大小及 SHA-256 校验不变，process TMP 与 inventory 仍位于原 workspace `.tmp`。
-  上述进程外 supervisor 将整个 all 限制在共享 300000ms 内；all 自身仍只给两个 phase 各自设置期限。
+  `CARGO_TARGET_DIR` 改写。需要复用外置 Cargo 缓存时，可为两个正式批次分别显式运行
+  `node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs build --inventory <workspace-.tmp-path> --target-dir <absolute-existing-real-dir>`
+  与
+  `node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs execute --inventory <workspace-.tmp-path> --target-dir <absolute-existing-real-dir>`。
+  指定目录必须已存在、可写，目标与祖先均不得为 symbolic link；不会自动创建。build 与
+  execute 必须指定同一 canonical target，漏传或改换目录会因 inventory 绑定不符而拒绝；
+  artifact 的路径限制、大小及 SHA-256 校验不变，process TMP 与 inventory 仍位于原
+  workspace `.tmp`。两个进程外 supervisor 各自只约束对应的 build 或 execute 批次。
 - 模拟验收的 `before` 语料已密封，只保留明确用于历史证据读取的解析层；它不属于当前游戏存档兼容；CLI 明确拒绝重跑，不将它当作当前长验收。
 - 当前模拟验收先在独立 300000ms 构建 deadline 内构建一次 fixture，再由 after/sensitivity 在各自的 300000ms 总 deadline 内直接执行预构建二进制；每个模拟验收批次遵循 299000ms 执行/发布 + 1000ms 收尾预留。二进制哈希和编译时嵌入的源指纹必须与当前密封源一致，否则在启动矩阵前失败。
 - 模拟验收的自由 rerun 分别保存并校验原始证据，不要求不同 worker、执行扰动或恢复后的自由继续运行产生相同整局字节。
@@ -144,15 +155,19 @@ POSIX 帮助脚本进行 `.nvmrc` 诊断。CI 或隔离环境可将 `NODE_BIN` �
 
 ### 完整回归的 Cargo 独立构建预算
 
-`STOCK_GAME_FULL_REGRESSION_CARGO_BUILD_JOBS` 仅控制 Rust test build 与 doctest 的
-`CARGO_BUILD_JOBS`。构建未设置时沿用全部可用 CPU，doctest 另受 Rust 链预算上限约束；显式值必须是无前导零、空白或符号的
+`STOCK_GAME_FULL_REGRESSION_CARGO_BUILD_JOBS` 控制 Rust test build 的
+`CARGO_BUILD_JOBS`。构建未设置时沿用全部可用 CPU；显式值必须是无前导零、空白或符号的
 ASCII 正整数字符串，且为 safe integer、不超过可用 CPU 数；非法值明确报错，不截断或回退。
-hash workers 使用总可用 CPU 预算；执行阶段的 Rust case、Web shards 与 scripts workers 使用各自链的 CPU 预算。
+doctest 步骤虽由同一配置初始化，但 execute 阶段明确覆盖为 `CARGO_BUILD_JOBS=1` 和
+`--test-threads=1`，以降低 rustdoc 内存峰值；这不是普通 Rust case 的并发设置。
+hash workers 使用总可用 CPU 预算；执行阶段的 Rust case、Web shards 与 scripts workers
+使用各自链的 CPU 预算。
 
-POSIX shell 可将配置放在最外层 supervisor 前，使其继承到所有内部 phase：
+POSIX shell 可分别为两个正式批次设置同一配置：
 
 ```bash
-STOCK_GAME_FULL_REGRESSION_CARGO_BUILD_JOBS=8 node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs all
+STOCK_GAME_FULL_REGRESSION_CARGO_BUILD_JOBS=8 node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs build --inventory .tmp/full-regression/artifact-inventory.json
+STOCK_GAME_FULL_REGRESSION_CARGO_BUILD_JOBS=8 node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs execute --inventory .tmp/full-regression/artifact-inventory.json
 ```
 
 PowerShell 使用当前会话的环境变量；以下示例在结束后恢复原值：
@@ -161,16 +176,18 @@ PowerShell 使用当前会话的环境变量；以下示例在结束后恢复原
 $previousCargoBuildJobs = $env:STOCK_GAME_FULL_REGRESSION_CARGO_BUILD_JOBS
 try {
   $env:STOCK_GAME_FULL_REGRESSION_CARGO_BUILD_JOBS = '8'
-  node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs all
+  node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs build --inventory .tmp/full-regression/artifact-inventory.json
+  if ($LASTEXITCODE -ne 0) { throw "full-regression build failed" }
+  node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs execute --inventory .tmp/full-regression/artifact-inventory.json
 } finally {
   $env:STOCK_GAME_FULL_REGRESSION_CARGO_BUILD_JOBS = $previousCargoBuildJobs
 }
 ```
 
-这两个示例由唯一最外层进程外 supervisor 对整个 `all` 施加共享的 300000ms 期限，
-包含 build、execute 与进程树收尾；runner 既有内部阶段期限不变，裸 `all` 不因此具有
-共享期限。runner 直接读取环境配置，不依赖 shell。`8` 是本机待测的资源选择，
-不代表最优值，也不承诺吞吐收益或 300 秒内通过。预热必须单独记录，不能当作正式 `all` 验收。
+两个命令各有一个进程外 supervisor，分别约束 build 与 execute 的 300000ms 期限；不得
+合并为单个 supervisor 下的冷构建 `all`。runner 直接读取环境配置，不依赖 shell。`8` 是
+资源选择示例，不代表最优值，也不承诺吞吐收益或 300 秒内通过。预热必须单独记录，
+不能当作正式验收。
 
 Linux 的 `runBoundedCommand` 为每次真实命令分配独立的随机环境归属项。
 命令退出成功、失败或超时时，均在原共享 deadline 内核对继承该项的后代，
@@ -292,48 +309,177 @@ NPC 策略的现金/股份估算只用于减少无效候选，不能替代 T 时
 - 关停与恢复：`verify-wasm-thread-combo.mjs --browser` 将正式包运行和独立 `verification-harness` 证据分开。后者包含部分构造、提前停止、重复释放及私有候选回收检查；通用协议测试与诊断单测不能替代两端逐阶段的端到端关停证明。对每项验收分别记录已提交市场事实与确已回收的资源；离开调用不代表一定已 join，也不代表所有应发布事实均已发布。
 - 性能：见 [`scripts/performance/README.md`](../scripts/performance/README.md)。采集器在同一平台交错运行前后两份制品；比较器只读取已采集记录，不拿 Native 与 Browser 的绝对速度互相比。采集与比较脚本的单测通过，不代表性能达标。
 
-### 2026-12-07 当前证据状态（BLOCKED / 不可收口）
+### 2026-12-08 当前证据状态（BLOCKED / 不可收口）
 
-当前文档基准为 `dev` / `a50d2e47`。后续修复与合并后验证已覆盖预审中的部分红门，
-但最终全量验收尚未完成，不能用单项或聚焦通过代替全量结果：
+当前文档基准为 `main` / `4251fa5c`，另加**尚未提交的 WS2 工作树改动**。WS2、
+规范完整回归与聚合 lint 均已通过 2026-12-08 最终当前树验证；仅剩性能 30% 正式
+Action 未重跑与 5% boundary `not-asserted` 两个外部红门：
 
-- Quickfix 的 `frontend-build.test.mjs` 11/11、Web lint 与 Clippy 已在提交
-  `6f668d50` 通过；全仓 `cargo fmt --all --check` 仍红，聚合 lint 不等于全绿。
+- WS2 已通过：B1 compile、B2 package、C combo/reuse 退出码均为 0，耗时分别为
+  151484ms、83346ms、171467ms。`frontendDistReuse=true`、
+  `frontendRebuild=false`、`browserComboGreen=true`、`comboGreen=true`、
+  `red=[]`、`skipped=[]`、`fullHostPassed=true`。8448 个冻结源码路径复核
+  `identityMismatches=0`，运行前后 `git diff --binary` SHA256 均为
+  `aaa640625055dc90f3aa2ab778dd3453d052239069693448919eb5a7b2af2133`。
+  B1 raw WASM SHA-256 为
+  `b906612cc4a1c99763c02e678f8d3a3539c3b2674800b05d9fbe12e1b8bd412d`；
+  B2 最终 WASM SHA-256 为
+  `8e03a791b2e980d307a431aa9c47aff00456633898c09c1a74f8ef417e6b5d33`，
+  glue SHA-256 为
+  `01fa4d9f35da2fff3ec0b0e4098e97a05a04059f93aed6df23bfa60dd64c1d4f`。
+  原始证据见最终当前树目录（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/`）、
+  身份复核（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/identity-after/compare.json`）、
+  combo/reuse 断言（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/C-combo-reuse/assertions.json`）、
+  B1 制品哈希（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/B1-compile/artifact-hashes.txt`）、
+  B2 最终 WASM/glue 哈希（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/B2-package/final-wasm-glue.sha256`）
+  与独立复核（`agents/libos-closure-20261204/ws2-resume-20261207/final-current-tree-20261208/final-review/review.json`）。
+  B2 evidence manifest 自引用已修复，39/39 OK；C SHA256SUMS 30/30 OK。最终当前树
+  独立复核 PASS；**WS2 改动仍在工作树，尚未 commit/push。** 旧
+  current-tree-rerun-20261208（`agents/libos-closure-20261204/ws2-resume-20261207/current-tree-rerun-20261208/`）
+  与final-acceptance-formatted（`agents/libos-closure-20261204/ws2-resume-20261207/final-acceptance-formatted/`）
+  仅保留为历史记录，已被 final-current-tree-20261208 取代。
+- 证据边界：`fullHostPassed=true` 表示独立 `verification-harness` 的 `full-host.mjs`
+  在 browser-combo 成功后串行执行并通过，故障注入覆盖
+  `failurePending` → `failure` → `terminal/unknown` 收尾链，不能外推为产品包同链注入。
+- 规范完整回归最终 r2 已通过：build 与 execute 是两个独立 300000ms 批次，退出码均为 0；
+  build 耗时 20383ms 并发布 122 artifacts，execute 耗时 164119ms，5524 个 Rust case、
+  1 个 required long validation、workspace doctests、Web 2310 tests 与 scripts 926 tests
+  全部通过；Node 合计 3236 tests 为 Web 与 scripts 之和。scripts 926 tests 由 1 个隔离
+  文件与 90 个批次文件构成，共 91 个测试文件。证据见build 目录（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/build/`）
+  与execute 目录（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/execute/`）。
+  build/execute 前后 `git diff --binary` SHA256 均为
+  `ce5fc476994619ed3dc73318efce2e35be9857dc13d15abcddbf42ab0b9d88d4`，见
+  build 运行结果（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/build/run-result.json`）
+  与execute 后核对（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/execute/postflight-checks.txt`）。
+  完整回归 source fingerprint 不包含 `docs/`，最终文档更新不会使该回归失效；非 docs
+  源码与 WS2/lint 快照
+  `aaa640625055dc90f3aa2ab778dd3453d052239069693448919eb5a7b2af2133` 逐项一致。
+  独立复核（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/independent-review.md`） PASS。execute doctest 固定 `CARGO_BUILD_JOBS=1` 与 `--test-threads=1`，
+  普通 case 10000ms 与长批次 300000ms 硬上限不变。旧
+  full-regression-rebuild-after-direct-token-test-fix（`agents/libos-closure-20261204/remaining-gates-20261208/full-regression-rebuild-after-direct-token-test-fix/`）
+  与full-regression-execute-after-direct-token-test-fix（`agents/libos-closure-20261204/remaining-gates-20261208/full-regression-execute-after-direct-token-test-fix/`）
+  仅保留为历史记录，已被最终 r2 取代。
+- 最终聚合 lint 已通过：cargo fmt、workspace/all-targets Clippy 与 Web lint 全绿，
+  退出码 0，耗时 14087ms；证据见
+  最终聚合 lint 目录（`agents/libos-closure-20261204/remaining-gates-20261208/final-aggregate-lint-r2/`）
+  与独立复核（`agents/libos-closure-20261204/remaining-gates-20261208/final-aggregate-lint-r2/independent-review.md`）。
+  独立复核 PASS。Quickfix 的 `frontend-build.test.mjs` 11/11、Web lint 与 Clippy 已在
+  提交 `6f668d50` 通过；2026-12-08 全仓 `cargo fmt --all --check` 退出码为 0，23 个
+  新增变化经逐文件重建检查均为纯 rustfmt。
 - E2E/runtime 修复后完整 E2E 73/73、V1 测试环境 6/6、5 个 runtime 聚焦用例与
   `deferred_drop` 并行 8/8 通过。合并后的 WASM/dist 重建、quick-load 2/2 与新游戏
   1/1 通过，旧 WASM 胶水不兼容问题已消除。
 - 最终 `types:check` 已在 Node `v24.18.0`、`CARGO_BUILD_JOBS=32`、
   `RUST_TEST_THREADS=32`、`TS_RS_EXPORT_DIR=/dev/shm/...` 下通过：退出码 0，
   耗时 208.557 秒，185 个 `export_bindings` 用例通过，6 个 generated 文件无漂移，
-  最终 stale/untracked 检查无输出。证据见[结果](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.result.json)、
-  [日志](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.log)
-  与[元数据](../agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.meta.txt)。
-- engine lib 全量并行运行仍不稳定，失败项会变化；聚焦用例和 `deferred_drop`
-  并行通过不能证明全量稳定。Rust workspace 与规范完整回归仍须在修复后重跑。
-- scripts 全套与全 workflow actionlint 仍待完整重跑。
+  最终 stale/untracked 检查无输出。证据见结果（`agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.result.json`）、
+  日志（`agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.log`）
+  与元数据（`agents/libos-closure-20261204/final-types-check/node24-download/types-check-20261207T052217Z.meta.txt`）。
+- engine lib 全量并行已在 partial-Start 测试隔离修复后通过：**3541 passed、0 failed、
+  14 ignored**，退出码 0，耗时 50156ms。修复仅涉及测试隔离与 `cfg(test)` 的 per-World
+  同步门，生产 `broadcast_start` 路径与交易语义不变；真实 panic 传输与 calendar
+  同构用例均通过独立复核。证据见全量结果（`agents/libos-closure-20261204/engine-parallel-isolation-20261208/full-lib-after-partial-start-fix/result.txt`）、
+  完整日志（`agents/libos-closure-20261204/engine-parallel-isolation-20261208/full-lib-after-partial-start-fix/full.log`）
+  与同步门修复记录（`agents/libos-closure-20261204/engine-parallel-isolation-20261208/partial-start-sync/result.md`）。
+  该红门已关闭，但改动仍在工作树，**尚未提交**。Rust workspace 与规范完整回归
+  已在上述最终当前树批次通过。
+- 2026-12-08 actionlint `v1.7.7` 全仓检查退出码为 0，stdout/stderr 均为空；仅对已确认的
+  GitHub 官方 `concurrency.queue` 与 YAML `steps` alias 误报使用路径限定、精确匹配的
+  ignore，其他诊断仍按错误处理。未来工具升级支持这些官方语法后应移除对应 ignore。
+  `ci.yml` 的 SC2086 已通过为 `$GITHUB_OUTPUT` 加引号修复。证据见
+  版本（`agents/libos-closure-20261204/static-gates-20261208/actionlint-current/version.stdout.txt`）、
+  全仓退出码（`agents/libos-closure-20261204/static-gates-20261208/actionlint-fix/actionlint-after.exit-code.txt`）、
+  精确 ignore 配置（`agents/libos-closure-20261204/static-gates-20261208/actionlint-fix/actionlint-config-after.patch`）
+  与工作流补丁（`agents/libos-closure-20261204/static-gates-20261208/actionlint-fix/ci-workflow-after.patch`）。
+  `cargo fmt` 证据见格式检查（`agents/libos-closure-20261204/static-gates-20261208/cargo-fmt/fmt-check.txt`）、
+  逐文件重建检查（`agents/libos-closure-20261204/static-gates-20261208/cargo-fmt/rustfmt-reconstruction-check.txt`）
+  与纯格式变化补丁（`agents/libos-closure-20261204/static-gates-20261208/cargo-fmt/fmt-only-delta.patch`）。
+- scripts 全套较早独立运行已于 2026-12-08 通过：**91 个测试文件、911 个用例，退出码 0，
+  耗时 32201ms，残留 Node 测试进程 0**，该红门已关闭。该 911-case 结果为较早历史证据，
+  不是最终 r2 的 scripts 926 tests 计数。证据见
+  summary.json（`agents/libos-closure-20261204/static-gates-20261208/scripts-full/after-baseline-finalizer-fix/summary.json`）、
+  summary.txt（`agents/libos-closure-20261204/static-gates-20261208/scripts-full/after-baseline-finalizer-fix/summary.txt`）、
+  validation.log（`agents/libos-closure-20261204/static-gates-20261208/scripts-full/after-baseline-finalizer-fix/validation.log`）
+  与退出码（`agents/libos-closure-20261204/static-gates-20261208/scripts-full/after-baseline-finalizer-fix/exit-code.txt`）。
+  release-policy 已修正性能 workflow 的过时分类并保留发布禁令；simulation integrity
+  测试层仅复用一次真实 fingerprint 采集，production 默认构建前后两次 fingerprint
+  校验不变；baseline finalizer 测试改为顺序无关契约；测试 collector 使用独立、调用级
+  deadline，避免污染后续 capture。修复仍在工作树，**尚未提交**。
 
 性能报告**已经产生**，不是证据缺失。[Actions `47638427299`](https://github.com/msuadOf/stock_market_game/actions/runs/47638427299)
 已运行并以 `completed/failure` 结束；`comparison.json` 的 `pass=false`。30% 门槛中，
 `throughputLossPct=39.8814%`、`p50RisePct=141.3183%`、
 `cpuPerTickRisePct=1606.2500%` 失败，只有 `p95RisePct=-23.4987%` 通过。
 Native 与 Browser boundary 虽已采集，两者 `budgetEvaluation.verdict` 均为
-`not-asserted`；没有经批准的 `libos-boundary-budget-v1`，不能宣称 5% 达标。
-WS2 combo/reuse / transport 最终仍阻塞：dataPort 初始化修复后的 full-host 已出现
-真实 primary panic 与 `WASM_WORKER_DEATH` `failurePending`，但 4000ms 内未进入
+`not-asserted`；没有经批准的 `libos-boundary-budget-v1`，不能宣称 5% 达标。详见
+性能归档摘要（`agents/libos-closure-20261204/perf-action-47638427299/summary.md`）。
+该 Actions 的 30% 失败继续作为**历史基线**保留；当前工作树 smoke 不覆盖、不重写这次失败。
+
+#### 2026-12-08 当前工作树性能分段诊断与 Node24 combo（单次 smoke）
+
+WS2 通过后，当前未提交工作树继续完成性能分段诊断与 engine step 去克隆。证据见
+perf-step-clone-benchmark-20261208（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/`）、
+source-binding.json（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/source-binding.json`）
+与compare.json（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/compare.json`）。
+后者明确这是 nearest-rank 分位数的**单次诊断 smoke**：8 个 warmup tick、52 个测量 tick，
+**不是正式配对性能门禁**。前后观测为：
+
+| 宿主与指标 | 基线 → 当前 | 降幅 |
+| --- | ---: | ---: |
+| Native tick p50 | 12.869021ms → 2.866783ms | 77.723379% |
+| Native tick p95 | 15.878569ms → 14.014855ms | 11.737292% |
+| Native elapsed | 754.591029ms → 484.763344ms | 35.758136% |
+| Native server process CPU | 200ms → 130ms | 35% |
+| Browser tick p50 | 8.395ms → 6.685ms | 20.369267% |
+| Browser tick p95 | 11.805ms → 10.455ms | 11.435832% |
+| Browser elapsed | 1040.485ms → 852.325ms | 18.083874% |
+| Browser Chromium process group CPU | 3340ms → 2650ms | 20.658683% |
+
+CPU 数字分别标注为 **Native=server process CPU**、**Browser=Chromium process group CPU**，
+不是 WASM engine CPU。Browser 分段 p50 为 `workerStepNs` 7.305ms → 5.780ms、
+`stepRequestNs` 7.955ms → 6.230ms、`stateNs` 7.285ms → 5.375ms；不能据此把进程组
+CPU 归因给单一 engine 阶段。字段与证据完整性检查见
+field-checks.json（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/field-checks.json`）
+和最终验证（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/final-validation.json`）。
+
+两侧各自的 authority `trace`、`checkpoint`、`freeRestart` 摘要均与对应基线一致；当前
+Native/Browser 的 `trace` 与 `freeRestart` 一致。`checkpoint` 跨 host 差异在基线中已存在
+（`checkpointCrossHostDifferencePreExisting=true`），不是本批新增漂移。初次 browser-package
+的 TypeScript TS2339 失败保留在 `compare.json`；随后
+type-fix 记录（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/type-fix/result.json`）
+在不弱化原断言的前提下修复类型，并重新完成 compile、package 与 combo/reuse。
+
+修复后的正式 Node24 combo 在进程外 300000ms 监督下退出码为 0，真实记录
+`[combo/frontend-dist] reuse`，没有 rebuild 或 `GATE_RED`，`browser-combo` 为 green。
+`fullHostFailure=true` 是独立 `verification-harness` 的预期故障注入，不是产品链失败，
+也不能外推为产品包同链注入。证据见
+Node24 combo 验证（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/assertion-fix/node24-combo/final-validation.json`）、
+combo.log（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/assertion-fix/node24-combo/combo.log`）
+与关键证据检查（`agents/libos-closure-20261204/perf-step-clone-benchmark-20261208/assertion-fix/node24-combo/key-evidence-check.log`）。
+
+正式 30% Action **尚未重跑**，本次 smoke 不宣称 30% 达标；5% boundary 仍为
+`not-asserted`。engine lib 全量并行、scripts 全套、规范完整回归与聚合 lint 均已
+复验通过；仅剩上述两个外部性能红门，整体仍为 **BLOCKED / 不可收口**。上述性能诊断、
+去克隆、Node24 combo、静态门禁修复与测试隔离修复对应 `main` / `4251fa5c` 加当前
+工作树，**尚未提交**；`source-binding.json` 记录性能诊断批次未做 Git 状态变更。
+
+以下 WS2 记录均为**历史失败，不再代表当前状态**：dataPort 初始化修复后的 full-host
+曾出现真实 primary panic 与 `WASM_WORKER_DEATH` `failurePending`，但 4000ms 内未进入
 页面错误码和 `failure` / `terminal` 的 unknown 释放收尾；该次退出 1，combo 未运行。
-此前正式构建重试也曾在 300000ms 截止且未发布 receipt。详见
-[性能归档摘要](../agents/libos-closure-20261204/perf-action-47638427299/summary.md)、
-[WS2 最终验收 brief](../agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md)、
-[重试结果](../agents/libos-closure-20261204/ws2-final-acceptance-retry/result.json)、
-[dataPort 修复摘要](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/summary.md)、
-[full-host 日志](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/07-full-host.log)
-与[未提交补丁](../agents/libos-closure-20261204/ws2-final-integration/dataport-fix/uncommitted.patch)。
+此前正式构建重试也曾在 300000ms 截止且未发布 receipt。历史路径保留为
+WS2 最终验收 brief（`agents/libos-closure-20261204/ws2-combo-reuse-final-brief.md`）、
+重试结果（`agents/libos-closure-20261204/ws2-final-acceptance-retry/result.json`）、
+dataPort 修复摘要（`agents/libos-closure-20261204/ws2-final-integration/dataport-fix/summary.md`）、
+full-host 日志（`agents/libos-closure-20261204/ws2-final-integration/dataport-fix/07-full-host.log`）
+与未提交补丁（`agents/libos-closure-20261204/ws2-final-integration/dataport-fix/uncommitted.patch`）；
+当前通过状态以本节 WS2 已通过证据为准。
 
 上述后续证据见
-[Quickfix 复核](../agents/libos-closure-20261204/final-gate-quickfix/review.md)、
-[E2E/runtime 复核修复复审](../agents/libos-closure-20261204/final-e2e-runtime-fix/review-fix/review.md)、
-[V1 复核](../agents/libos-closure-20261204/final-e2e-runtime-fix/gate-fix/v1-review.md)
-和[合并后重建验证](../agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/validation.md)；
-预审原文见[最终门禁预审](../agents/libos-closure-20261204/final-gate-preaudit.md)。
-当前结论仍为 **BLOCKED / 不可收口**；Stage 进度不等于发布验收，剩余红门关闭后须
-重跑完整回归并完成独立复核。
+Quickfix 复核（`agents/libos-closure-20261204/final-gate-quickfix/review.md`）、
+E2E/runtime 复核修复复审（`agents/libos-closure-20261204/final-e2e-runtime-fix/review-fix/review.md`）、
+V1 复核（`agents/libos-closure-20261204/final-e2e-runtime-fix/gate-fix/v1-review.md`）
+和合并后重建验证（`agents/libos-closure-20261204/final-e2e-runtime-fix/post-merge-rebuild/validation.md`）；
+预审原文见最终门禁预审（`agents/libos-closure-20261204/final-gate-preaudit.md`）。
+当前结论仍为 **BLOCKED / 不可收口**；Stage 进度不等于发布验收。规范完整回归与聚合
+lint 已通过并完成独立复核，剩余红门仅为性能 30% 正式 Action 未重跑与 5% boundary
+`not-asserted`；当前工作树**尚未提交**。

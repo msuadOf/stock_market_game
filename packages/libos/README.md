@@ -12,7 +12,7 @@ LibOS 只处理执行设施——时钟、线程、阻塞等待、死亡通知�
 | 目标 | 时钟 | 线程 | 阻塞等待 | 后台析构 |
 | --- | --- | --- | --- | --- |
 | Native（`target_family` 非 wasm） | `std::time::Instant` | `std::thread` | OS 线程阻塞 + 热态自旋窗口 | 专用后台线程 FIFO |
-| `wasm32-unknown-unknown` | `env.host_clock_now` 协调者共享时间线 | `facade_slot` 槽协议（共享内存 + Atomics） | 共享内存 `Atomics.wait` | 主线程内联释放（`FullInline`） |
+| `wasm32-unknown-unknown` | `env.host_clock_now` 协调者共享时间线 | R+C 池（共享内存 + Atomics） | 共享内存 `Atomics.wait` | 专用后台 Worker FIFO |
 
 - 线程入口的普通 Rust panic 可以经 unwind 将 payload 交给 join。WASM 宿主 trap 由 Worker 故障协议上报，可能缺少 payload。
 - 逻辑完成由任务退出标记确认。WASM 池的线程入口返回后还要完成 TLS 析构与栈释放；池可复用执行 Worker，物理 Worker 销毁由宿主确认。
@@ -105,10 +105,11 @@ TypeScript 侧对应实现在本仓库 `packages/libos/browser/`（Worker 装配
 
 ## 验证边界
 
-本仓库的 LibOS 最终验收尚未收口：性能 30% 门槛未通过，5% boundary 为
-`not-asserted`，WS2 combo/reuse 与完整宿主门禁仍待通过。Stage 进度不代表发布验收；
-当前证据与红门见 [testing.md §9](../../docs/testing.md#9-libos-跨宿主验收的证据边界)
-和 [work-status.md 最终门禁台账](../../docs/work-status.md#2026-12-07-libos-最终门禁状态blocked--不可收口)。
+2026-12-08，本仓库的 LibOS 最终验收尚未收口：WS2 combo/reuse 与规范完整回归均已
+通过；当前仅剩性能 30% 正式 Action 未重跑、5% boundary 为 `not-asserted` 两个外部
+红门。Stage 进度不代表发布验收；当前证据与红门见
+[testing.md §9](../../docs/testing.md#9-libos-跨宿主验收的证据边界)
+和 [work-status.md 最终门禁台账](../../docs/work-status.md#2026-12-08-libos-最终门禁状态blocked--不可收口)。
 这些是本仓库的验证状态，不改变本文描述的公开 API 或执行契约。
 
 ## 相关文档

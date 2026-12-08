@@ -21,7 +21,7 @@ impl Drop for Probe {
 }
 
 /// 两端调用相同的生产 `defer`；Native 用真实队列栏杆固定取样顺序，
-/// WASM 直接以调用返回为完成边界。两次计数不代表队列行为相同。
+/// WASM 本函数内未设队列栏杆、直接取调用返回快照（实际后台回收完成由 WASM 宿主或验证夹具另行观测）。
 pub fn verify_reclamation() -> Result<ReclamationObservation, &'static str> {
     #[cfg(not(target_family = "wasm"))]
     let gate = native_boundary::Gate::install()?;
