@@ -255,11 +255,7 @@ mod reconciliation_plan_phase_tests;
 #[cfg(test)]
 mod reconciliation_plan_tests;
 pub(crate) mod retail_lifecycle;
-#[cfg(all(
-    test,
-    not(feature = "simulation-diagnostics"),
-    libos_native
-))]
+#[cfg(all(test, not(feature = "simulation-diagnostics"), libos_native))]
 mod retail_lifecycle_tests;
 #[cfg(all(test, feature = "simulation-diagnostics", libos_native))]
 mod runtime_diagnostics_tests;

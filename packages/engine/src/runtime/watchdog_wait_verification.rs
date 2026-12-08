@@ -262,9 +262,8 @@ pub fn verify_wait_boundary(mode: u32, probe: std::sync::Arc<WaitProbe>) -> Resu
     } else {
         watchdog::spin_config()
     };
-    let handle = crate::thread_facade::WorkerHandle::spawn(
-        "wait-boundary-worker".to_owned(),
-        move || {
+    let handle =
+        crate::thread_facade::WorkerHandle::spawn("wait-boundary-worker".to_owned(), move || {
             let cfg = WatchdogConfig {
                 normal: Duration::from_nanos(1),
                 long: Duration::from_nanos(1),
@@ -279,10 +278,12 @@ pub fn verify_wait_boundary(mode: u32, probe: std::sync::Arc<WaitProbe>) -> Resu
             );
             child_probe.words[15].store(1, std::sync::atomic::Ordering::SeqCst);
             result
-        },
-    )
-    .map_err(|error| format!("真实等待 worker spawn 失败：{error}"))?;
-    probe.words[4].store(handle.join_index().unwrap_or(u32::MAX), std::sync::atomic::Ordering::SeqCst);
+        })
+        .map_err(|error| format!("真实等待 worker spawn 失败：{error}"))?;
+    probe.words[4].store(
+        handle.join_index().unwrap_or(u32::MAX),
+        std::sync::atomic::Ordering::SeqCst,
+    );
     probe.words[8].store(0, std::sync::atomic::Ordering::SeqCst);
     probe.words[3].store(1, std::sync::atomic::Ordering::SeqCst);
     let watched = match mode {

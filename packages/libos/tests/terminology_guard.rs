@@ -82,13 +82,17 @@ const REGISTERED_RESIDUE: &[(&str, &str)] = &[
 ];
 
 fn collect_sources(root: &Path, out: &mut Vec<PathBuf>) {
-    let entries = fs::read_dir(root).unwrap_or_else(|e| panic!("无法读取目录 {}：{e}", root.display()));
+    let entries =
+        fs::read_dir(root).unwrap_or_else(|e| panic!("无法读取目录 {}：{e}", root.display()));
     for entry in entries {
         let entry = entry.unwrap_or_else(|e| panic!("读取目录项失败 {}：{e}", root.display()));
         let path = entry.path();
         if path.is_dir() {
             collect_sources(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "rs" || ext == "ts") {
+        } else if path
+            .extension()
+            .is_some_and(|ext| ext == "rs" || ext == "ts")
+        {
             out.push(path);
         }
     }
@@ -103,7 +107,10 @@ fn scan_all() -> Vec<(PathBuf, String)> {
             collect_sources(&root, &mut files);
         }
     }
-    assert!(!files.is_empty(), "术语守卫没有扫描到任何源文件——路径假设已失效");
+    assert!(
+        !files.is_empty(),
+        "术语守卫没有扫描到任何源文件——路径假设已失效"
+    );
     files.sort();
     files
         .into_iter()
@@ -133,7 +140,11 @@ fn 旧宿主角色名零出现() {
             }
         }
     }
-    assert!(hits.is_empty(), "WS1/WS1b 术语去项目化未完成：\n{}", hits.join("\n"));
+    assert!(
+        hits.is_empty(),
+        "WS1/WS1b 术语去项目化未完成：\n{}",
+        hits.join("\n")
+    );
 }
 
 #[test]
@@ -144,14 +155,21 @@ fn 新名已就位且非空壳() {
         .copied()
         .filter(|name| !corpus.iter().any(|text| text.contains(name)))
         .collect();
-    assert!(missing.is_empty(), "新名缺失（改名不完整或被删代码）：{missing:?}");
+    assert!(
+        missing.is_empty(),
+        "新名缺失（改名不完整或被删代码）：{missing:?}"
+    );
 }
 
 #[test]
 fn 时钟环境模块已按新名落盘() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let renamed = manifest.join("browser/host-clock-env.ts");
-    assert!(renamed.is_file(), "缺少 {}：engine-clock-env.ts 未改名为 host-clock-env.ts", renamed.display());
+    assert!(
+        renamed.is_file(),
+        "缺少 {}：engine-clock-env.ts 未改名为 host-clock-env.ts",
+        renamed.display()
+    );
     let stale = manifest.join("browser/engine-clock-env.ts");
     assert!(!stale.exists(), "旧文件仍存在：{}", stale.display());
 }
@@ -159,11 +177,23 @@ fn 时钟环境模块已按新名落盘() {
 #[test]
 fn 访客角色模块已按新名落盘() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    for name in ["primary-supervisor", "facade-primary-protocol", "facade-primary-handshake"] {
+    for name in [
+        "primary-supervisor",
+        "facade-primary-protocol",
+        "facade-primary-handshake",
+    ] {
         let renamed = manifest.join(format!("browser/{name}.ts"));
-        assert!(renamed.is_file(), "缺少 {}：访客角色模块未按新名落盘", renamed.display());
+        assert!(
+            renamed.is_file(),
+            "缺少 {}：访客角色模块未按新名落盘",
+            renamed.display()
+        );
     }
-    for stale in ["engine-supervisor", "facade-engine-protocol", "facade-engine-handshake"] {
+    for stale in [
+        "engine-supervisor",
+        "facade-engine-protocol",
+        "facade-engine-handshake",
+    ] {
         let path = manifest.join(format!("browser/{stale}.ts"));
         assert!(!path.exists(), "旧文件仍存在：{}", path.display());
     }
@@ -172,12 +202,21 @@ fn 访客角色模块已按新名落盘() {
 #[test]
 fn 登记残留仍在原处未被误改() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
-    assert!(!REGISTERED_RESIDUE.is_empty(), "残留登记清单不得为空：空清单会让本用例静默通过");
+    assert!(
+        !REGISTERED_RESIDUE.is_empty(),
+        "残留登记清单不得为空：空清单会让本用例静默通过"
+    );
     for (name, relative_path) in REGISTERED_RESIDUE {
-        assert!(!BANNED.contains(name), "登记残留 {name} 同时列入 BANNED：两份清单互相矛盾，必须二选一");
+        assert!(
+            !BANNED.contains(name),
+            "登记残留 {name} 同时列入 BANNED：两份清单互相矛盾，必须二选一"
+        );
         let path = manifest.join(relative_path);
         let text = fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("无法读取登记残留所在文件 {}：{e}", path.display()));
-        assert!(text.contains(name), "登记残留 {name} 不在 {relative_path}——豁免清单已漂移，需重新决策");
+        assert!(
+            text.contains(name),
+            "登记残留 {name} 不在 {relative_path}——豁免清单已漂移，需重新决策"
+        );
     }
 }

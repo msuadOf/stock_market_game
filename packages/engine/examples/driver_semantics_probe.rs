@@ -18,8 +18,8 @@
 //! threads 参数退役——CPU 约束
 //! 走 OS 级 cgroup/taskset）。
 use engine::{GameSession, SessionSetup};
-use std::{collections::BTreeMap, env, fs};
 use libos::clock::Instant;
+use std::{collections::BTreeMap, env, fs};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = env::args().skip(1).collect();

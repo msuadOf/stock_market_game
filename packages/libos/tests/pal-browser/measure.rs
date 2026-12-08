@@ -43,7 +43,10 @@ pub fn boundary(op: u32, facade: bool, count: u32) -> u64 {
             u64::from(super::wasm_pool::ROOT.load(Acquire) as u32 != 0)
         }),
         (4, true) => batch(count, || {
-            Platform::spawn(Default::default(), Box::new(direct_run)).unwrap().join().unwrap();
+            Platform::spawn(Default::default(), Box::new(direct_run))
+                .unwrap()
+                .join()
+                .unwrap();
             1
         }),
         (6, true) => batch(count, || {
@@ -62,7 +65,10 @@ pub fn boundary(op: u32, facade: bool, count: u32) -> u64 {
             }
             DIRECT.store(0, Release);
             // 奇数只在验证适配器中用作直连对照；正式 TCB 指针至少 4 字节对齐。
-            assert_eq!(unsafe { pal_submit(1, 1024 * 1024, std::ptr::null(), 0) }, 1);
+            assert_eq!(
+                unsafe { pal_submit(1, 1024 * 1024, std::ptr::null(), 0) },
+                1
+            );
             while DIRECT.load(Acquire) == 0 {
                 unsafe {
                     memory_atomic_wait32(DIRECT.as_ptr().cast(), 0, -1);

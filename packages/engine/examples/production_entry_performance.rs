@@ -10,9 +10,9 @@ use engine::{
     AccountId, Event, GameSession, Intent, OpinionSource, PlanOpinion, PlanTarget, SessionSetup,
     Side, Urgency,
 };
+use libos::clock::Instant;
 use serde::Deserialize;
 use serde_json::json;
-use libos::clock::Instant;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs, process,

@@ -3596,7 +3596,9 @@ fn build_resting_facts(state: &DeskState) -> Vec<super::protocol::RestingFact> {
 }
 
 pub(super) fn seed_prices(prices: &[i64], history_len: usize) -> impl Iterator<Item = i64> + '_ {
-    prices[prices.len().saturating_sub(history_len)..].iter().map(|&price| price.max(1))
+    prices[prices.len().saturating_sub(history_len)..]
+        .iter()
+        .map(|&price| price.max(1))
 }
 
 pub(crate) fn desk_main(
@@ -3631,7 +3633,10 @@ pub(crate) fn desk_main(
     let initial_next_serial = setup.initial_next_serial;
     let mut state = DeskState::new(setup, n_groups, config);
     // D5 restore 等价：种子 tick 价格历史（容量裁剪）。
-    state.market.recent_prices.extend(seed_prices(&initial_recent_prices, state.setup.history_len));
+    state
+        .market
+        .recent_prices
+        .extend(seed_prices(&initial_recent_prices, state.setup.history_len));
     // D5 adopt：旧簿在途单直入初始簿（不撮合；受理事实按种子标记——
     // live 构造期 adopt 照记 Accepted（对齐旧管线 enqueue 后首拍交付
     // 面），restore 形态不重放（save 前事件历史已含，重发即重复）；

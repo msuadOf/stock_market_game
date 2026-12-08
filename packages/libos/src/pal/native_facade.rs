@@ -2,7 +2,9 @@
 pub use std::time::Instant;
 
 // std 句柄保留已发布的泛型结果、panic payload 和 detached 行为。
-pub use std::thread::{Builder, JoinHandle, available_parallelism, panicking, sleep as sleep_current};
+pub use std::thread::{
+    available_parallelism, panicking, sleep as sleep_current, Builder, JoinHandle,
+};
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64", target_env = "gnu"))]
 #[inline]
