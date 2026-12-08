@@ -8,7 +8,7 @@
 //! e1/e2 operations 层死区用例见 ready_stock_stream 级（登记于本轮 index）。
 
 use super::plan_chain_candidates::set_root_panic_accounts;
-use super::plan_chain_candidates_tests::execution_fixture;
+use super::plan_chain_candidates_tests::{execution_fixture, execution_fixture_with_compute};
 use crate::AccountId;
 
 /// p3（负向 mutation 红：移除 TaskDied 发布/吞 panic → 挂死或静默红）：
@@ -100,8 +100,15 @@ fn p3_root_bound_panic_reraises_without_install_and_releases_guards() {
 /// 自有 pending root——不产生 PendingCapacity（池内只应内联）。
 #[test]
 fn r5_pool_coordinator_inlines_pending_root_under_capacity_pressure() {
-    let (mut session, _) = execution_fixture();
-    let compute = session.compute.clone();
+    let compute = crate::compute::ComputeContext::with_workers(3).unwrap();
+    let (mut session, _) = execution_fixture_with_compute(compute.clone());
+    assert!(
+        !std::sync::Arc::ptr_eq(
+            &compute,
+            &crate::compute::ComputeContext::shared_default().unwrap(),
+        ),
+        "容量压力测试必须使用独立 ComputeContext，不能占用进程级 shared_default"
+    );
     // 钉满账：测试侧持有全部 spawned 槽位，留 drive 入口可用。
     let workers = compute.workers();
     if workers <= 1 {

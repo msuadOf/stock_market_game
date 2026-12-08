@@ -870,12 +870,6 @@ fn drain_shutdown_final_leaves_no_inflight_entities() {
 // 不得泄漏组/部线程）。
 #[test]
 fn d0_world_drop_shuts_down_workers() {
-    fn task_count() -> usize {
-        std::fs::read_dir("/proc/self/task")
-            .map(|d| d.count())
-            .unwrap_or(0)
-    }
-    let before = task_count();
     let script = |_g: super::GroupIdx| -> GroupScript { Box::new(|_t, _r| TickPlan::default()) };
     let world = World::spawn(
         basic_spec(1, 2, 1, Box::new(script)),
@@ -883,26 +877,25 @@ fn d0_world_drop_shuts_down_workers() {
             .expect("显式 raw Calendar 政策合法"),
     )
     .expect("世界构造");
-    // 注册等待已移除：spawn 返回即持有全部 worker 句柄（注册完成的
-    // 同步证明=drop 内 join 返回本身）；原"c >= before+3"轮询在并行
-    // 满载批下被其他测试的线程增减污染（before 采样于高峰、判定时
-    // 其他测试已退出——永假导致无界挂起，见 run5 实测 before=170
-    // now=18）。计数判据仅保留 drop 后回落（并行高峰采样时判别力
-    // 弱化为不误红；串行/低峰场景判别力不变）。
+    // 仅核对本 World 的探针，不读取会被并行测试污染的全进程线程数。
+    assert_eq!(
+        world.live_workers_for_test(),
+        3,
+        "World 应持有 1 个组 worker 与 2 个交易部 worker"
+    );
+    let worker_exits = world.worker_exit_probe_for_test();
+    assert_eq!(
+        worker_exits.load(std::sync::atomic::Ordering::Acquire),
+        0,
+        "构造后不应有 worker closure 退出"
+    );
+    // World::drop 合同：同步 join 全部 worker 后返回；外部 10 秒 deadline 兜底。
     drop(world);
-    // 等线程退出回落（≤2s）——Drop 兜底须发 Shutdown 并 join。
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    loop {
-        let c = task_count();
-        if c <= before {
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Drop 后线程未回收：before={before} now={c}"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+    assert_eq!(
+        worker_exits.load(std::sync::atomic::Ordering::Acquire),
+        3,
+        "drop 后 3 个 worker closure 必须均已退出"
+    );
 }
 
 /// Sol 终审三审终阻断：**Abort 后延迟重试丢 worker**（存活契约回归）。

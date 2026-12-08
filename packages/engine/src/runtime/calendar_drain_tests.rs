@@ -287,6 +287,7 @@ fn reopen_partial_desk_start_preserves_prior_day_end_and_joins_without_replaying
     let before = world.publication().load();
     assert_eq!(before.tick, 12);
     world.set_civil_date(CivilDate::from_iso("2030-01-03").unwrap());
+    world.arm_partial_start_barrier_for_test(super::protocol::WorkerId::Desk(0), 13);
     let (disconnected, receiver) = std::sync::mpsc::channel();
     drop(receiver);
     world.swap_desk_sender_for_test(1, disconnected);

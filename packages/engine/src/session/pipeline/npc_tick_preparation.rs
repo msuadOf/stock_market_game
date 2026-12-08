@@ -32,9 +32,9 @@ use super::{
 use crate::compute::join;
 #[cfg(test)]
 use crate::session::plan_chain_candidates::PlanChainOperationBatch;
-use crate::{AccountId, AccountKind, GameSession};
+use crate::{AccountId, AccountKind};
 #[cfg(test)]
-use crate::{Intent, StockId};
+use crate::{GameSession, Intent, StockId};
 use std::collections::BTreeMap;
 
 #[cfg(test)]
@@ -929,8 +929,9 @@ pub(in crate::session) fn queue_npc_for_next_tick(
 /// T3（ADR-0042 §9.2）·生产入口：`(a→a+1)` 调用决策阶段入口的 D(a) 生产
 /// （pop 视界=已提交 tick——调用者须在 shadow tick 推进前调用）。产出 tick 内
 /// `NpcDecisionHandover`，**不写回 session**（不触碰跨 tick `pending_npc`）。
+#[cfg(any(test, feature = "verification-harness"))]
 pub(in crate::session) fn produce_decision_output(
-    session: &mut GameSession,
+    session: &mut crate::GameSession,
 ) -> Result<NpcDecisionHandover, StepFatal> {
     // T3 批四·测试兼容缝（cfg(test)）：旧 fixture 经 staged NpcDecisionHandover
     // 注入或经 `queue_npc_for_next_tick`（cfg(test) 适配器）排队的批次，在
@@ -950,7 +951,7 @@ pub(in crate::session) fn produce_decision_output(
 }
 
 /// P0 重叠恢复入口（plan_tick 专用）：与只读快速路径准备共用同一 npc_split
-/// 并行执行；语义与 [`produce_decision_output`] 完全一致（含 cfg(test)
+/// 并行执行；语义与 `produce_decision_output` 完全一致（含 cfg(test)
 /// staged 兼容缝的 epoch 校验）。
 pub(in crate::session) fn produce_decision_output_at_entry(
     view: &super::npc_split::SessionReadView<'_>,

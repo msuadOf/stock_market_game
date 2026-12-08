@@ -40,6 +40,19 @@ type WorldConstructionGuard = worker_lifecycle::ConstructionGuard<
     libos::thread_facade::WorkerHandle<Result<(), RuntimeError>>,
 >;
 
+#[cfg(test)]
+struct WorkerExitProbeGuard {
+    worker_exits: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[cfg(test)]
+impl Drop for WorkerExitProbeGuard {
+    fn drop(&mut self) {
+        self.worker_exits
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
 fn join_constructed_worker(
     handle: libos::thread_facade::WorkerHandle<Result<(), RuntimeError>>,
 ) -> Result<(), String> {
@@ -58,9 +71,10 @@ fn worker_join_failure(who: WorkerId, error: &JoinFailure) -> RuntimeError {
 }
 
 use super::coordinator::{
-    broadcast_continue, broadcast_start, converge_round, no_op_validator, GlobalState,
-    RoundOutcome, TickEvidence, Validator,
+    broadcast_continue, no_op_validator, GlobalState, RoundOutcome, TickEvidence, Validator,
 };
+#[cfg(not(test))]
+use super::coordinator::{broadcast_start, converge_round};
 use super::decision::DecisionSetup;
 use super::desk::{desk_main, DeskFinalState, DeskSetup};
 use super::group::{group_main, GroupAccount, GroupFinalState, GroupScript};
@@ -478,6 +492,12 @@ enum FatalCleanupMode {
     PendingStartBeforeFinal,
 }
 
+#[cfg(test)]
+struct PartialStartBarrierForTest {
+    who: WorkerId,
+    tick: u64,
+}
+
 /// 世界（协调者视角持有全部通道与线程句柄）。
 pub struct World {
     calendar_source: Arc<crate::session::market_calendar_context::MarketCalendarSource>,
@@ -506,6 +526,8 @@ pub struct World {
     desk_txs: Vec<Sender<DeskMsg>>,
     up_rx: Receiver<UpMsg>,
     handles: Vec<(WorkerId, WorkerHandle<Result<(), RuntimeError>>)>,
+    #[cfg(test)]
+    worker_exits: Arc<std::sync::atomic::AtomicUsize>,
     abort: Arc<AtomicBool>,
     /// Sol 终审三审：永久关停标记（sever/Drop/显式 shutdown 置位）——
     /// worker_recv 的退出判定源（与 abort 正交：abort=tick 级回滚语义，
@@ -531,6 +553,10 @@ pub struct World {
     day_end_fail_before_group: Option<usize>,
     #[cfg(test)]
     start_cleanup_message_for_test: Option<UpMsg>,
+    #[cfg(test)]
+    partial_start_barrier_for_test: Option<PartialStartBarrierForTest>,
+    #[cfg(test)]
+    pending_partial_start_messages_for_test: Vec<UpMsg>,
     #[cfg(test)]
     fatal_cleanup_probe_for_test: Option<Box<dyn Fn(FatalCleanupPhaseForTest) + Send>>,
     watchdog: WatchdogConfig,
@@ -612,6 +638,78 @@ pub struct World {
     pending_day_candles: Vec<Option<super::protocol::DeskDayCandleFinal>>,
     /// B2：发布代次（每次 publish 递增——区分同 tick 的保留链推进）。
     publish_generation: u64,
+}
+
+#[cfg(test)]
+fn wait_partial_start_echo_for_test(
+    up_rx: &Receiver<UpMsg>,
+    barrier: &mut Option<PartialStartBarrierForTest>,
+    who: WorkerId,
+    tick: u64,
+    desk_tx: Option<&Sender<DeskMsg>>,
+    group_tx: Option<&Sender<GroupIn>>,
+    pending_messages: &mut Vec<UpMsg>,
+) -> Result<(), RuntimeError> {
+    let Some(armed) = barrier.as_ref() else {
+        return Ok(());
+    };
+    if armed.who != who || armed.tick != tick {
+        return Ok(());
+    }
+    let echo_send = match (who, desk_tx, group_tx) {
+        (WorkerId::Desk(_), Some(tx), _) => {
+            tx.send(DeskMsg::EchoCandles).map_err(|e| e.to_string())
+        }
+        (WorkerId::Group(_), _, Some(tx)) => {
+            tx.send(GroupIn::EchoTickForTest).map_err(|e| e.to_string())
+        }
+        _ => {
+            return Err(RuntimeError::ProtocolInvariant {
+                detail: format!("partial Start 屏障回声通道与目标不匹配：who={who} tick={tick}"),
+            });
+        }
+    };
+    echo_send.map_err(|error| RuntimeError::ProtocolInvariant {
+        detail: format!("partial Start 屏障回声发送失败：who={who} tick={tick} error={error}"),
+    })?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(1);
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(RuntimeError::ProtocolInvariant {
+                detail: format!("partial Start 屏障等待完整处理回声超时：who={who} tick={tick}"),
+            });
+        }
+        match up_rx.recv_timeout(remaining) {
+            Ok(UpMsg::DeskCandles { stock, .. }) if who == WorkerId::Desk(stock) => {
+                *barrier = None;
+                return Ok(());
+            }
+            Ok(UpMsg::GroupTickForTest {
+                group,
+                tick: echoed,
+                ..
+            }) if who == WorkerId::Group(group) && echoed == tick => {
+                *barrier = None;
+                return Ok(());
+            }
+            // 组可能先上报完整处理结果、后响应 EchoTick；先暂存，收束仍按 FIFO 消费。
+            Ok(other) => pending_messages.push(other),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                return Err(RuntimeError::ProtocolInvariant {
+                    detail: format!(
+                        "partial Start 屏障等待完整处理回声超时：who={who} tick={tick}"
+                    ),
+                });
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(RuntimeError::Disconnected {
+                    who: Some(who),
+                    stage: format!("partial Start 屏障回声通道断开：tick={tick}"),
+                });
+            }
+        }
+    }
 }
 
 impl World {
@@ -979,7 +1077,8 @@ impl World {
             closing_auction_ticks,
             first_tick,
         ) == super::desk::DeskPhase::Continuous;
-        let public_views = Self::initial_views(&stocks, history_len, cage_on, cage_applies_first_tick)?;
+        let public_views =
+            Self::initial_views(&stocks, history_len, cage_on, cage_applies_first_tick)?;
         // 任何线程启动前校验完整组集合、唯一账户 writer 与所有 child 引用。
         let roster = root_projection
             .as_ref()
@@ -1042,6 +1141,8 @@ impl World {
             stocks.iter().map(|spec| spec.initial_traded_days).collect();
         let n_stocks = stocks.len();
         let abort = Arc::new(AtomicBool::new(false));
+        #[cfg(test)]
+        let worker_exits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let worker_shutdown = Arc::new(AtomicBool::new(false));
         let capture_slot: std::sync::Arc<
             std::sync::Mutex<crate::verification_evidence::PhaseTimingBinding>,
@@ -1232,7 +1333,11 @@ impl World {
                 let abort = Arc::clone(&abort);
                 let shutdown = Arc::clone(&worker_shutdown);
                 let capture = std::sync::Arc::clone(&capture_slot);
+                #[cfg(test)]
+                let worker_exits = Arc::clone(&worker_exits);
                 move || {
+                    #[cfg(test)]
+                    let _worker_exit_guard = WorkerExitProbeGuard { worker_exits };
                     group_main(
                         state,
                         desk_txs,
@@ -1310,7 +1415,11 @@ impl World {
                 let shutdown = Arc::clone(&worker_shutdown);
                 let config = Arc::clone(&config);
                 let capture = std::sync::Arc::clone(&capture_slot);
+                #[cfg(test)]
+                let worker_exits = Arc::clone(&worker_exits);
                 move || {
+                    #[cfg(test)]
+                    let _worker_exit_guard = WorkerExitProbeGuard { worker_exits };
                     desk_main(
                         setup,
                         n_groups,
@@ -1428,6 +1537,8 @@ impl World {
             desk_txs,
             up_rx,
             handles,
+            #[cfg(test)]
+            worker_exits,
             abort,
             worker_shutdown,
             shutdown_wake,
@@ -1441,6 +1552,10 @@ impl World {
             day_end_fail_before_group: None,
             #[cfg(test)]
             start_cleanup_message_for_test: None,
+            #[cfg(test)]
+            partial_start_barrier_for_test: None,
+            #[cfg(test)]
+            pending_partial_start_messages_for_test: Vec::new(),
             #[cfg(test)]
             fatal_cleanup_probe_for_test: None,
             watchdog,
@@ -1570,6 +1685,16 @@ impl World {
         self.seal_ack_fail_after_acks = Some(consume_acks);
     }
 
+    /// 一次性等待目标参与者在下一个 Start 入队前完整处理当前 tick。
+    #[cfg(test)]
+    pub fn arm_partial_start_barrier_for_test(&mut self, who: WorkerId, tick: u64) {
+        assert!(
+            self.partial_start_barrier_for_test.is_none(),
+            "partial Start 屏障禁止嵌套 arm"
+        );
+        self.partial_start_barrier_for_test = Some(PartialStartBarrierForTest { who, tick });
+    }
+
     #[cfg(test)]
     pub fn swap_desk_sender_for_test(
         &mut self,
@@ -1595,8 +1720,22 @@ impl World {
     }
 
     #[cfg(test)]
+    pub(crate) fn arm_admin_send_fault_for_test(
+        &mut self,
+        phase: super::protocol::AdminPhase,
+        group: GroupIdx,
+    ) {
+        self.admin_send_fault_for_test = Some((phase, group));
+    }
+
+    #[cfg(test)]
     pub fn live_workers_for_test(&self) -> usize {
         self.handles.len()
+    }
+
+    #[cfg(test)]
+    pub fn worker_exit_probe_for_test(&self) -> Arc<std::sync::atomic::AtomicUsize> {
+        Arc::clone(&self.worker_exits)
     }
 
     /// 仅控制组内已有 sender clone；World 的 Start 广播与健康交易部不受替换。
@@ -2966,6 +3105,8 @@ impl World {
                 detail: format!("TickRangeCrossesCivilDay: n={n}, remaining={remaining}"),
             });
         }
+        #[cfg(test)]
+        let mut partial_start_barrier_for_test = self.partial_start_barrier_for_test.take();
         for _ in 0..n {
             let calendar = match self.pending_calendar_tick.take() {
                 Some(calendar) => calendar,
@@ -2979,7 +3120,9 @@ impl World {
             self.day_end_prior_public_views = None;
             // D4：tick 起点先达交易部（FIFO 保证先于同 tick Ops）——
             // 每 tick 必推进 begin_tick（到期/清算/快照不再依赖 Ops 到达）。
-            for tx in &self.desk_txs {
+            for (_stock, tx) in self.desk_txs.iter().enumerate() {
+                #[cfg(not(test))]
+                let _ = _stock;
                 #[cfg(all(test, libos_native))]
                 crate::session::calendar_entry_cache_tests::record_entry_call(
                     crate::session::calendar_entry_cache_tests::EntryCall::Start,
@@ -2996,14 +3139,47 @@ impl World {
                     };
                     return Err(self.stop_after_start_failure(tick, error));
                 }
+                #[cfg(test)]
+                if let Err(error) = wait_partial_start_echo_for_test(
+                    &self.up_rx,
+                    &mut partial_start_barrier_for_test,
+                    WorkerId::Desk(_stock as StockIdx),
+                    tick,
+                    Some(tx),
+                    None,
+                    &mut self.pending_partial_start_messages_for_test,
+                ) {
+                    return Err(self.stop_after_start_failure(tick, error));
+                }
             }
-            if let Err(error) = broadcast_start(
+            #[cfg(test)]
+            let group_start_result = super::coordinator::broadcast_start_for_test(
                 &self.group_txs,
                 tick,
                 Arc::clone(&calendar),
                 &self.public_views,
                 std::mem::take(&mut self.repurchase_eligibility),
-            ) {
+                |group| {
+                    wait_partial_start_echo_for_test(
+                        &self.up_rx,
+                        &mut partial_start_barrier_for_test,
+                        WorkerId::Group(group),
+                        tick,
+                        None,
+                        self.group_txs.get(usize::from(group)),
+                        &mut self.pending_partial_start_messages_for_test,
+                    )
+                },
+            );
+            #[cfg(not(test))]
+            let group_start_result = broadcast_start(
+                &self.group_txs,
+                tick,
+                Arc::clone(&calendar),
+                &self.public_views,
+                std::mem::take(&mut self.repurchase_eligibility),
+            );
+            if let Err(error) = group_start_result {
                 return Err(self.stop_after_start_failure(tick, error));
             }
             let mut rounds = 0u32;
@@ -3385,7 +3561,15 @@ impl World {
         let injected = self.start_cleanup_message_for_test.take();
         #[cfg(not(test))]
         let injected: Option<UpMsg> = None;
-        for message in injected.into_iter().chain(self.up_rx.try_iter()) {
+        #[cfg(test)]
+        let pending = std::mem::take(&mut self.pending_partial_start_messages_for_test);
+        #[cfg(not(test))]
+        let pending: Vec<UpMsg> = Vec::new();
+        for message in injected
+            .into_iter()
+            .chain(pending)
+            .chain(self.up_rx.try_iter())
+        {
             match message {
                 UpMsg::GroupFinal(final_state) => {
                     let group = usize::from(final_state.group);
@@ -3515,6 +3699,17 @@ impl World {
         round: u32,
         calendar: &Arc<super::MarketTickContext>,
     ) -> Result<TickEvidence, RuntimeError> {
+        #[cfg(test)]
+        let outcome = super::coordinator::converge_round_with_pending_for_test(
+            &self.up_rx,
+            self.n_groups,
+            self.n_stocks,
+            tick,
+            round,
+            &self.watchdog,
+            &mut self.pending_partial_start_messages_for_test,
+        );
+        #[cfg(not(test))]
         let outcome = converge_round(
             &self.up_rx,
             self.n_groups,
@@ -4240,17 +4435,9 @@ impl World {
                         final_tick: self.global.committed_tick,
                         stock,
                     };
-                    #[cfg(all(
-                        test,
-                        feature = "simulation-diagnostics",
-                        libos_native
-                    ))]
+                    #[cfg(all(test, feature = "simulation-diagnostics", libos_native))]
                     let mut drained_causal = drained_causal;
-                    #[cfg(all(
-                        test,
-                        feature = "simulation-diagnostics",
-                        libos_native
-                    ))]
+                    #[cfg(all(test, feature = "simulation-diagnostics", libos_native))]
                     super::diagnostics::report_fault_tests::remove_drain_execution_once(
                         stock,
                         &mut drained_causal,
@@ -4280,10 +4467,13 @@ impl World {
                         retail_fragments.push((stock, facts));
                     }
                     if !drained_auction.is_empty() || !drained_trades.is_empty() {
-                        market_fragments.push((stock, DrainedMarketFacts {
-                            auction: drained_auction,
-                            trades: drained_trades,
-                        }));
+                        market_fragments.push((
+                            stock,
+                            DrainedMarketFacts {
+                                auction: drained_auction,
+                                trades: drained_trades,
+                            },
+                        ));
                     }
                     drained += 1;
                 }
@@ -4710,7 +4900,11 @@ pub(in crate::runtime) fn validate_sparse_echo_reply(
 #[test]
 fn initial_start_uses_desk_history_in_chronological_order() {
     let mut stock = DeskStockSpec::main_board(1000);
-    let first = |stock| World::initial_views(&[stock], 3, false, false).unwrap().remove(0);
+    let first = |stock| {
+        World::initial_views(&[stock], 3, false, false)
+            .unwrap()
+            .remove(0)
+    };
     assert_eq!(first(stock.clone()).recent_prices, [1000]);
     stock.initial_recent_prices = vec![900, 950, 975, 1000];
     assert_eq!(first(stock).recent_prices, [950, 975, 1000]);

@@ -149,6 +149,40 @@ pub(crate) fn converge_round(
     round: u32,
     watchdog: &WatchdogConfig,
 ) -> RoundOutcome {
+    converge_round_inner(up_rx, n_groups, n_stocks, tick, round, watchdog, None)
+}
+
+#[cfg(test)]
+pub(crate) fn converge_round_with_pending_for_test(
+    up_rx: &Receiver<UpMsg>,
+    n_groups: usize,
+    n_stocks: usize,
+    tick: u64,
+    round: u32,
+    watchdog: &WatchdogConfig,
+    pending: &mut Vec<UpMsg>,
+) -> RoundOutcome {
+    converge_round_inner(
+        up_rx,
+        n_groups,
+        n_stocks,
+        tick,
+        round,
+        watchdog,
+        Some(pending),
+    )
+}
+
+fn converge_round_inner(
+    up_rx: &Receiver<UpMsg>,
+    n_groups: usize,
+    n_stocks: usize,
+    tick: u64,
+    round: u32,
+    watchdog: &WatchdogConfig,
+    #[cfg(test)] mut pending_messages: Option<&mut Vec<UpMsg>>,
+    #[cfg(not(test))] _pending_messages: Option<&mut Vec<UpMsg>>,
+) -> RoundOutcome {
     let wrap = |r: Result<TickEvidence, RuntimeError>| match r {
         Ok(ev) => RoundOutcome::Converged(Box::new(ev)),
         Err(e) => RoundOutcome::Failed(e),
@@ -180,9 +214,19 @@ pub(crate) fn converge_round(
         vec![None; n_stocks];
     let mut desk_serial_cursors = vec![0u64; n_stocks];
     while groups_left > 0 || desks_left > 0 {
-        let msg = match recv_deadline(up_rx, Phase::TickConverge, watchdog) {
-            Ok(m) => m,
-            Err(e) => return RoundOutcome::Failed(e),
+        #[cfg(test)]
+        let buffered = match pending_messages.as_mut() {
+            Some(pending) if !pending.is_empty() => Some(pending.remove(0)),
+            _ => None,
+        };
+        #[cfg(not(test))]
+        let buffered: Option<UpMsg> = None;
+        let msg = match buffered {
+            Some(message) => message,
+            None => match recv_deadline(up_rx, Phase::TickConverge, watchdog) {
+                Ok(m) => m,
+                Err(e) => return RoundOutcome::Failed(e),
+            },
         };
         match msg {
             UpMsg::GroupReport(r) => {
@@ -391,17 +435,7 @@ pub(crate) fn broadcast_start(
         super::protocol::RepurchaseEligibility,
     >,
 ) -> Result<Arc<TickSnapshot>, RuntimeError> {
-    let snapshot = Arc::new(TickSnapshot {
-        repurchase_eligibility,
-        tick,
-        market_minute: u32::try_from(calendar.before_projection().completed_shared_minute_count())
-            .map_err(|_| RuntimeError::ProtocolInvariant {
-                detail: "共享 before minute 超过 u32".to_owned(),
-            })?,
-        civil_date: calendar.day().day_model().current_date(),
-        calendar,
-        stocks: std::sync::Arc::new(stocks.to_vec()),
-    });
+    let snapshot = start_snapshot(tick, calendar, stocks, repurchase_eligibility)?;
     for tx in group_txs {
         #[cfg(all(test, libos_native))]
         crate::session::calendar_entry_cache_tests::record_entry_call(
@@ -416,6 +450,59 @@ pub(crate) fn broadcast_start(
         })?;
     }
     Ok(snapshot)
+}
+
+/// 仅测试：每个成功 send 后回调，用于在下一位参与者入队前等待完整处理回声。
+#[cfg(test)]
+pub(crate) fn broadcast_start_for_test(
+    group_txs: &[Sender<super::protocol::GroupIn>],
+    tick: u64,
+    calendar: Arc<super::MarketTickContext>,
+    stocks: &[super::protocol::StockPublic],
+    repurchase_eligibility: std::collections::BTreeMap<
+        crate::plans::PlanId,
+        super::protocol::RepurchaseEligibility,
+    >,
+    mut after_send: impl FnMut(super::GroupIdx) -> Result<(), RuntimeError>,
+) -> Result<Arc<TickSnapshot>, RuntimeError> {
+    let snapshot = start_snapshot(tick, calendar, stocks, repurchase_eligibility)?;
+    for (group, tx) in group_txs.iter().enumerate() {
+        #[cfg(all(test, libos_native))]
+        crate::session::calendar_entry_cache_tests::record_entry_call(
+            crate::session::calendar_entry_cache_tests::EntryCall::Start,
+        );
+        tx.send(super::protocol::GroupIn::Start {
+            tick,
+            snapshot: Arc::clone(&snapshot),
+        })
+        .map_err(|_| RuntimeError::SendFailed {
+            detail: format!("Start(tick={tick}) 广播失败（组已退出）"),
+        })?;
+        after_send(super::GroupIdx::from(group as u16))?;
+    }
+    Ok(snapshot)
+}
+
+fn start_snapshot(
+    tick: u64,
+    calendar: Arc<super::MarketTickContext>,
+    stocks: &[super::protocol::StockPublic],
+    repurchase_eligibility: std::collections::BTreeMap<
+        crate::plans::PlanId,
+        super::protocol::RepurchaseEligibility,
+    >,
+) -> Result<Arc<TickSnapshot>, RuntimeError> {
+    Ok(Arc::new(TickSnapshot {
+        repurchase_eligibility,
+        tick,
+        market_minute: u32::try_from(calendar.before_projection().completed_shared_minute_count())
+            .map_err(|_| RuntimeError::ProtocolInvariant {
+                detail: "共享 before minute 超过 u32".to_owned(),
+            })?,
+        civil_date: calendar.day().day_model().current_date(),
+        calendar,
+        stocks: std::sync::Arc::new(stocks.to_vec()),
+    }))
 }
 
 /// 广播 Continue（仅组；交易部经组的新一轮 Ops 感知轮次）。

@@ -4803,3 +4803,248 @@ fn d0_partial_account_install_failure_restores_mirrors_without_reverting_publish
         fatal
     );
 }
+
+// prepare_step 深克隆优化：以旧实现的确定性投影输出作为黄金锚，确保借用
+// 切片后事件、事实、个人确认、拒收路由与 seq 完全不变。
+fn clone_projection_accounts(session: &GameSession) -> (crate::AccountId, crate::AccountId) {
+    let seller = [crate::AccountId(1), crate::AccountId(2)]
+        .into_iter()
+        .find(|id| {
+            session
+                .account(*id)
+                .is_some_and(|a| a.sellable_qty(&crate::StockId(0)) >= 100)
+        })
+        .expect("至少一个 NPC 开局持有股 0");
+    let buyer = if seller == crate::AccountId(1) {
+        crate::AccountId(2)
+    } else {
+        crate::AccountId(1)
+    };
+    (buyer, seller)
+}
+
+fn clone_projection_inject_crossing(
+    driver: &mut RuntimeDriver,
+    buyer: crate::AccountId,
+    seller: crate::AccountId,
+) {
+    let upper: Vec<i64> = driver
+        .world_public_views()
+        .iter()
+        .map(|view| view.daily_upper_limit)
+        .collect();
+    let intents = [crate::orderbook::Side::Buy, crate::orderbook::Side::Sell]
+        .into_iter()
+        .map(|side| crate::session::ReceiptBearingIntent {
+            owner: if side == crate::orderbook::Side::Buy {
+                buyer
+            } else {
+                seller
+            },
+            intent: crate::Intent::PlaceLimit {
+                code: crate::StockId(0),
+                side,
+                price: crate::strategy::LimitPrice::Fixed(crate::money::Money::from_cents(1000)),
+                qty: 100,
+            },
+            account_ordinal: 0,
+            stock_ordinal: 0,
+        })
+        .collect::<Vec<_>>();
+    driver
+        .inject_player_intents(&intents, &upper)
+        .expect("注入交叉对手单");
+}
+
+fn clone_projection_hash(snapshot: &str) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for byte in snapshot.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+fn prepare_step_with_capture_body(source: &str) -> &str {
+    let function_start = source
+        .find("fn prepare_step_with_capture")
+        .expect("生产源码须包含 prepare_step_with_capture");
+    let signature = &source[function_start..];
+    let body_start = function_start
+        + signature
+            .find('{')
+            .expect("prepare_step_with_capture 签名须包含函数体");
+    let body = &source[body_start + 1..];
+    let mut depth = 1usize;
+    for (offset, ch) in body.char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &body[..offset];
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("prepare_step_with_capture 函数体缺少结束花括号");
+}
+
+fn check_prepare_step_body_for_tick_record_clones(body: &str) -> Result<(), String> {
+    let compact = body
+        .chars()
+        .filter(|ch| !ch.is_whitespace())
+        .collect::<String>();
+    let forbidden = [
+        "report_log.last().cloned()",
+        "desk_trades.clone()",
+        "desk_lifecycle.clone()",
+        "desk_auction.clone()",
+    ];
+    let violations = forbidden
+        .into_iter()
+        .filter(|pattern| compact.contains(pattern))
+        .collect::<Vec<_>>();
+    if violations.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "prepare_step_with_capture 不得重新引入 TickRecord 深克隆，发现：{}",
+            violations.join(", ")
+        ))
+    }
+}
+
+#[test]
+fn step_clone_source_guard_prevents_tick_record_regression() {
+    let source = include_str!("drive.rs");
+    let body = prepare_step_with_capture_body(source);
+    check_prepare_step_body_for_tick_record_clones(body)
+        .expect("生产 prepare_step_with_capture 不得克隆整条 TickRecord 或其重字段");
+}
+
+#[test]
+fn step_clone_source_guard_negative_control_rejects_legacy_tick_record_clone() {
+    let legacy = r#"
+fn prepare_step_with_capture(&mut self, session: &GameSession) -> Result<PreparedDriverStep, String> {
+    let fact_rec = self.world.report_log.last().cloned();
+    Ok(fact_rec)
+}
+"#;
+    let body = prepare_step_with_capture_body(legacy);
+    let error = check_prepare_step_body_for_tick_record_clones(body)
+        .expect_err("旧实现片段必须被源码守卫拒绝");
+    assert!(
+        error.contains("report_log.last().cloned()"),
+        "负控错误须指出旧实现的具体克隆表达式：{error}"
+    );
+}
+
+#[test]
+fn step_clone_projection_preserves_auction_lifecycle_and_receipts() {
+    let mut setup = setup_fixture();
+    setup.auction_ticks = 1;
+    let mut session = GameSession::new(setup, 21).expect("会话构造");
+    let (buyer, seller) = clone_projection_accounts(&session);
+    let mut driver = RuntimeDriver::from_session(&mut session).expect("驱动器构造");
+    driver.adopt_session_seq(&session);
+    clone_projection_inject_crossing(&mut driver, buyer, seller);
+    let upper: Vec<i64> = driver
+        .world_public_views()
+        .iter()
+        .map(|view| view.daily_upper_limit)
+        .collect();
+    driver
+        .inject_player_intents(
+            &[crate::session::ReceiptBearingIntent {
+                owner: crate::AccountId(0),
+                intent: crate::Intent::Cancel {
+                    code: crate::StockId(0),
+                    id: crate::orderbook::OrderId(999_999),
+                },
+                account_ordinal: 0,
+                stock_ordinal: 0,
+            }],
+            &upper,
+        )
+        .expect("注入不存在订单撤单");
+
+    let prepared = driver.prepare_step_for_test(&session).expect("竞价拍准备");
+    let rec = driver.world_report_log().last().expect("tick 记录");
+    assert!(!rec.desk_auction.is_empty(), "前置：竞价事实非空");
+    assert!(!rec.desk_lifecycle.is_empty(), "前置：生命周期事实非空");
+    assert!(
+        !rec.desk_receipts.is_empty() || !rec.group_rejections.is_empty(),
+        "前置：拒收事实非空"
+    );
+    let record_snapshot = format!(
+        "tick={} rounds={} trades={:?} lifecycle={:?} receipts={:?} group_rejections={:?} auction={:?}",
+        rec.tick,
+        rec.rounds,
+        rec.desk_trades,
+        rec.desk_lifecycle,
+        rec.desk_receipts,
+        rec.group_rejections,
+        rec.desk_auction,
+    );
+    let (retail, rejections) = driver.pending_retail_facts();
+    let personal = driver.take_pending_receipts();
+    let snapshot = format!(
+        "{record_snapshot} events={:?} seq={} buy_vwap={:?} touched={:?} retail={retail:?} rejections={rejections:?} personal={personal:?}",
+        prepared.events,
+        driver.next_seq(),
+        prepared.buy_vwap,
+        prepared.touched,
+    );
+    let actual = clone_projection_hash(&snapshot);
+    eprintln!("auction_projection_hash={actual:#018x}");
+    assert_eq!(
+        actual, 0x4f90a82b49ffbc00,
+        "竞价/生命周期/拒收投影须与旧实现逐字一致：{snapshot}"
+    );
+}
+
+#[test]
+fn step_clone_projection_preserves_trades_and_personal_confirmations() {
+    let mut setup = setup_fixture();
+    setup.auction_ticks = 0;
+    let mut session = GameSession::new(setup, 21).expect("会话构造");
+    let (buyer, seller) = clone_projection_accounts(&session);
+    let mut driver = RuntimeDriver::from_session(&mut session).expect("驱动器构造");
+    driver.adopt_session_seq(&session);
+    clone_projection_inject_crossing(&mut driver, buyer, seller);
+
+    let prepared = driver
+        .prepare_step_for_test(&session)
+        .expect("连续竞价拍准备");
+    let rec = driver.world_report_log().last().expect("tick 记录");
+    assert!(!rec.desk_trades.is_empty(), "前置：成交事实非空");
+    assert!(!rec.desk_lifecycle.is_empty(), "前置：生命周期事实非空");
+    let record_snapshot = format!(
+        "tick={} rounds={} trades={:?} lifecycle={:?} receipts={:?} group_rejections={:?} auction={:?}",
+        rec.tick,
+        rec.rounds,
+        rec.desk_trades,
+        rec.desk_lifecycle,
+        rec.desk_receipts,
+        rec.group_rejections,
+        rec.desk_auction,
+    );
+    let (retail, rejections) = driver.pending_retail_facts();
+    let personal = driver.take_pending_receipts();
+    assert_eq!(personal.len(), 2, "一笔成交须生成两条个人确认");
+    let snapshot = format!(
+        "{record_snapshot} events={:?} seq={} buy_vwap={:?} touched={:?} retail={retail:?} rejections={rejections:?} personal={personal:?}",
+        prepared.events,
+        driver.next_seq(),
+        prepared.buy_vwap,
+        prepared.touched,
+    );
+    let actual = clone_projection_hash(&snapshot);
+    eprintln!("trade_projection_hash={actual:#018x}");
+    assert_eq!(
+        actual, 0x867a0560512eadba,
+        "成交/个人确认投影须与旧实现逐字一致：{snapshot}"
+    );
+}
