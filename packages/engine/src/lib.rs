@@ -76,7 +76,9 @@ pub use compute::{
 };
 
 // 引擎内部沿用模块路径；宿主直接依赖 LibOS，不经引擎重导出底座 ABI。
-pub(crate) use libos::{clock, thread_facade};
+pub(crate) use libos::clock;
+#[cfg(feature = "verification-harness")]
+pub(crate) use libos::thread_facade;
 
 pub mod verification_evidence;
 

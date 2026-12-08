@@ -24,6 +24,14 @@ impl RuntimeDriver {
     }
 
     #[cfg(test)]
+    pub(crate) fn fail_company_approval_transport_for_test(&mut self) {
+        use crate::runtime::protocol::AdminPhase;
+
+        self.world
+            .arm_admin_send_fault_for_test(AdminPhase::Commit, 1);
+    }
+
+    #[cfg(test)]
     pub(crate) fn disconnect_company_approval_for_test(&mut self) {
         let (disconnected, receiver) = std::sync::mpsc::channel();
         drop(receiver);

@@ -190,12 +190,14 @@ fn assert_partial_start_keeps_the_committed_day_end(group_failure: bool) {
 
     // 真 Sender::send 断连；保留真实 Sender，终止协议须回收真实 worker。
     let error = if group_failure {
+        world.arm_partial_start_barrier_for_test(super::protocol::WorkerId::Group(0), 241);
         let (dead, receiver) = std::sync::mpsc::channel();
         drop(receiver);
         world.swap_group_sender_for_test(1, dead);
         let result = world.run_ticks(1);
         result.expect_err("第一组已收到 Start 后，第二组发送失败")
     } else {
+        world.arm_partial_start_barrier_for_test(super::protocol::WorkerId::Desk(0), 241);
         let (dead, receiver) = std::sync::mpsc::channel();
         drop(receiver);
         world.swap_desk_sender_for_test(1, dead);
@@ -293,21 +295,7 @@ fn partial_group_start_failure_closes_day_end_abort_and_stops_world() {
 
 #[test]
 fn partial_start_cleanup_joins_workers_before_resuming_the_original_panic() {
-    let mut spec = partial_drain_spec();
-    let script_for = std::mem::replace(
-        &mut spec.script_for,
-        Box::new(|_| Box::new(|_, _| TickPlan::default())),
-    );
-    spec.script_for = Box::new(move |group| {
-        let script = script_for(group);
-        Box::new(move |tick, round| {
-            let mut plan = script(tick, round);
-            if group == 0 && tick == 241 {
-                plan.panic_payload = Some("partial-start-original-panic".to_owned());
-            }
-            plan
-        })
-    });
+    let spec = partial_drain_spec();
     let calendar = crate::calendar::TradingCalendar::current_default_calendar()
         .expect("显式 raw Calendar 政策合法");
     let next_date = calendar
@@ -322,6 +310,10 @@ fn partial_start_cleanup_joins_workers_before_resuming_the_original_panic() {
     world.set_civil_date(next_date);
     let publication = world.publication();
     let published = publication.load();
+    world.set_start_cleanup_message_for_test(super::protocol::UpMsg::TaskDied {
+        who: super::protocol::WorkerId::Group(0),
+        payload: Box::new("partial-start-original-panic".to_owned()),
+    });
     let (dead, receiver) = std::sync::mpsc::channel();
     drop(receiver);
     world.swap_group_sender_for_test(1, dead);
