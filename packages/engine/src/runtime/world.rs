@@ -80,6 +80,8 @@ use super::desk::{desk_main, DeskFinalState, DeskSetup};
 use super::group::{group_main, GroupAccount, GroupFinalState, GroupScript};
 use super::protocol::DayEndDirective;
 use super::protocol::StockPublic;
+#[cfg(test)]
+use super::protocol::TickSnapshot;
 use super::protocol::{DeskMsg, GroupIn, RuntimeError, UpMsg, WorkerId};
 use super::type_aliases::{PlanFactory, RightsComputer};
 use super::watchdog::{recv_deadline, Phase, WatchdogConfig};
@@ -558,6 +560,8 @@ pub struct World {
     #[cfg(test)]
     pending_partial_start_messages_for_test: Vec<UpMsg>,
     #[cfg(test)]
+    last_start_snapshot_for_test: Option<Arc<TickSnapshot>>,
+    #[cfg(test)]
     fatal_cleanup_probe_for_test: Option<Box<dyn Fn(FatalCleanupPhaseForTest) + Send>>,
     watchdog: WatchdogConfig,
     validator: Validator,
@@ -570,9 +574,9 @@ pub struct World {
     dead_worker_results: Vec<(WorkerId, Result<(), RuntimeError>)>,
     dead_reason: Option<String>,
     /// 全股上一收束点公共态（决策观察基；DeskReport 安装更新）。
-    public_views: Vec<StockPublic>,
+    public_views: Arc<Vec<StockPublic>>,
     /// 成功日结的广播基撤销记录；下一真实 Start 关闭窗口，不参与 PublishedTick。
-    day_end_prior_public_views: Option<Vec<StockPublic>>,
+    day_end_prior_public_views: Option<Arc<Vec<StockPublic>>>,
     /// 公司域权益产出（日结注入）。
     rights_computer: Option<RightsComputer>,
     /// 每交易日 tick 数（日界判定）。
@@ -1077,8 +1081,12 @@ impl World {
             closing_auction_ticks,
             first_tick,
         ) == super::desk::DeskPhase::Continuous;
-        let public_views =
-            Self::initial_views(&stocks, history_len, cage_on, cage_applies_first_tick)?;
+        let public_views = Arc::new(Self::initial_views(
+            &stocks,
+            history_len,
+            cage_on,
+            cage_applies_first_tick,
+        )?);
         // 任何线程启动前校验完整组集合、唯一账户 writer 与所有 child 引用。
         let roster = root_projection
             .as_ref()
@@ -1557,6 +1565,8 @@ impl World {
             #[cfg(test)]
             pending_partial_start_messages_for_test: Vec::new(),
             #[cfg(test)]
+            last_start_snapshot_for_test: None,
+            #[cfg(test)]
             fatal_cleanup_probe_for_test: None,
             watchdog,
             validator: no_op_validator(),
@@ -2028,7 +2038,22 @@ impl World {
 
     /// 决策观察基读取（测试面）。
     pub fn public_views(&self) -> &[StockPublic] {
-        &self.public_views
+        self.public_views.as_slice()
+    }
+
+    #[cfg(test)]
+    pub fn public_views_arc_for_test(&self) -> Arc<Vec<StockPublic>> {
+        Arc::clone(&self.public_views)
+    }
+
+    #[cfg(test)]
+    pub fn day_end_prior_public_views_for_test(&self) -> Option<Arc<Vec<StockPublic>>> {
+        self.day_end_prior_public_views.clone()
+    }
+
+    #[cfg(test)]
+    pub fn last_start_snapshot_for_test(&self) -> Option<Arc<TickSnapshot>> {
+        self.last_start_snapshot_for_test.clone()
     }
 
     /// 测试控制面（Sol 整改注入通道）：显式强制到期指令下行（组 0——
@@ -3179,9 +3204,16 @@ impl World {
                 &self.public_views,
                 std::mem::take(&mut self.repurchase_eligibility),
             );
-            if let Err(error) = group_start_result {
-                return Err(self.stop_after_start_failure(tick, error));
+            let start_snapshot = match group_start_result {
+                Ok(snapshot) => snapshot,
+                Err(error) => return Err(self.stop_after_start_failure(tick, error)),
+            };
+            #[cfg(test)]
+            {
+                self.last_start_snapshot_for_test = Some(Arc::clone(&start_snapshot));
             }
+            #[cfg(not(test))]
+            let _ = start_snapshot;
             let mut rounds = 0u32;
             // Sol 三轮修复 1（Continue 丢早轮事实）：跨轮事实累积器——
             // Continue 链上每一轮的成交/生命周期/回执/组端拒绝/竞价
@@ -3822,9 +3854,8 @@ impl World {
     ) {
         // tick 成功转正：清除可能残留的全局中止标记（上一次 Abort 已回滚收敛）。
         self.abort.store(false, Ordering::SeqCst);
-        // Q1 分片组装（发布=提交=Abort 窗口关闭——C2）：公共态 move 进
-        // 广播基（public_views）的同时 clone 一份进 DeskShard（P1 v1
-        // 口径：clone 税由 J1 定标，可见再 Arc 化）；resting 计数自观察面。
+        // Q1 分片组装（发布=提交=Abort 窗口关闭——C2）：公共态物化为新 Arc，
+        // DeskShard 直接共享 desk 报告中的每股 Arc；旧广播基由读者继续持有。
         let resting_of = |stock: super::StockIdx| {
             evidence
                 .desk_resting
@@ -3837,14 +3868,12 @@ impl World {
         // 按股索引 move 重排（免逐股 clone）。
         let mut resting_facts = evidence.desk_resting_facts;
         let serial_cursors = evidence.desk_serial_cursors;
+        let mut next_views = self.public_views.as_ref().clone();
         let mut desk_shards: Vec<super::publication::DeskShard> =
             Vec::with_capacity(self.public_views.len());
         for (stock, view) in evidence.desk_views {
-            if let Some(slot) = self.public_views.get_mut(stock as usize) {
-                // 刀 2b：resting 条目已 Arc（desk 报告直通——免整 Vec
-                // 重建包装）；view Arc 直通分片；广播基保持值拷贝（组
-                // 决策输入 &[StockPublic] 切片形态——P1 的"可见再 Arc
-                // 化"面：发布分片与收束收集双 clone 退役）。
+            if let Some(slot) = next_views.get_mut(stock as usize) {
+                *slot = (*view).clone();
                 let facts_for_stock = match resting_facts.get_mut(stock as usize) {
                     Some(buffer) => std::sync::Arc::clone(buffer),
                     None => std::sync::Arc::new(Vec::new()),
@@ -3856,9 +3885,9 @@ impl World {
                     resting: facts_for_stock,
                     next_serial: serial_cursors.get(stock as usize).copied().unwrap_or(0),
                 });
-                *slot = (*view).clone();
             }
         }
+        self.public_views = Arc::new(next_views);
         // 收束到达序不定——发布分片按股序稳定排列（读者按下标=股消费）。
         desk_shards.sort_by_key(|shard| shard.stock);
         self.global.committed_tick = tick;
@@ -4599,8 +4628,10 @@ impl World {
             .collect::<Result<Vec<_>, _>>()?;
         // 所有 desk 完整、唯一且校验通过后一次安装；旧基准保留到下一 Start。
         // PublishedTick 仍是上一成功 tick 的完整读点，不混装日结账户/事实/行情。
-        self.day_end_prior_public_views =
-            Some(std::mem::replace(&mut self.public_views, next_views));
+        self.day_end_prior_public_views = Some(std::mem::replace(
+            &mut self.public_views,
+            Arc::new(next_views),
+        ));
         // 成功：候选不可变交出；下一 Start 隐式提交（Abort 窗口关闭）。
         self.last_day_end_candidate = Some(candidate);
         self.last_day_end_tick = Some(day_final_tick);

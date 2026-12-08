@@ -429,7 +429,7 @@ pub(crate) fn broadcast_start(
     group_txs: &[Sender<super::protocol::GroupIn>],
     tick: u64,
     calendar: Arc<super::MarketTickContext>,
-    stocks: &[super::protocol::StockPublic],
+    stocks: &Arc<Vec<super::protocol::StockPublic>>,
     repurchase_eligibility: std::collections::BTreeMap<
         crate::plans::PlanId,
         super::protocol::RepurchaseEligibility,
@@ -458,7 +458,7 @@ pub(crate) fn broadcast_start_for_test(
     group_txs: &[Sender<super::protocol::GroupIn>],
     tick: u64,
     calendar: Arc<super::MarketTickContext>,
-    stocks: &[super::protocol::StockPublic],
+    stocks: &Arc<Vec<super::protocol::StockPublic>>,
     repurchase_eligibility: std::collections::BTreeMap<
         crate::plans::PlanId,
         super::protocol::RepurchaseEligibility,
@@ -486,7 +486,7 @@ pub(crate) fn broadcast_start_for_test(
 fn start_snapshot(
     tick: u64,
     calendar: Arc<super::MarketTickContext>,
-    stocks: &[super::protocol::StockPublic],
+    stocks: &Arc<Vec<super::protocol::StockPublic>>,
     repurchase_eligibility: std::collections::BTreeMap<
         crate::plans::PlanId,
         super::protocol::RepurchaseEligibility,
@@ -501,7 +501,7 @@ fn start_snapshot(
             })?,
         civil_date: calendar.day().day_model().current_date(),
         calendar,
-        stocks: std::sync::Arc::new(stocks.to_vec()),
+        stocks: Arc::clone(stocks),
     }))
 }
 
@@ -522,6 +522,53 @@ pub(crate) fn broadcast_continue(
 
 #[cfg(test)]
 mod transport_layout_tests {
+    #[test]
+    fn start_snapshot_shares_the_world_public_view_allocation() {
+        use crate::runtime::protocol::StockPublic;
+        use std::sync::Arc;
+
+        let stocks = Arc::new(vec![StockPublic {
+            last_price: 1_000,
+            last_close: 1_000,
+            best_bid: None,
+            best_ask: None,
+            max_buy_price: 1_100,
+            daily_upper_limit: 1_100,
+            daily_lower_limit: 900,
+            min_sell_price: 900,
+            recent_prices: vec![1_000],
+            minute_closes: Vec::new(),
+            minute_bars: Arc::new(Vec::new()),
+            daily_bars: Vec::new(),
+            daily_active: None,
+            daily_active_turnover_cents: 0,
+            daily_active_trade_count: 0,
+            daily_total_completed: 0,
+            daily_total_traded: 0,
+            volume_today: 0,
+            relative_volume: 1.0,
+            order_book_imbalance: 0.0,
+            public_cutoff_serial: 0,
+            depth_bids: Vec::new(),
+            depth_asks: Vec::new(),
+        }]);
+        let calendar = crate::runtime::calendar_test_support::open_tick(
+            1,
+            240,
+            9,
+            3,
+            1,
+            crate::CivilDate::from_iso("2026-01-05").expect("fixture 日期合法"),
+        );
+        let snapshot =
+            crate::runtime::coordinator::start_snapshot(1, calendar, &stocks, Default::default())
+                .expect("Start snapshot 构造");
+        assert!(
+            Arc::ptr_eq(&snapshot.stocks, &stocks),
+            "Start snapshot 必须共享 World 广播基的 Vec 分配"
+        );
+    }
+
     #[test]
     fn round_outcome_envelope_stays_within_transport_budget() {
         let size = std::mem::size_of::<super::RoundOutcome>();

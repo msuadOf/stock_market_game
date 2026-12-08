@@ -176,8 +176,14 @@ fn assert_partial_start_keeps_the_committed_day_end(group_failure: bool) {
     let mut world = world_after_successful_day_end();
     let accounts = world.snapshot_accounts().expect("日结后的真实账户");
     assert!(accounts.iter().all(|(_, a)| a[0].frozen_today[1] == 0));
-    let next_views = world.public_views().to_vec();
+    let next_views = world.public_views_arc_for_test();
     assert_eq!(next_views[0].daily_upper_limit, 1_210);
+    assert!(!Arc::ptr_eq(
+        &next_views,
+        &world
+            .day_end_prior_public_views_for_test()
+            .expect("日结前视图仍在")
+    ));
     let publication = world.publication();
     let published = publication.load();
     let published_accounts: Vec<_> = published
@@ -214,9 +220,11 @@ fn assert_partial_start_keeps_the_committed_day_end(group_failure: bool) {
         abort.is_ok(),
         "过期日结撤销不得向已 Start 的参与者发送 tick240 AbortDayEnd"
     );
+    assert!(Arc::ptr_eq(&world.public_views_arc_for_test(), &next_views));
+    assert!(world.day_end_prior_public_views_for_test().is_none());
     assert_eq!(
         world.public_views(),
-        next_views,
+        next_views.as_slice(),
         "成功日结的新基准不得退回旧昨收"
     );
     assert_eq!(world.global.committed_tick, DAY_END_TICK);
@@ -635,7 +643,7 @@ fn failed_day_end_restores_desk_and_broadcast_before_retry() {
     )
     .expect("构造世界");
     world.run_ticks(2).expect("日终两拍收束");
-    let prior_views = world.public_views().to_vec();
+    let prior_views = world.public_views_arc_for_test();
     let prior_candles = world.take_candle_projection().expect("日结前 K 线");
     let prior_orders = world.collect_desk_resting().expect("日结前挂单");
     let prior_accounts = world.snapshot_accounts().expect("日结前账户");
@@ -647,7 +655,16 @@ fn failed_day_end_restores_desk_and_broadcast_before_retry() {
         error,
         super::protocol::RuntimeError::DayEndValidation { day: 0, .. }
     ));
-    assert_eq!(world.public_views(), prior_views, "失败不得半安装广播基");
+    assert!(Arc::ptr_eq(
+        &world.public_views_arc_for_test(),
+        &prior_views
+    ));
+    assert_eq!(
+        world.public_views(),
+        prior_views.as_slice(),
+        "失败不得半安装广播基"
+    );
+    assert!(world.day_end_prior_public_views_for_test().is_none());
     assert!(
         Arc::ptr_eq(&publication.load(), &prior_publication),
         "失败不发布混合交易日版本"
@@ -710,7 +727,7 @@ fn explicit_abort_day_end_restores_the_real_prior_then_retries() {
     )
     .expect("构造世界");
     world.run_ticks(2).expect("日终两拍收束");
-    let prior_views = world.public_views().to_vec();
+    let prior_views = world.public_views_arc_for_test();
     let prior_candles = world.take_candle_projection().expect("日结前 K 线");
     let prior_orders = world.collect_desk_resting().expect("日结前挂单");
     let prior_accounts = world.snapshot_accounts().expect("日结前账户");
@@ -719,6 +736,12 @@ fn explicit_abort_day_end_restores_the_real_prior_then_retries() {
     world
         .run_day_end_public()
         .expect("成功日结后仍在 Abort 窗口");
+    assert!(Arc::ptr_eq(
+        &world
+            .day_end_prior_public_views_for_test()
+            .expect("旧视图待撤销"),
+        &prior_views
+    ));
     assert!(
         Arc::ptr_eq(&publication.load(), &prior_publication),
         "日结成功也不单独发布混合账户/行情版本"
@@ -728,9 +751,14 @@ fn explicit_abort_day_end_restores_the_real_prior_then_retries() {
         Arc::ptr_eq(&publication.load(), &prior_publication),
         "Abort 不替换已发布内容或回退 generation"
     );
+    assert!(Arc::ptr_eq(
+        &world.public_views_arc_for_test(),
+        &prior_views
+    ));
+    assert!(world.day_end_prior_public_views_for_test().is_none());
     assert_eq!(
         world.public_views(),
-        prior_views,
+        prior_views.as_slice(),
         "显式 Abort 恢复真实 prior，而非已安装新基准"
     );
     assert!(world.last_day_end_candidate.is_none());
