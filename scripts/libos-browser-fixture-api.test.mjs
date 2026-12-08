@@ -86,6 +86,46 @@ it("join lifecycle 必须使用 R+C 执行器且禁止旧槽位 child 完成证�
   assert.match(contract, /incomplete/u);
 });
 
+it("full-host engine 必须按 primary transport 契约完成 handshake 配置", { timeout: 10000 }, async () => {
+  const engine = await readFile(path.join(fixture, "full-host-engine.ts"), "utf8");
+  assert.match(engine, /data\.type !== 'bindPrimaryTransport'/u);
+  assert.doesNotMatch(engine, /bindEngineTransport/u);
+  assert.match(engine, /createFacadePrimaryHandshake/u);
+  assert.match(engine, /role:'primary'/u);
+  assert.match(engine, /data\.dataPort\.addEventListener\(['"]message['"]/u);
+  assert.match(engine, /data\.type !== 'init'/u);
+  const setup = engine.indexOf("glue.facade_slot_init_for_setup(data.setup)");
+  const layout = engine.indexOf("glue.facade_slot_layout()");
+  const configure = engine.indexOf("await handshake.configure(");
+  assert.ok(setup >= 0, "dataPort init 必须把 setup 交给 facade_slot_init_for_setup");
+  assert.ok(layout > setup, "facade_slot_layout 必须在 setup 初始化后读取");
+  assert.ok(configure > layout, "handshake.configure 必须在 layout 读取后完成");
+  assert.match(engine, /await handshake\.configure\(\{module,memory,layout,diagnostics:false\}, waitAbort, waitDeath\)/u);
+});
+
+it("full-host Worker URL transform 必须保持 ?worker&url default 导出契约", { timeout: 10000 }, async () => {
+  const { fullHostFixturePlugin } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-transform.mjs");
+  const plugin = fullHostFixturePlugin("/repo");
+  assert.equal(plugin.name, "full-host-fixture");
+  assert.equal(plugin.enforce, "pre");
+  assert.equal(plugin.transform("", "/repo/apps/web/src/host/other-worker.ts?worker&url"), undefined);
+  const transformed = plugin.transform("", "/repo/apps/web/src/host/engine-control-worker.ts?worker&url");
+  assert.match(transformed, /full-host-control\.ts\?worker&url/u);
+  assert.match(transformed, /export default worker;/u);
+});
+
+it("full-host 关停预算与故障断言覆盖生产 6000ms 合同", { timeout: 10000 }, async () => {
+  const host = await readFile(path.join(fixture, "full-host.mjs"), "utf8");
+  const control = await readFile(path.join(fixture, "full-host-control.ts"), "utf8");
+  assert.deepEqual([...host.matchAll(/timeout: (\d+)/g)].map((match) => Number(match[1])), [8000, 8000]);
+  assert.match(host, /failure\?\.failure\.code, 'WASM_WORKER_DEATH'/u);
+  assert.match(host, /event\.type\s*===\s*['"]nativeError['"]\s*&&\s*event\.message\.includes\(\s*['"]WASM_PRIMARY_TOMBSTONE_PROBE['"]\s*\)/u);
+  assert.doesNotMatch(host, /event\.type\s*===\s*['"]nativeError['"]\s*&&\s*event\.message\.includes\(\s*['"]unreachable['"]\s*\)/u);
+  assert.match(host, /event\.release\.kind === 'unknown'/u);
+  assert.match(host, /typeof event\.filename === 'string'/u);
+  assert.match(control, /filename: event\.filename, lineno: event\.lineno, colno: event\.colno/u);
+});
+
 // WS1 把 reclaimer 线程名 engine-deferred-drop 改为 libos-deferred-drop（Rust 侧由
 // terminology_guard 强制，但该守卫只覆盖 packages/libos）；夹具与 perf 台账里的旧名
 // 会让浏览器合同把真实后台析构误判成"没有专属 Worker"。

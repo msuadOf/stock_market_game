@@ -28,8 +28,13 @@ manifest() {
   { printf '%s\0' Cargo.toml Cargo.lock rust-toolchain.toml; find .cargo packages/engine packages/libos apps/web-wasm apps/web/src scripts/wasm-panic agents/wasm-tombstone-followup/browser-fixture -type f ! -path '*/node_modules/*' ! -path '*/target/*' ! -path 'apps/web-wasm/wasm-pack-output/*' -print0; } | sort -z | xargs -0 sha256sum
 }
 manifest > "$work_dir/before.sha256"
-printf 'release verification-harness：CARGO_BUILD_JOBS=%s，共享 wall-clock deadline=300s\n' "$CARGO_BUILD_JOBS"
-wasm-pack build apps/web-wasm --target web --release --out-dir "$WASM_PKG" --features verification-harness &
+if [ "${WASM_PACK_NO_OPT:-}" = "1" ]; then
+  set -- --no-opt
+else
+  set --
+fi
+printf 'release verification-harness：CARGO_BUILD_JOBS=%s，wasm-pack no-opt=%s，共享 wall-clock deadline=300s\n' "$CARGO_BUILD_JOBS" "${1:-否}"
+wasm-pack build apps/web-wasm --target web --release --out-dir "$WASM_PKG" "$@" --features verification-harness &
 compile_pid=$!
 while kill -0 "$compile_pid" 2>/dev/null; do
   ps -eo pid,ppid,pgid,stat,pcpu,nlwp,comm >> "$work_dir/cpu.log"

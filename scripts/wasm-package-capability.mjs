@@ -51,6 +51,7 @@ export const WASM_RESTORE_REQUIRED_EXPORTS = Object.freeze([
   "market_runner_step_once",
   "market_runner_end_civil",
   "market_runner_observer_baseline",
+  "market_runner_flush_runtime_sync",
   "market_runner_control_signal",
   "market_runner_command_consumed",
   "shutdown_session",
@@ -62,8 +63,22 @@ const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const jsonBytes = (value) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8");
 const exactKeys = (value, keys) => value !== null && typeof value === "object" && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+const WASM_PACKAGE_MAIN_FILES = Object.freeze(["web_wasm_bg.wasm", "web_wasm.js", "web_wasm.d.ts"]);
 
 function fail(message) { throw new Error(`WASM package metadata invalid: ${message}`); }
+
+export function resolveWasmBuildConfig(command, environment = {}) {
+  const configured = (key, fallback) => {
+    if (command?.env !== null && typeof command?.env === "object" && Object.hasOwn(command.env, key)) return command.env[key];
+    if (environment !== null && typeof environment === "object" && Object.hasOwn(environment, key)) return environment[key];
+    return fallback;
+  };
+  const panic = configured("LIBOS_WASM_PANIC", "unwind");
+  const wasmPackNoOpt = configured("WASM_PACK_NO_OPT", null);
+  if (!["abort", "unwind"].includes(panic)) fail("LIBOS_WASM_PANIC must be abort or unwind");
+  if (wasmPackNoOpt !== null && typeof wasmPackNoOpt !== "string") fail("WASM_PACK_NO_OPT must be a string or null");
+  return { panic, wasmPackNoOpt };
+}
 
 export function isDefaultFeaturesRelease(command) {
   return command.args.includes("--release") && !command.args.some((arg) =>
@@ -161,6 +176,13 @@ export async function invalidateWasmPackageMetadata(outDir) {
   }
 }
 
+async function actualWasmPackageExports(wasm, glue, typescript) {
+  const rawExports = WebAssembly.Module.exports(new WebAssembly.Module(wasm))
+    .filter((entry) => entry.kind === "function").map((entry) => entry.name);
+  const glueSet = new Set(publicGlueFunctions(typescript ?? await loadTypeScript(), glue.toString("utf8")));
+  return rawExports.filter((name) => glueSet.has(name)).sort();
+}
+
 export async function produceWasmPackageMetadata({ root, outDir, command, sourceSnapshot }) {
   if (!path.isAbsolute(root) || !path.isAbsolute(outDir)) fail("root and outDir must be absolute paths");
   if (!Array.isArray(sourceSnapshot) || sourceSnapshot.length === 0) fail("missing pre-build Rust source snapshot");
@@ -173,11 +195,7 @@ export async function produceWasmPackageMetadata({ root, outDir, command, source
   const wasm = await readFile(path.join(outDir, "web_wasm_bg.wasm"));
   const glue = await readFile(path.join(outDir, "web_wasm.js"));
   if (wasm.length === 0 || glue.length === 0) fail("actual package WASM and glue must be non-empty regular files");
-  const rawExports = WebAssembly.Module.exports(new WebAssembly.Module(wasm))
-    .filter((entry) => entry.kind === "function").map((entry) => entry.name);
-  const glueExports = publicGlueFunctions(await loadTypeScript(), glue.toString("utf8"));
-  const glueSet = new Set(glueExports);
-  const exports = rawExports.filter((name) => glueSet.has(name)).sort();
+  const exports = await actualWasmPackageExports(wasm, glue);
   for (const required of WASM_RESTORE_REQUIRED_EXPORTS) if (!exports.includes(required)) fail(`actual WASM and glue lack required public function ${required}`);
   const sourceSha256 = wasmBuildSourceSha256(sourceSnapshot);
   const provenance = {
@@ -187,6 +205,7 @@ export async function produceWasmPackageMetadata({ root, outDir, command, source
     glueSha256: sha256(glue),
     profile: "release",
     toolchain: command.env.RUSTUP_TOOLCHAIN,
+    buildConfig: resolveWasmBuildConfig(command),
   };
   const provenanceBytes = jsonBytes(provenance);
   const capability = {
@@ -220,8 +239,11 @@ export function parseWasmPackageMetadata(provenanceBytes, capabilityBytes) {
     provenance = JSON.parse(provenanceRaw.toString("utf8"));
     capability = JSON.parse(capabilityRaw.toString("utf8"));
   } catch (error) { fail(`metadata JSON parsing failed: ${error.message}`); }
-  if (!exactKeys(provenance, ["kind", "sourceSha256", "wasmSha256", "glueSha256", "profile", "toolchain"])
-      || provenance.kind !== "wasm-build-provenance" || provenance.profile !== "release" || provenance.toolchain !== TOOLCHAIN) fail("provenance schema or build identity mismatch");
+  if (!exactKeys(provenance, ["kind", "sourceSha256", "wasmSha256", "glueSha256", "profile", "toolchain", "buildConfig"])
+      || provenance.kind !== "wasm-build-provenance" || provenance.profile !== "release" || provenance.toolchain !== TOOLCHAIN
+      || !exactKeys(provenance.buildConfig, ["panic", "wasmPackNoOpt"])
+      || !["abort", "unwind"].includes(provenance.buildConfig.panic)
+      || !(provenance.buildConfig.wasmPackNoOpt === null || typeof provenance.buildConfig.wasmPackNoOpt === "string")) fail("provenance schema or build identity mismatch");
   if (!exactKeys(capability, ["kind", "wasmSha256", "glueSha256", "sourceSha256", "buildManifestSha256", "exports"])
       || capability.kind !== "verified-package" || !Array.isArray(capability.exports)) fail("capability schema mismatch");
   const hex = /^[a-f0-9]{64}$/;
@@ -241,4 +263,134 @@ export function parseWasmPackageMetadata(provenanceBytes, capabilityBytes) {
 export async function readWasmPackageMetadata(packageDirectory) {
   const [provenanceBytes, capabilityBytes] = await Promise.all(WASM_PACKAGE_METADATA_FILENAMES.map((name) => readFile(path.join(packageDirectory, name))));
   return parseWasmPackageMetadata(provenanceBytes, capabilityBytes);
+}
+
+async function readReusablePackageFile(filename) {
+  let metadata;
+  try { metadata = await lstat(filename); } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined;
+    throw error;
+  }
+  if (!metadata.isFile() || metadata.isSymbolicLink()) return undefined;
+  try { return await readFile(filename); } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined;
+    throw error;
+  }
+}
+
+function tomlSection(text, sectionName) {
+  let current;
+  const values = new Map();
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/\s+#.*$/, "").trim();
+    if (line.length === 0) continue;
+    const header = line.match(/^\[([^\]]+)\]$/);
+    if (header !== null) { current = header[1].trim(); continue; }
+    if (current !== sectionName) continue;
+    const assignment = line.match(/^([A-Za-z0-9_.-]+)\s*=\s*(.+)$/);
+    if (assignment === null) continue;
+    const value = assignment[2].trim();
+    if (value.startsWith('"') && value.endsWith('"')) values.set(assignment[1], JSON.parse(value));
+    else if (value.startsWith("'") && value.endsWith("'")) values.set(assignment[1], value.slice(1, -1));
+    else values.set(assignment[1], value);
+  }
+  return values;
+}
+
+async function cargoPackageIdentity(root) {
+  const crateBytes = await readReusablePackageFile(path.join(root, "apps/web-wasm/Cargo.toml"));
+  if (crateBytes === undefined) fail("Cargo.toml is missing");
+  const crate = tomlSection(crateBytes.toString("utf8"), "package");
+  let version = crate.get("version");
+  if (version === "{ workspace = true }" || crate.get("version.workspace") === "true") {
+    const workspaceBytes = await readReusablePackageFile(path.join(root, "Cargo.toml"));
+    if (workspaceBytes === undefined) fail("workspace Cargo.toml is missing");
+    version = tomlSection(workspaceBytes.toString("utf8"), "workspace.package").get("version");
+  }
+  if (typeof crate.get("name") !== "string" || typeof version !== "string") fail("Cargo.toml package name/version is missing");
+  return { name: crate.get("name"), version };
+}
+
+function validatePackageJson(bytes, cargoPackage) {
+  let value;
+  try { value = JSON.parse(bytes.toString("utf8")); } catch (error) { fail(`package.json JSON parsing failed: ${error.message}`); }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) fail("package.json must be an object");
+  if (value.name !== cargoPackage.name || value.version !== cargoPackage.version) fail("package.json name/version does not match Cargo.toml");
+  if (value.type !== "module" || value.main !== "web_wasm.js" || value.types !== "web_wasm.d.ts") fail("package.json module entry points are invalid");
+  if (!Array.isArray(value.files) || WASM_PACKAGE_MAIN_FILES.some((name) => !value.files.includes(name))) fail("package.json files must include the three main artifacts");
+}
+
+function declarationExports(ts, bytes, filename) {
+  const source = bytes.toString("utf8");
+  if (source.trim().length === 0) fail(`${filename} is empty`);
+  const tree = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  if (tree.parseDiagnostics.length !== 0) fail(`${filename} AST parsing failed`);
+  const names = new Set();
+  const exported = (node) => node.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) === true;
+  for (const node of tree.statements) {
+    if (exported(node) && (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) && node.name !== undefined) names.add(node.name.text);
+    if (exported(node) && ts.isVariableStatement(node)) {
+      for (const declaration of node.declarationList.declarations) if (ts.isIdentifier(declaration.name)) names.add(declaration.name.text);
+    }
+    if (ts.isExportDeclaration(node) && node.exportClause !== undefined && ts.isNamedExports(node.exportClause)) {
+      for (const entry of node.exportClause.elements) names.add(entry.name.text);
+    }
+  }
+  return names;
+}
+
+export async function verifyReusableWasmPackage({ root, outDir, command, environment = process.env }) {
+  const miss = (reason) => ({ reused: false, reason });
+  if (command?.command !== "wasm-pack" || !isDefaultFeaturesRelease(command) || command.env?.RUSTUP_TOOLCHAIN !== TOOLCHAIN) {
+    return miss("WASM package reuse requires a default-feature release with the pinned nightly toolchain");
+  }
+  const requiredFiles = new Map([...WASM_PACKAGE_METADATA_FILENAMES, "package.json", ...WASM_PACKAGE_MAIN_FILES, "web_wasm_bg.wasm.d.ts", "LICENSE"]
+    .map((name) => [name, path.join(outDir, name)]));
+  const packageBytes = new Map();
+  for (const [name, filename] of requiredFiles) {
+    const bytes = await readReusablePackageFile(filename);
+    if (bytes === undefined) return miss(`WASM package is missing ${name}`);
+    packageBytes.set(name, bytes);
+  }
+  let metadata;
+  try {
+    metadata = parseWasmPackageMetadata(packageBytes.get(WASM_PACKAGE_METADATA_FILENAMES[0]), packageBytes.get(WASM_PACKAGE_METADATA_FILENAMES[1]));
+  } catch (error) { return miss(`WASM package metadata is invalid: ${error.message}`); }
+  let buildConfig;
+  try { buildConfig = resolveWasmBuildConfig(command, environment); } catch (error) { return miss(`WASM package build config is invalid: ${error.message}`); }
+  if (JSON.stringify(buildConfig) !== JSON.stringify(metadata.provenance.buildConfig)) return miss("WASM package build config drifted");
+  let sourceRows;
+  try { sourceRows = await captureWasmBuildSourceIdentity(root); } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return miss(`Rust source closure is missing: ${error.message}`);
+    throw error;
+  }
+  if (metadata.provenance.sourceSha256 !== wasmBuildSourceSha256(sourceRows)) return miss("Rust build source identity drifted");
+  const wasm = packageBytes.get("web_wasm_bg.wasm");
+  const glue = packageBytes.get("web_wasm.js");
+  if (wasm.length === 0 || glue.length === 0) return miss("WASM package contains empty WASM or glue");
+  if (sha256(wasm) !== metadata.provenance.wasmSha256 || sha256(wasm) !== metadata.capability.wasmSha256) return miss("WASM package WASM bytes drifted");
+  if (sha256(glue) !== metadata.provenance.glueSha256 || sha256(glue) !== metadata.capability.glueSha256) return miss("WASM package glue bytes drifted");
+  let actualExports;
+  const typescript = await loadTypeScript();
+  try { actualExports = await actualWasmPackageExports(wasm, glue, typescript); } catch (error) {
+    return miss(`WASM package exports cannot be verified: ${error.message}`);
+  }
+  if (JSON.stringify(actualExports) !== JSON.stringify(metadata.capability.exports)) return miss("WASM package exports drifted");
+  if (WASM_RESTORE_REQUIRED_EXPORTS.some((name) => !actualExports.includes(name))) return miss("WASM package lacks required public functions");
+  try {
+    const cargoPackage = await cargoPackageIdentity(root);
+    validatePackageJson(packageBytes.get("package.json"), cargoPackage);
+    for (const filename of ["web_wasm.d.ts", "web_wasm_bg.wasm.d.ts"]) {
+      const exportedNames = declarationExports(typescript, packageBytes.get(filename), filename);
+      const missing = metadata.capability.exports.filter((name) => !exportedNames.has(name));
+      if (missing.length > 0) return miss(`${filename} lacks capability exports: ${missing.join(", ")}`);
+    }
+  } catch (error) {
+    if (error.code !== undefined) throw error;
+    return miss(`WASM package manifest/declarations are invalid: ${error.message}`);
+  }
+  const rootLicense = await readReusablePackageFile(path.join(root, "LICENSE"));
+  if (rootLicense === undefined) return miss("WASM package is missing root LICENSE");
+  if (!rootLicense.equals(packageBytes.get("LICENSE"))) return miss("WASM package LICENSE bytes drifted");
+  return { reused: true };
 }
