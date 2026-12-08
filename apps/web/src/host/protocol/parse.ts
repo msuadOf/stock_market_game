@@ -3,7 +3,7 @@ import type { AuctionPoint } from "../../types/generated/AuctionPoint.ts";
 import type { ContinuousPoint } from "../../types/generated/ContinuousPoint.ts";
 import type { EntityTag } from "../../types/generated/EntityTag.ts";
 import type { EventStableKey } from "../../types/generated/EventStableKey.ts";
-import { exact, enumValue, field, mapEntries, normalizeSerdeValue, nullable, record, safeInteger, safeU8, safeU32, text, values } from "./guards.ts";
+import { exact, enumValue, field, isRecord, mapEntries, normalizeSerdeValue, nullable, type ProtocolRecord, record, safeInteger, safeU8, safeU32, text, values } from "./guards.ts";
 import { ProtocolError } from "./types.ts";
 import {
   type CodedSnapshot,
@@ -160,9 +160,92 @@ function payload(value: unknown, path: string): WireTickTimeseriesPayload {
   };
 }
 
+function serdeMapKey(value: unknown, path: string): string {
+  if (typeof value === "string") {
+    if (value.length === 0 || value === "__proto__" || value === "prototype" || value === "constructor") malformed(path, `${path} 包含非法 Map 键`);
+    return value;
+  }
+  if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
+  if (typeof value === "bigint") {
+    const normalized = Number(value);
+    if (Number.isSafeInteger(normalized)) return String(normalized);
+  }
+  return malformed(path, `${path} 包含非法 Map 键`);
+}
+
+/** 只在实际读取字段时转换 serde 值，避免为校验生成完整中间对象树。 */
+function serdeView(value: unknown, path: string): unknown {
+  if (typeof value === "bigint") {
+    const normalized = Number(value);
+    if (!Number.isSafeInteger(normalized)) malformed(path, `WASM 整数超出安全范围：${value}`);
+    return normalized;
+  }
+  if (Array.isArray(value)) {
+    const target = new Array<unknown>(value.length);
+    return new Proxy(target, {
+      ownKeys: () => Reflect.ownKeys(value),
+      getOwnPropertyDescriptor: (_target, key) => {
+        if (key === "length") return Reflect.getOwnPropertyDescriptor(target, key);
+        const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+        return descriptor === undefined ? undefined : { ...descriptor, configurable: true };
+      },
+      get: (_target, key, receiver) => {
+        if (key === "length") return target.length;
+        if (typeof key !== "string" || !/^(0|[1-9]\d*)$/.test(key)) return Reflect.get(target, key, receiver);
+        return serdeView(Reflect.get(value, key, receiver), `${path}[${key}]`);
+      },
+    });
+  }
+  if (value instanceof Map) {
+    const entries = new Map<string, unknown>();
+    const rawKeys = new Map<string, string>();
+    for (const [key, entry] of value) {
+      const normalized = serdeMapKey(key, path);
+      const original = `${typeof key}:${String(key)}`;
+      if (rawKeys.has(normalized)) malformed(path, `${path} 包含重复 Map 键`);
+      rawKeys.set(normalized, original);
+      entries.set(normalized, entry);
+    }
+    return new Proxy(Object.create(null) as ProtocolRecord, {
+      ownKeys: () => [...entries.keys()],
+      getOwnPropertyDescriptor: (_target, key) => typeof key === "string" && entries.has(key)
+        ? { configurable: true, enumerable: true, value: entries.get(key), writable: false }
+        : undefined,
+      get: (_target, key) => typeof key === "string" && entries.has(key) ? serdeView(entries.get(key), `${path}.${key}`) : undefined,
+      getPrototypeOf: () => null,
+    });
+  }
+  if (isRecord(value)) {
+    const target = Object.create(null) as ProtocolRecord;
+    return new Proxy(target, {
+      ownKeys() {
+        for (const key of Reflect.ownKeys(value)) {
+          if (typeof key === "string" && (key.length === 0 || key === "__proto__" || key === "prototype" || key === "constructor")) {
+            malformed(path, `${path} 包含非法 Map 键`);
+          }
+        }
+        return Reflect.ownKeys(value);
+      },
+      getOwnPropertyDescriptor: (_target, key) => {
+        const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+        return descriptor === undefined ? undefined : { ...descriptor, configurable: true };
+      },
+      get: (_target, key, receiver) => {
+        if (typeof key !== "string" || !Object.hasOwn(value, key)) return Reflect.get(value, key, receiver);
+        return serdeView(Reflect.get(value, key, receiver), `${path}.${key}`);
+      },
+      getPrototypeOf: () => Reflect.getPrototypeOf(value),
+    });
+  }
+  return value;
+}
+
 /** 原始（数值 StockId 键）快照解析：仅供 parseEngineUpdate 组装原始 EngineUpdate 使用。 */
 export function parseSnapshotRaw(value: unknown, path = "Snapshot"): WireSnapshot {
-  const source = record(normalizeSerdeValue(value, path), path);
+  return parseSnapshotSource(record(normalizeSerdeValue(value, path), path), path);
+}
+
+function parseSnapshotSource(source: ProtocolRecord, path: string): WireSnapshot {
   exact(source, ["seq", "tick", "day", "phase", "mirror_origin", "markets", "accounts", "daily_candles", "active_daily_candles"], path);
   const snapshot: WireSnapshot = {
     seq: safeInteger(field(source, "seq", path), `${path}.seq`),
@@ -179,9 +262,14 @@ export function parseSnapshotRaw(value: unknown, path = "Snapshot"): WireSnapsho
   return snapshot;
 }
 
-/** 基线快照摄入：解析原始数值形态后立即翻译为代码串键（ADR 0041）。 */
+/** 基线快照摄入：直接解析 serde 原始值后立即翻译为代码串键（ADR 0041）。 */
 export function parseProtocolSnapshot(value: unknown, path: string, identity: CatalogResolver): CodedSnapshot {
-  const snapshot = translateSnapshot(parseSnapshotRaw(value, path), path, identity);
+  return parseProtocolSnapshotSerde(value, path, identity);
+}
+
+/** 宿主 baseline 融合入口：复用原始快照校验与翻译，不生成 normalize 中间树。 */
+export function parseProtocolSnapshotSerde(value: unknown, path: string, identity: CatalogResolver): CodedSnapshot {
+  const snapshot = translateSnapshot(parseSnapshotSource(record(serdeView(value, path), path), path), path, identity);
   for (const [accountId, account] of Object.entries(snapshot.accounts)) {
     for (const code of Object.keys(account.positions)) {
       if (!Object.hasOwn(snapshot.markets, code)) {

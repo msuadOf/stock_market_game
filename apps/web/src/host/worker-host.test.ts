@@ -387,7 +387,7 @@ test("Given a restore response from the old request generation, when read, then 
 
 test("Given a refresh request, when the worker reads its live session, then it returns that authoritative snapshot", async () => {
   const worker = new FakeWorker();
-  const restoredSnapshot = { seq: 8, tick: 8, day: 1, phase: "Continuous", mirror_origin: mirrorOrigin(8), markets: {}, accounts: {}, daily_candles: {}, active_daily_candles: {} };
+  const restoredSnapshot = new Map<string, unknown>(Object.entries({ seq: 8n, tick: 8n, day: 1n, phase: "Continuous", mirror_origin: mirrorOrigin(8), markets: new Map(), accounts: new Map(), daily_candles: new Map(), active_daily_candles: new Map() }));
   const pending = refreshWorkerBaseline(new WorkerRequestScope(worker), 12, 4);
   worker.emit({ ...catalogWorkerFixture(restoredSnapshot), type: "refreshed", civilDate: "2030-01-01", requestId: 12, generation: 4, snapshot: restoredSnapshot });
   const baseline = await pending;
