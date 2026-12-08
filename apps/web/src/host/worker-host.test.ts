@@ -418,6 +418,52 @@ test("Given a paused Worker, the correlated single-step response exposes its com
   assert.deepEqual(worker.sent, [{ type: "stepOnce", requestId: 10, generation: 3 }]);
 });
 
+test("Given a stepped diagnostic, when read, then the callback receives workerStepNs without changing the tick", async () => {
+  const worker = new FakeWorker();
+  const diagnostics: number[] = [];
+  const pending = stepWorkerOnce(new WorkerRequestScope(worker), 10, 3, (value) => { diagnostics.push(value); });
+  worker.emit({ type: "stepped", requestId: 10, generation: 3, tick: 8, workerStepNs: 123 });
+  assert.equal(await pending, 8);
+  assert.deepEqual(diagnostics, [123]);
+});
+
+test("Given an old stepped response, when read, then missing workerStepNs remains compatible", async () => {
+  const worker = new FakeWorker();
+  let called = false;
+  const pending = stepWorkerOnce(new WorkerRequestScope(worker), 10, 3, () => { called = true; });
+  worker.emit({ type: "stepped", requestId: 10, generation: 3, tick: 8 });
+  assert.equal(await pending, 8);
+  assert.equal(called, false);
+});
+
+test("Given an invalid workerStepNs, when read, then the response is rejected before diagnostics", async () => {
+  for (const workerStepNs of [-1, 1.5, NaN, Infinity, "1"]) {
+    const worker = new FakeWorker();
+    let called = false;
+    const pending = stepWorkerOnce(new WorkerRequestScope(worker), 10, 3, () => { called = true; });
+    worker.emit({ type: "stepped", requestId: 10, generation: 3, tick: 8, workerStepNs });
+    await assert.rejects(pending, /workerStepNs/);
+    assert.equal(called, false);
+  }
+});
+
+test("Given a throwing diagnostics callback, when read, then the tick is unchanged and the failure is reported", async () => {
+  const worker = new FakeWorker();
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "reportError");
+  const reported: unknown[] = [];
+  Object.defineProperty(globalThis, "reportError", { configurable: true, value: (error: unknown) => { reported.push(error); } });
+  try {
+    const pending = stepWorkerOnce(new WorkerRequestScope(worker), 10, 3, () => { throw new Error("diagnostic sink failed"); });
+    worker.emit({ type: "stepped", requestId: 10, generation: 3, tick: 8, workerStepNs: 123 });
+    assert.equal(await pending, 8);
+    assert.equal(reported.length, 1);
+    assert.match(String(reported[0]), /诊断回调失败/);
+  } finally {
+    if (previous === undefined) Reflect.deleteProperty(globalThis, "reportError");
+    else Object.defineProperty(globalThis, "reportError", previous);
+  }
+});
+
 test("Given production or a missing injected capability, Worker E2E stepping is rejected", () => {
   assert.throws(() => assertWorkerE2EStepAllowed(false, true), /E2E 构建/);
   assert.throws(() => assertWorkerE2EStepAllowed(true, false), /未注入/);

@@ -334,6 +334,50 @@ struct WorkerBaseline {
     failure: Option<HostFailure>,
 }
 
+fn capture_worker_baseline(
+    handle: u32,
+    session: &ProtocolSession,
+    operation: &'static str,
+    snapshot_override: Option<engine::Snapshot>,
+) -> Result<WorkerBaseline, JsValue> {
+    let failure = with_drive(handle, |drive| Ok(drive.pacing.latest_failure().cloned()))?;
+    let captured = match engine::session::baseline::CapturedBaseline::capture(
+        session,
+        Some(engine::AccountId(0)),
+        failure,
+    ) {
+        Ok(captured) => captured,
+        Err(source) => {
+            let failure = HostFailure::catalog(&source, operation, "session.authority.baseline")
+                .at_session(session);
+            with_drive(handle, |drive| {
+                publish_authority_failure(session, drive, failure.clone())
+            })?;
+            return Err(super::step_update_error_to_js(
+                super::StepUpdateError::Fatal(Box::new(failure)),
+            ));
+        }
+    };
+    if captured.discovered_failure {
+        if let Some(failure) = captured.failure.clone() {
+            with_drive(handle, |drive| {
+                publish_authority_failure(session, drive, failure)
+            })?;
+        }
+    }
+    let publication_ordinal = market_runner_publication_ordinal(handle)?;
+    Ok(WorkerBaseline {
+        snapshot: snapshot_override.unwrap_or(captured.snapshot),
+        working_orders: captured.working_orders,
+        publication_ordinal,
+        latest_checkpoint: captured.latest_checkpoint,
+        stock_catalog: captured.stock_catalog,
+        company_catalog: captured.company_catalog,
+        civil_date: captured.civil_date.to_iso(),
+        failure: with_drive(handle, |drive| Ok(drive.pacing.latest_failure().cloned()))?,
+    })
+}
+
 #[wasm_bindgen]
 pub fn market_runner_observer_baseline(handle: u32) -> Result<JsValue, JsValue> {
     REGISTRY.with(|registry| {
@@ -342,44 +386,67 @@ pub fn market_runner_observer_baseline(handle: u32) -> Result<JsValue, JsValue> 
             .sessions
             .get(&handle)
             .ok_or_else(|| error("未知的市场推进会话"))?;
-        let failure = with_drive(handle, |drive| Ok(drive.pacing.latest_failure().cloned()))?;
-        let captured = match engine::session::baseline::CapturedBaseline::capture(
-            session,
-            Some(engine::AccountId(0)),
-            failure,
-        ) {
-            Ok(captured) => captured,
-            Err(source) => {
-                let failure =
-                    HostFailure::catalog(&source, "observerBaseline", "session.authority.baseline")
-                        .at_session(session);
-                with_drive(handle, |drive| {
-                    publish_authority_failure(session, drive, failure.clone())
-                })?;
-                return Err(super::step_update_error_to_js(
-                    super::StepUpdateError::Fatal(Box::new(failure)),
-                ));
-            }
-        };
-        if captured.discovered_failure {
-            if let Some(failure) = captured.failure.clone() {
-                with_drive(handle, |drive| {
-                    publish_authority_failure(session, drive, failure)
-                })?;
-            }
-        }
-        let publication_ordinal = market_runner_publication_ordinal(handle)?;
-        to_js(&WorkerBaseline {
-            snapshot: captured.snapshot,
-            working_orders: captured.working_orders,
-            publication_ordinal,
-            latest_checkpoint: captured.latest_checkpoint,
-            stock_catalog: captured.stock_catalog,
-            company_catalog: captured.company_catalog,
-            civil_date: captured.civil_date.to_iso(),
-            failure: with_drive(handle, |drive| Ok(drive.pacing.latest_failure().cloned()))?,
-        })
+        let baseline = capture_worker_baseline(handle, session, "observerBaseline", None)?;
+        to_js(&baseline)
     })
+}
+
+enum RuntimeFlushError {
+    Session(engine::SessionError),
+    Binding(JsValue),
+}
+
+impl std::fmt::Debug for RuntimeFlushError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Session(source) => write!(formatter, "{source:?}"),
+            Self::Binding(_) => formatter.write_str("WASM binding failure"),
+        }
+    }
+}
+
+impl From<JsValue> for RuntimeFlushError {
+    fn from(source: JsValue) -> Self {
+        Self::Binding(source)
+    }
+}
+
+fn runtime_flush_baseline(handle: u32) -> Result<WorkerBaseline, RuntimeFlushError> {
+    REGISTRY.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let session = registry
+            .sessions
+            .get_mut(&handle)
+            .ok_or_else(|| error("未知的市场推进会话"))?;
+        let snapshot = DRIVES.with(|drives| -> Result<_, RuntimeFlushError> {
+            let mut drives = drives.borrow_mut();
+            let drive = drives
+                .get_mut(&handle)
+                .ok_or_else(|| error("未知的市场推进会话"))?;
+            let outcome = authority::manual_flush(&mut DriverPort { session, drive });
+            if let Some(failure) = outcome.failure {
+                publish_authority_failure(session, drive, failure)
+                    .map_err(RuntimeFlushError::Binding)?;
+            }
+            outcome.result.map_err(RuntimeFlushError::Session)
+        })?;
+        capture_worker_baseline(handle, session, "flushRuntimeSync", Some(snapshot))
+            .map_err(RuntimeFlushError::Binding)
+    })
+}
+
+#[wasm_bindgen]
+pub fn market_runner_flush_runtime_sync(handle: u32) -> Result<JsValue, JsValue> {
+    let baseline = runtime_flush_baseline(handle).map_err(|source| match source {
+        RuntimeFlushError::Session(engine::SessionError::Step(fatal)) => {
+            super::step_update_error_to_js(super::StepUpdateError::Fatal(Box::new(
+                HostFailure::step(fatal),
+            )))
+        }
+        RuntimeFlushError::Session(other) => error(&other.to_string()),
+        RuntimeFlushError::Binding(source) => source,
+    })?;
+    to_js(&baseline)
 }
 
 fn with_drive<T>(
@@ -1130,6 +1197,91 @@ mod manual_step_tests {
 
         REGISTRY.with(|registry| registry.borrow_mut().remove(handle).unwrap());
         OUTBOUND.lock().unwrap().as_mut().unwrap().remove(&handle);
+    }
+}
+
+#[cfg(test)]
+mod runtime_flush_tests {
+    use super::*;
+
+    fn enabled_session() -> u32 {
+        let mut setup =
+            crate::session_fixture::civil_setup(engine::CivilDate::from_iso("2030-01-02").unwrap());
+        setup.runtime_sync_policy = engine::RuntimeSyncPolicy::OnDemand;
+        let handle = REGISTRY.with(|registry| registry.borrow_mut().create(setup, 17).unwrap());
+        market_runner_enable(handle).unwrap();
+        handle
+    }
+
+    fn remove_session(handle: u32) {
+        REGISTRY.with(|registry| registry.borrow_mut().remove(handle).unwrap());
+        OUTBOUND.lock().unwrap().as_mut().unwrap().remove(&handle);
+    }
+
+    #[test]
+    fn active_drive_flush_returns_complete_baseline_without_advancing_or_publishing() {
+        let handle = enabled_session();
+        market_runner_step_once(handle).unwrap();
+        market_runner_set_running(handle, true).unwrap();
+        let before = REGISTRY.with(|registry| {
+            let registry = registry.borrow();
+            let session = registry.sessions.get(&handle).unwrap();
+            (session.tick(), session.seq())
+        });
+        let ordinal = market_runner_publication_ordinal(handle).unwrap();
+
+        let baseline = runtime_flush_baseline(handle).unwrap();
+
+        assert_eq!((baseline.snapshot.tick, baseline.snapshot.seq), before);
+        assert_eq!(baseline.publication_ordinal, ordinal);
+        assert_eq!(baseline.civil_date, "2030-01-02");
+        assert!(baseline.working_orders.is_empty());
+        assert!(baseline.latest_checkpoint.is_none());
+        assert!(!baseline.stock_catalog.is_empty());
+        assert!(!baseline.company_catalog.is_empty());
+        assert!(baseline.failure.is_none());
+        assert!(require_compatibility_entry(handle).is_err());
+        assert_eq!(market_runner_publication_ordinal(handle).unwrap(), ordinal);
+        assert_eq!(
+            REGISTRY.with(|registry| {
+                let registry = registry.borrow();
+                let session = registry.sessions.get(&handle).unwrap();
+                (session.tick(), session.seq())
+            }),
+            before
+        );
+        remove_session(handle);
+    }
+
+    #[test]
+    fn active_drive_flush_rejects_shared_terminal_without_new_publication() {
+        let handle = enabled_session();
+        market_runner_step_once(handle).unwrap();
+        let ordinal = market_runner_publication_ordinal(handle).unwrap();
+        REGISTRY.with(|registry| {
+            let registry = registry.borrow();
+            let session = registry.sessions.get(&handle).unwrap();
+            assert!(report_operation_failure(
+                handle,
+                session,
+                HostFailure::step(engine::session::StepFatal::InvariantViolation {
+                    location: "runtime_flush.test".into(),
+                    description: "terminal fixture".into(),
+                }),
+            )
+            .unwrap());
+        });
+
+        assert!(runtime_flush_baseline(handle).is_err());
+        assert_eq!(market_runner_publication_ordinal(handle).unwrap(), ordinal);
+
+        DRIVES.with(|drives| {
+            let drives = drives.borrow();
+            let drive = drives.get(&handle).unwrap();
+            assert_eq!(drive.pacing.fatal_failure().unwrap().code, "STEP_FATAL");
+            assert!(drive.terminal.get().is_some());
+        });
+        remove_session(handle);
     }
 }
 

@@ -158,10 +158,37 @@ export async function requestWorkerIntradayAverageCurve(requests: WorkerRequestS
   return normalizeIntradayAverageCurveResult(response.results, normalized.samples.length, normalized.samples);
 }
 
-export async function stepWorkerOnce(requests: WorkerRequestScope, requestId: number, currentGeneration: number): Promise<number> {
+type WorkerStepDiagnostics = (workerStepNs: number) => void;
+
+function reportStepDiagnosticsFailure(error: unknown): void {
+  const reporter = Reflect.get(globalThis, "reportError");
+  const failure = new Error("Worker 单步诊断回调失败", { cause: error });
+  if (typeof reporter === "function") {
+    try { Reflect.apply(reporter, globalThis, [failure]); }
+    catch (reportingError) {
+      queueMicrotask(() => { throw new AggregateError([failure, reportingError], "Worker 单步诊断故障报告失败"); });
+    }
+  } else queueMicrotask(() => { throw failure; });
+}
+
+export async function stepWorkerOnce(
+  requests: WorkerRequestScope,
+  requestId: number,
+  currentGeneration: number,
+  onDiagnostics?: WorkerStepDiagnostics,
+): Promise<number> {
   const response = await requests.request({ type: "stepOnce", requestId, generation: currentGeneration }, "stepped");
   if (!Number.isSafeInteger(response.tick) || Number(response.tick) < 0) {
     throw new Error("Worker 单步响应的 tick 无效");
+  }
+  if (response.workerStepNs !== undefined) {
+    if (!Number.isSafeInteger(response.workerStepNs) || Number(response.workerStepNs) < 0) {
+      throw new Error("Worker 单步响应的 workerStepNs 无效");
+    }
+    if (onDiagnostics !== undefined) {
+      try { onDiagnostics(Number(response.workerStepNs)); }
+      catch (error) { reportStepDiagnosticsFailure(error); }
+    }
   }
   return Number(response.tick);
 }
@@ -208,7 +235,7 @@ export function workerPausePreferenceRequest(
 }
 
 export interface WorkerE2EHost {
-  stepOnceForE2E(): Promise<number>;
+  stepOnceForE2E(onDiagnostics?: WorkerStepDiagnostics): Promise<number>;
   endCivilForE2E(): Promise<void>;
   authorityContractForE2E(): Promise<readonly unknown[]>;
   authorityContractExtensionForE2E(id: string): Promise<unknown>;
@@ -1191,10 +1218,10 @@ export function createWorkerHost(
             });
           } finally { restoringGeneration = null; }
         },
-        async stepOnceForE2E() {
+        async stepOnceForE2E(onDiagnostics?: WorkerStepDiagnostics) {
           requireWritableAuthority();
           assertWorkerE2EStepAllowed(import.meta.env.MODE === "e2e", options.enableE2EStepping === true);
-          return currentResult(() => stepWorkerOnce(requests, requests.nextRequestId(), currentGeneration));
+          return currentResult(() => stepWorkerOnce(requests, requests.nextRequestId(), currentGeneration, onDiagnostics));
         },
         async endCivilForE2E() {
           requireWritableAuthority();

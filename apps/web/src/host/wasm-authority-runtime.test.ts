@@ -24,6 +24,7 @@ function fixture() {
     market_runner_step_once: (handle) => controls.push(`step:${handle}`),
     market_runner_end_civil: (handle) => controls.push(`civil:${handle}`),
     market_runner_observer_baseline: () => ({}),
+    market_runner_flush_runtime_sync: () => ({}),
     market_runner_control_signal: () => 4,
     market_runner_command_consumed: (handle) => controls.push(`admitted:${handle}`),
   };
