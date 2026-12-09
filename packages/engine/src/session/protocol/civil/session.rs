@@ -626,48 +626,48 @@ impl ProtocolSession {
         self.state.game.require_healthy()?;
         #[cfg(test)]
         let malformed = std::mem::take(&mut self.malformed_civil);
-        // 只有 civil publication 构建完整收盘数组；外层 checkpoint 仍共享既有历史。
-        let intraday = self
+        // Phase A 只借用 retained Arc；所有校验、投影与存档构造失败都不物化 history。
+        let settled_phase = self
             .state
-            .intraday
-            .iter()
-            .map(|frame| frame.as_ref().clone())
-            .collect::<Vec<_>>();
-        let settled_phase = self.state.game.validate_civil_intraday(&intraday)?;
+            .game
+            .validate_civil_intraday_refs(self.state.intraday.iter().map(Arc::as_ref))?;
         let seq_from = self.state.game.seq();
         let mut cursor = self.state.fact_cursor.clone();
         cursor.begin_tick(self.state.game.tick());
-        let (update, save) =
+        let (prepared, cursor, save) =
             self.state
                 .game
                 .with_prepared_civil_day_classified(|candidate, report| {
-                    let update = candidate.project_civil_update(
-                        intraday,
+                    let prepared = candidate.project_civil_update_metadata(
                         settled_phase,
                         seq_from,
                         report,
                         &cursor,
                     )?;
                     #[cfg(test)]
-                    let update = {
-                        let mut update = update;
+                    let prepared = {
+                        let mut prepared = prepared;
                         if malformed {
-                            update.seq_to += 1;
+                            prepared.update.seq_to += 1;
                         }
-                        update
+                        prepared
                     };
-                    update.validate().map_err(protocol_fatal)?;
+                    prepared
+                        .update
+                        .validate_with_intraday(self.state.intraday.iter().map(Arc::as_ref))
+                        .map_err(protocol_fatal)?;
                     cursor
-                        .record_committed_facts(&update.facts)
+                        .record_committed_facts(&prepared.update.facts)
                         .map_err(protocol_fatal)?;
                     let mut projection = candidate.save_committed_projection()?;
                     projection.session_event_index = cursor.session_index();
                     let save = Arc::new(projection);
-                    Ok((update, save))
+                    Ok((prepared, cursor, save))
                 })?;
-        // authority 已一次安装；此后仅移交同版已验证输出，不再有可失败投影。
+        // Phase A 全部成功后才消费 history；finish 只移交数据，不再执行 Result 操作。
+        let intraday = std::mem::take(&mut self.state.intraday).into_arc_values();
+        let update = prepared.finish(intraday);
         self.state.install_fact_cursor(cursor);
-        self.state.intraday = AppendOnlyHistory::default();
         self.state.committed_runtime = None;
         {
             let mut pending = self.state.pending_save_candidates.borrow_mut();
@@ -1831,6 +1831,100 @@ mod rollback_tests {
             serde_json::to_value(restored.save().unwrap()).unwrap(),
             serde_json::to_value(second_saved).unwrap()
         );
+    }
+
+    #[test]
+    fn civil_failed_phases_do_not_materialize_history_and_can_retry() {
+        #[cfg(all(test, libos_native))]
+        if crate::runtime::step_runtime_enabled() {
+            ProtocolSession::run_serial_checkpoint_probe_for_test();
+        }
+        use crate::session::protocol::take_frame_clones_for_test;
+        let mut setup = crate::session::protocol::civil::publication_tests::setup();
+        setup.start_date = crate::CivilDate::from_iso("2030-01-02").unwrap();
+        setup.ticks_per_day = 8;
+        let mut session = ProtocolSession::new(setup, 87).unwrap();
+        for _ in 0..8 {
+            session.step_frame().unwrap();
+        }
+        let pointers: Vec<_> = session.state.intraday.iter().map(Arc::as_ptr).collect();
+        let cursor = session.state.fact_cursor.clone();
+        let runtime = session
+            .state
+            .committed_runtime
+            .as_ref()
+            .map(|runtime| runtime.test_projection());
+        let published = session
+            .state
+            .published_runtime
+            .borrow()
+            .as_ref()
+            .map(|runtime| runtime.test_projection());
+        let frozen = serde_json::to_value(&session.state.day_end_save).unwrap();
+        let pending =
+            serde_json::to_value(&*session.state.pending_save_candidates.borrow()).unwrap();
+        let saved_slot = session.state.game.save().unwrap();
+        let saved = serde_json::to_value(&saved_slot).unwrap();
+        #[cfg(all(test, libos_native))]
+        let native_baseline = crate::runtime::step_runtime_enabled()
+            .then(|| NativePublicationBaseline::capture(&session));
+        session.malformed_civil = true;
+        take_frame_clones_for_test();
+        let error = session.end_civil_day_update().unwrap_err();
+        assert_eq!(take_frame_clones_for_test(), (0, 0));
+        assert_eq!(session.state.intraday.len(), pointers.len());
+        assert!(session
+            .state
+            .intraday
+            .iter()
+            .zip(&pointers)
+            .all(|(frame, pointer)| Arc::as_ptr(frame) == *pointer));
+        #[cfg(all(test, libos_native))]
+        if let Some(baseline) = native_baseline {
+            let SessionError::Step(fatal) = error else {
+                panic!("预期 publication 首错：{error:?}")
+            };
+            baseline.assert_terminal(&mut session, fatal);
+            return;
+        }
+        assert_eq!(session.state.fact_cursor, cursor);
+        assert_eq!(
+            session
+                .state
+                .committed_runtime
+                .as_ref()
+                .map(|runtime| runtime.test_projection()),
+            runtime
+        );
+        assert_eq!(
+            session
+                .state
+                .published_runtime
+                .borrow()
+                .as_ref()
+                .map(|runtime| runtime.test_projection()),
+            published
+        );
+        assert_eq!(
+            serde_json::to_value(&session.state.day_end_save).unwrap(),
+            frozen
+        );
+        assert_eq!(
+            serde_json::to_value(&*session.state.pending_save_candidates.borrow()).unwrap(),
+            pending
+        );
+        assert_eq!(
+            serde_json::to_value(
+                session
+                    .state
+                    .game
+                    .save_projection(saved_slot.runtime_state.clone())
+            )
+            .unwrap(),
+            saved
+        );
+        let update = session.end_civil_day_update().unwrap();
+        assert_eq!(update.refresh.intraday.len(), pointers.len());
     }
 
     #[test]

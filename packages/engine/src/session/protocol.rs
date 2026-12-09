@@ -210,15 +210,17 @@ impl TickFrame {
     }
 }
 
-/// market/Civil 共用借用校验，不为检查连续性构造临时 TickBatch 或复制事实记录。
-pub fn validate_frames(frames: &[TickFrame]) -> Result<&TickFrame, ProtocolError> {
-    let last = frames.last().ok_or(ProtocolError::EmptyBatch)?;
-    for frame in frames {
+pub(crate) fn validate_frame_refs<'a>(
+    frames: impl Iterator<Item = &'a TickFrame>,
+) -> Result<(usize, &'a TickFrame, &'a TickFrame), ProtocolError> {
+    let frames: Vec<_> = frames.collect();
+    let first = *frames.first().ok_or(ProtocolError::EmptyBatch)?;
+    for frame in &frames {
         frame.validate()?;
     }
     for adjacent in frames.windows(2) {
-        let previous = &adjacent[0];
-        let next = &adjacent[1];
+        let previous = adjacent[0];
+        let next = adjacent[1];
         if previous.tick.checked_add(1) != Some(next.tick) {
             return Err(ProtocolError::TickContinuity { tick: next.tick });
         }
@@ -229,7 +231,12 @@ pub fn validate_frames(frames: &[TickFrame]) -> Result<&TickFrame, ProtocolError
             });
         }
     }
-    Ok(last)
+    Ok((frames.len(), first, *frames.last().expect("非空帧集")))
+}
+
+/// market/Civil 共用借用校验，不为检查连续性构造临时 TickBatch 或复制事实记录。
+pub fn validate_frames(frames: &[TickFrame]) -> Result<&TickFrame, ProtocolError> {
+    validate_frame_refs(frames.iter()).map(|(_, _, last)| last)
 }
 
 impl TickBatch {
@@ -254,5 +261,43 @@ impl TickBatch {
             delta.validate()?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod frame_ref_tests {
+    use super::*;
+
+    fn frame(tick: u64, seq_from: u64, seq_to: u64) -> TickFrame {
+        TickFrame {
+            tick,
+            facts: Vec::new(),
+            timeseries_payload: TickTimeseriesPayload::default(),
+            seq_from,
+            seq_to,
+        }
+    }
+
+    #[test]
+    fn borrowed_validation_returns_len_first_and_last() {
+        let frames = [frame(1, 0, 0), frame(2, 0, 0), frame(3, 0, 0)];
+        let (len, first, last) = validate_frame_refs(frames.iter()).unwrap();
+        assert_eq!((len, first.tick, last.tick), (3, 1, 3));
+    }
+
+    #[test]
+    fn borrowed_validation_rejects_empty_tick_gap_and_sequence_gap() {
+        assert!(matches!(
+            validate_frame_refs(std::iter::empty()),
+            Err(ProtocolError::EmptyBatch)
+        ));
+        assert!(matches!(
+            validate_frame_refs([frame(1, 0, 0), frame(3, 0, 0)].iter()),
+            Err(ProtocolError::TickContinuity { tick: 3 })
+        ));
+        assert!(matches!(
+            validate_frame_refs([frame(1, 0, 0), frame(2, 1, 1)].iter()),
+            Err(ProtocolError::SequenceCoverage { from: 0, to: 1 })
+        ));
     }
 }
