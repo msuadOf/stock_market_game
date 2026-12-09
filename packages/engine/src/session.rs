@@ -4799,24 +4799,12 @@ impl GameSession {
             // 也保留已耗序号）：旧簿 book_next_sequence（旧管线/restore
             // 载入）、desk 镜像 next_serial（runtime 权威）、会话级
             // 缓存 runtime_desk_serial_cursors（镜像瞬态缺席的兜底）。
-            book_next_sequences: {
-                let mut out: std::collections::BTreeMap<StockId, u64> = self
-                    .state
-                    .markets
-                    .iter()
-                    .map(|(code, market)| (*code, market.book_next_sequence()))
-                    .collect();
-                for (code, mirror) in &self.state.desk_book_mirror {
-                    let slot = out.entry(*code).or_insert(0);
-                    *slot = (*slot).max(mirror.next_serial);
-                }
-                for (idx, cursor) in self.state.runtime_desk_serial_cursors.iter().enumerate() {
-                    let code = StockId(idx as u32);
-                    let slot = out.entry(code).or_insert(0);
-                    *slot = (*slot).max(*cursor);
-                }
-                out
-            },
+            book_next_sequences: self
+                .state
+                .markets
+                .keys()
+                .map(|code| (*code, self.runtime_book_next_sequence(code)))
+                .collect(),
             filled_orders: self
                 .state
                 .markets

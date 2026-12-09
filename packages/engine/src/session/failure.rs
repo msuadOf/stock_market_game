@@ -1198,6 +1198,27 @@ impl GameSession {
         Ok(Some(floor))
     }
 
+    /// 单股有效 book 游标：旧簿、desk 镜像与会话级只增缓存取最大值。
+    pub(crate) fn runtime_book_next_sequence(&self, code: &crate::StockId) -> u64 {
+        let legacy = self
+            .state
+            .markets
+            .get(code)
+            .map_or(0, |market| market.book_next_sequence());
+        let mirror = self
+            .state
+            .desk_book_mirror
+            .get(code)
+            .map_or(0, |mirror| mirror.next_serial);
+        let cached = self
+            .state
+            .runtime_desk_serial_cursors
+            .get(code.0 as usize)
+            .copied()
+            .unwrap_or(0);
+        legacy.max(mirror).max(cached)
+    }
+
     pub fn runtime_book_next_sequences(&self) -> Vec<u64> {
         let n = self
             .state
@@ -1206,23 +1227,9 @@ impl GameSession {
             .map(|code| code.0 as usize + 1)
             .max()
             .unwrap_or(0);
-        let mut out = vec![0u64; n];
-        for (code, market) in &self.state.markets {
-            let idx = code.0 as usize;
-            out[idx] = out[idx].max(market.book_next_sequence());
-        }
-        for (code, mirror) in &self.state.desk_book_mirror {
-            let idx = code.0 as usize;
-            if idx < n {
-                out[idx] = out[idx].max(mirror.next_serial);
-            }
-        }
-        for (idx, cursor) in self.state.runtime_desk_serial_cursors.iter().enumerate() {
-            if idx < n {
-                out[idx] = out[idx].max(*cursor);
-            }
-        }
-        out
+        (0..n)
+            .map(|idx| self.runtime_book_next_sequence(&crate::StockId(idx as u32)))
+            .collect()
     }
 
     pub fn runtime_resting_orders_snapshot(

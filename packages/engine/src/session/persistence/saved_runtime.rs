@@ -267,11 +267,10 @@ pub fn validate_runtime_state(
         return Err(SessionError::InvalidSave(ValidationFault::bare(2290)));
     }
     for (code, cutoff) in &state.book_public_cutoff_sequences {
-        let market = &session.state.markets[code];
-        // D5 attention：runtime 形态（desk 簿权威——restore 时 session 簿
-        // 空、next_sequence=0）——截点不与本簿序对拍（desk 恢复域接管）；
+        let next_sequence = session.runtime_book_next_sequence(code);
+        // 与 save_projection 同源：runtime 形态按 desk 有效游标校验；
         // 相位面（连续/盘前=0 截点）仍按 session 相位判。
-        if (market.book_next_sequence() > 0 && *cutoff > market.book_next_sequence())
+        if (next_sequence > 0 && *cutoff > next_sequence)
             || (matches!(
                 session.phase(),
                 TradingPhase::Continuous | TradingPhase::PreOpen
@@ -279,7 +278,7 @@ pub fn validate_runtime_state(
         {
             return Err(SessionError::InvalidSave(ValidationFault::new(
                 2291,
-                vec![u64::from(code.0), *cutoff, market.book_next_sequence()],
+                vec![u64::from(code.0), *cutoff, next_sequence],
             )));
         }
     }

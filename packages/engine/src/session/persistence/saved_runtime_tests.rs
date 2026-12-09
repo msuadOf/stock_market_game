@@ -12,6 +12,149 @@ fn session_with_runtime_state() -> GameSession {
     GameSession::new(setup, 42).expect("runtime_state fixture 必须有效")
 }
 
+fn desk_mirror_session() -> (GameSession, StockId, SavedRuntimeState) {
+    let mut session = session_with_runtime_state();
+    let code = StockId(0);
+    session.state.setup.closing_auction_ticks = 1;
+    session.state.tick = 99;
+    assert_eq!(session.phase(), TradingPhase::ClosingAuction);
+    session
+        .state
+        .markets
+        .get_mut(&code)
+        .unwrap()
+        .restore_resting_orders(&[], 360)
+        .unwrap();
+    let mut state = capture_runtime_state(&session).unwrap();
+    state.book_public_cutoff_sequences.insert(code, 792);
+    session.state.desk_book_mirror.insert(
+        code,
+        std::sync::Arc::new(DeskBookMirror {
+            orders: Vec::new(),
+            next_serial: 792,
+            public_cutoff_serial: 792,
+            last_price: session.state.markets[&code].last_price(),
+        }),
+    );
+    (session, code, state)
+}
+
+#[test]
+fn runtime_cutoff_uses_desk_serial_instead_of_legacy_book_cursor() {
+    let (session, code, state) = desk_mirror_session();
+
+    validate_runtime_state(&session, &state).expect("desk cutoff 792 不得超过旧簿 cursor 360");
+    assert_eq!(state.book_public_cutoff_sequences[&code], 792);
+    assert_eq!(session.state.markets[&code].book_next_sequence(), 360);
+}
+
+#[test]
+fn runtime_cutoff_above_desk_serial_reports_fault2291_with_desk_cursor() {
+    let (session, code, mut state) = desk_mirror_session();
+    state.book_public_cutoff_sequences.insert(code, 793);
+
+    let error = validate_runtime_state(&session, &state).unwrap_err();
+    assert!(matches!(error, SessionError::InvalidSave(fault)
+        if fault.code == 2291 && fault.context == vec![u64::from(code.0), 793, 792]));
+}
+
+#[test]
+fn runtime_cutoff_nonzero_remains_invalid_in_continuous_and_preopen() {
+    for (auction_ticks, tick, expected_phase) in [
+        (0, 0, TradingPhase::Continuous),
+        (3, 2, TradingPhase::PreOpen),
+    ] {
+        let mut session = session_with_runtime_state();
+        session.state.setup.auction_ticks = auction_ticks;
+        let code = StockId(0);
+        session.state.tick = 99;
+        session
+            .state
+            .markets
+            .get_mut(&code)
+            .unwrap()
+            .restore_resting_orders(&[], 360)
+            .unwrap();
+        let mut state = capture_runtime_state(&session).unwrap();
+        state.book_public_cutoff_sequences.insert(code, 792);
+        session.state.desk_book_mirror.insert(
+            code,
+            std::sync::Arc::new(DeskBookMirror {
+                orders: Vec::new(),
+                next_serial: 792,
+                public_cutoff_serial: 792,
+                last_price: session.state.markets[&code].last_price(),
+            }),
+        );
+        state.book_public_cutoff_sequences.insert(code, 1);
+        session.state.tick = tick;
+        assert_eq!(session.phase(), expected_phase);
+
+        let error = validate_runtime_state(&session, &state).unwrap_err();
+        assert!(matches!(error, SessionError::InvalidSave(fault)
+            if fault.code == 2291 && fault.context == vec![u64::from(code.0), 1, 792]));
+    }
+}
+
+#[test]
+fn restored_second_day_desk_serial_survives_day_end_save_candidate() {
+    if !crate::runtime::step_runtime_enabled() {
+        return;
+    }
+    let mut setup = super::super::npc_working_quote_tests::quote_setup(0);
+    setup.npcs.inst_count = 0;
+    setup.npcs.retail_count = 0;
+    setup.closing_auction_ticks = 1;
+    let mut session = GameSession::new(setup, 42).unwrap();
+    let code = StockId(0);
+    session
+        .enqueue_player_intent(
+            AccountId(0),
+            Intent::PlaceLimit {
+                code,
+                side: Side::Buy,
+                price: LimitPrice::Fixed(Money::from_cents(1_000)),
+                qty: 100,
+            },
+        )
+        .unwrap();
+    for _ in 0..session.state.setup.ticks_per_day {
+        session.step().unwrap();
+    }
+    let first_day = session.save().unwrap();
+    let first_serial = first_day.book_next_sequences[&code];
+    let mut restored = GameSession::restore(&first_day).unwrap();
+    restored.end_civil_day().unwrap();
+    restored
+        .enqueue_player_intent(
+            AccountId(0),
+            Intent::PlaceLimit {
+                code,
+                side: Side::Buy,
+                price: LimitPrice::Fixed(Money::from_cents(1_000)),
+                qty: 100,
+            },
+        )
+        .unwrap();
+    restored.step().unwrap();
+    assert!(restored.state.desk_book_mirror[&code].next_serial > first_serial);
+    for _ in 1..restored.state.setup.ticks_per_day - 1 {
+        restored.step().unwrap();
+    }
+    assert_eq!(restored.phase(), TradingPhase::ClosingAuction);
+    let second_day = restored
+        .save()
+        .expect("第二日日结候选必须使用 desk 有效游标校验");
+    assert!(second_day.book_next_sequences[&code] > first_serial);
+    let cutoff = second_day.runtime_state.book_public_cutoff_sequences[&code];
+    assert!(
+        cutoff > first_serial,
+        "第二日日结候选必须保留非零 desk 截点"
+    );
+    assert!(restored.state.markets[&code].book_next_sequence() < cutoff);
+    assert!(cutoff <= second_day.book_next_sequences[&code]);
+}
+
 #[test]
 fn restore_keeps_cognitive_profiles_independent_from_execution_styles() {
     let mut setup = super::super::npc_working_quote_tests::quote_setup(0);
