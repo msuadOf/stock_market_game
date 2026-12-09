@@ -126,6 +126,69 @@ it("full-host 关停预算与故障断言覆盖生产 6000ms 合同", { timeout:
   assert.match(control, /filename: event\.filename, lineno: event\.lineno, colno: event\.colno/u);
 });
 
+it("serde engine 必须按产品 primary 顺序初始化并等待页面命令", { timeout: 10000 }, async () => {
+  const source = await readFile(path.join(fixture, "serde-engine.ts"), "utf8");
+  const engine = source.slice(source.indexOf('async function initialize'));
+  const ordered = [
+    "createFacadeSharedMemory(",
+    "handshake.registerMemory(memory)",
+    "bindFacadeThreadEnvironment(",
+    "instantiateFacadeModule(glue,module,memory)",
+    "glue.wasm_tombstone_init_primary()",
+    "handshake.registerDeath(primary)",
+    "glue.init_wasm_wait(",
+    "glue.facade_slot_init_for_setup(init.setup)",
+    "glue.facade_slot_layout()",
+    "installFacadeSlotLayout(layout)",
+    "await handshake.configure(",
+  ];
+  let previous = -1;
+  for (const token of ordered) {
+    const index = engine.indexOf(token);
+    assert.ok(index > previous, `serde 初始化步骤缺失或顺序错误：${token}`);
+    previous = index;
+  }
+  assert.match(engine, /handshake\.assertPoolConfigured\(\)/u);
+  assert.match(engine, /serde\.js_serde_wasm_test_count\(\)/u);
+  assert.match(engine, /serde\.js_serde_wasm_test_name\(position\)/u);
+  assert.match(engine, /serde\.js_serde_wasm_test_name\(testIndex\)/u);
+  assert.match(engine, /serde\.run_js_serde_wasm_test\(testIndex\)/u);
+  assert.doesNotMatch(engine, /verification_tombstone_primary_panic/u);
+});
+
+it("serde 清单必须拒绝零测试、重复、缺失与未知测试", { timeout: 10000 }, async () => {
+  const { validateSerdeInventory, SERDE_TEST_NAMES } = await import("../agents/wasm-tombstone-followup/browser-fixture/serde-contract.mjs");
+  assert.equal(SERDE_TEST_NAMES.length, 7);
+  assert.deepEqual(validateSerdeInventory(7, SERDE_TEST_NAMES), SERDE_TEST_NAMES);
+  assert.throws(() => validateSerdeInventory(0, []), /零测试/u);
+  assert.throws(() => validateSerdeInventory(7, [...SERDE_TEST_NAMES.slice(0, 6), SERDE_TEST_NAMES[0]]), /重复/u);
+  assert.throws(() => validateSerdeInventory(6, SERDE_TEST_NAMES.slice(0, 6)), /缺失/u);
+  assert.throws(() => validateSerdeInventory(8, [...SERDE_TEST_NAMES, "unexpected"]), /未知/u);
+});
+
+it("serde 运行器必须逐页执行清单并在正常 final release 后收尾", { timeout: 10000 }, async () => {
+  const host = await readFile(path.join(fixture, "serde-browser.mjs"), "utf8");
+  const page = await readFile(path.join(fixture, "serde.ts"), "utf8");
+  const control = await readFile(path.join(fixture, "serde-control.ts"), "utf8");
+  assert.match(host, /chromium\.launch\(\{ headless: true \}\)/u);
+  assert.match(host, /crossOriginIsolated/u);
+  assert.match(host, /validateSerdeInventory\(/u);
+  assert.match(host, /new Promise\(\(_, reject\) => \{ timer = setTimeout\(\(\) => reject\(new Error\(`\$\{label\} 超过 8000ms`\)\), 8000\)/u);
+  assert.match(host, /await runPage\('run', index\)/u);
+  assert.match(host, /assert\.deepEqual\(tests\.map\(test => test\.name\), SERDE_TEST_NAMES/u);
+  assert.match(page, /new Worker\(new URL\('\.\/serde-control\.ts'/u);
+  assert.match(page, /new MessageChannel\(\)/u);
+  assert.match(page, /type: 'beginShutdown'/u);
+  assert.match(page, /type: 'shutdown'/u);
+  assert.match(page, /release\?\.kind !== 'released'/u);
+  assert.match(page, /growthStopped !== true/u);
+  assert.match(page, /referencesDropped !== true/u);
+  assert.match(control, /createEngineControlOwner\(/u);
+  assert.match(control, /new URL\('\.\/serde-engine\.ts'/u);
+  assert.match(control, /new URL\('\.\/child\.ts'/u);
+  assert.doesNotMatch(control, /full-host-engine\.ts/u);
+});
+
 // WS1 把 reclaimer 线程名 engine-deferred-drop 改为 libos-deferred-drop（Rust 侧由
 // terminology_guard 强制，但该守卫只覆盖 packages/libos）；夹具与 perf 台账里的旧名
 // 会让浏览器合同把真实后台析构误判成"没有专属 Worker"。

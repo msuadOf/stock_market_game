@@ -198,7 +198,9 @@ struct JsSerializer {
 impl JsSerializer {
     fn new() -> Self {
         Self {
-            serializer: serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true),
+            serializer: serde_wasm_bindgen::Serializer::new()
+                .serialize_missing_as_null(true)
+                .serialize_large_number_types_as_bigints(true),
         }
     }
 }
@@ -226,18 +228,51 @@ impl Serializer for JsSerializer {
     delegate_scalar!(serialize_i8, i8);
     delegate_scalar!(serialize_i16, i16);
     delegate_scalar!(serialize_i32, i32);
-    delegate_scalar!(serialize_i64, i64);
-    delegate_scalar!(serialize_i128, i128);
     delegate_scalar!(serialize_u8, u8);
     delegate_scalar!(serialize_u16, u16);
     delegate_scalar!(serialize_u32, u32);
-    delegate_scalar!(serialize_u64, u64);
-    delegate_scalar!(serialize_u128, u128);
     delegate_scalar!(serialize_f32, f32);
     delegate_scalar!(serialize_f64, f64);
     delegate_scalar!(serialize_char, char);
     delegate_scalar!(serialize_str, &str);
     delegate_scalar!(serialize_bytes, &[u8]);
+
+    // BigInt 开关按类型生效；JS safe integer 仍须显式输出为 number。
+    fn serialize_i64(self, value: i64) -> Result<Self::Ok, Self::Error> {
+        const MAX_SAFE: i64 = (1i64 << 53) - 1;
+        if (-MAX_SAFE..=MAX_SAFE).contains(&value) {
+            self.serializer.serialize_f64(value as f64)
+        } else {
+            self.serializer.serialize_i64(value)
+        }
+    }
+
+    fn serialize_u64(self, value: u64) -> Result<Self::Ok, Self::Error> {
+        const MAX_SAFE: u64 = (1u64 << 53) - 1;
+        if value <= MAX_SAFE {
+            self.serializer.serialize_f64(value as f64)
+        } else {
+            self.serializer.serialize_u64(value)
+        }
+    }
+
+    fn serialize_i128(self, value: i128) -> Result<Self::Ok, Self::Error> {
+        const MAX_SAFE: i128 = (1i128 << 53) - 1;
+        if (-MAX_SAFE..=MAX_SAFE).contains(&value) {
+            self.serializer.serialize_f64(value as f64)
+        } else {
+            self.serializer.serialize_i128(value)
+        }
+    }
+
+    fn serialize_u128(self, value: u128) -> Result<Self::Ok, Self::Error> {
+        const MAX_SAFE: u128 = (1u128 << 53) - 1;
+        if value <= MAX_SAFE {
+            self.serializer.serialize_f64(value as f64)
+        } else {
+            self.serializer.serialize_u128(value)
+        }
+    }
 
     fn serialize_none(self) -> Result<Self::Ok, Self::Error> {
         self.serializer.serialize_none()
@@ -544,6 +579,23 @@ mod tests {
     }
 
     #[test]
+    fn browser_test_exports_require_opt_in_feature() {
+        let source = include_str!("js_serde.rs");
+        assert!(source.contains(
+            "#[cfg(all(target_arch = \"wasm32\", any(test, feature = \"serde-browser-tests\")))]\nmod wasm_tests"
+        ));
+        for name in [
+            "js_serde_wasm_test_count",
+            "js_serde_wasm_test_name",
+            "run_js_serde_wasm_test",
+        ] {
+            assert!(source.contains(&format!(
+                "#[cfg(feature = \"serde-browser-tests\")]\n    #[wasm_bindgen]\n    pub fn {name}"
+            )));
+        }
+    }
+
+    #[test]
     fn js_serde_key_serializer_uses_canonical_decimal_for_integer_keys() {
         assert_eq!(key(&StockId(0)).unwrap(), "0");
         assert_eq!(key(&StockId(1)).unwrap(), "1");
@@ -635,13 +687,16 @@ mod tests {
     }
 }
 
-#[cfg(all(test, target_arch = "wasm32"))]
+#[cfg(all(target_arch = "wasm32", any(test, feature = "serde-browser-tests")))]
 mod wasm_tests {
     use super::*;
     use engine::{AccountId, Money, StockId};
     use js_sys::{Object, Reflect};
     use std::collections::BTreeMap;
+    #[cfg(feature = "serde-browser-tests")]
+    use wasm_bindgen::prelude::wasm_bindgen;
     use wasm_bindgen::JsValue;
+    #[cfg(test)]
     use wasm_bindgen_test::wasm_bindgen_test;
 
     #[derive(Serialize)]
@@ -662,7 +717,7 @@ mod wasm_tests {
         assert!(JsValue::from(Object::get_prototype_of(value)).is_null());
     }
 
-    #[wasm_bindgen_test]
+    #[cfg_attr(test, wasm_bindgen_test)]
     fn js_serde_empty_and_nested_maps_are_plain_objects() {
         let empty = BTreeMap::<StockId, Money>::new();
         let value = to_js(&empty).unwrap();
@@ -690,7 +745,7 @@ mod wasm_tests {
         assert_plain_object(&inner);
     }
 
-    #[wasm_bindgen_test]
+    #[cfg_attr(test, wasm_bindgen_test)]
     fn js_serde_map_keys_are_canonical_and_lossless() {
         let stocks = BTreeMap::from([
             (StockId(0), Money::ZERO),
@@ -712,7 +767,7 @@ mod wasm_tests {
         }
     }
 
-    #[wasm_bindgen_test]
+    #[cfg_attr(test, wasm_bindgen_test)]
     fn js_serde_dangerous_string_keys_are_own_data_properties() {
         let value = to_js(&BTreeMap::from([
             ("__proto__".to_string(), 1u32),
@@ -730,7 +785,7 @@ mod wasm_tests {
         }
     }
 
-    #[wasm_bindgen_test]
+    #[cfg_attr(test, wasm_bindgen_test)]
     fn js_serde_deep_struct_vec_tuple_and_enum_maps_are_intercepted() {
         assert_eq!(to_js(&DeepEnum::Unit).unwrap(), JsValue::from_str("Unit"));
         let newtype = to_js(&DeepEnum::Newtype(BTreeMap::from([(
@@ -789,7 +844,7 @@ mod wasm_tests {
         assert_plain_object(&Reflect::get(&js, &JsValue::from(0)).unwrap());
     }
 
-    #[wasm_bindgen_test]
+    #[cfg_attr(test, wasm_bindgen_test)]
     fn js_serde_missing_as_null_and_money_strings_are_preserved() {
         let value = to_js(&(None::<u32>, Money::from_cents(-9), AccountId(u64::MAX))).unwrap();
         assert!(Reflect::get(&value, &JsValue::from(0)).unwrap().is_null());
@@ -803,7 +858,7 @@ mod wasm_tests {
         );
     }
 
-    #[wasm_bindgen_test]
+    #[cfg_attr(test, wasm_bindgen_test)]
     fn js_serde_bare_u64_i64_and_struct_option_none_match_js_contract() {
         const MAX_SAFE: u64 = (1u64 << 53) - 1;
         const OVER_SAFE: u64 = 1u64 << 53;
@@ -853,9 +908,10 @@ mod wasm_tests {
             .is_null());
     }
 
-    #[wasm_bindgen_test]
+    #[cfg_attr(test, wasm_bindgen_test)]
     fn js_serde_real_snapshot_tick_batch_and_save_slot_match_json_contract() {
-        let setup = crate::fixture::civil_setup(engine::CivilDate::from_iso("2030-01-02").unwrap());
+        let setup =
+            crate::session_fixture::civil_setup(engine::CivilDate::from_iso("2030-01-02").unwrap());
         let mut registry = crate::SessionRegistry::default();
         let handle = registry.create(setup, 7).unwrap();
 
@@ -903,5 +959,99 @@ mod wasm_tests {
         )
         .unwrap();
         assert_eq!(save_json, serde_json::to_value(&save).unwrap());
+    }
+
+    #[cfg(feature = "serde-browser-tests")]
+    #[wasm_bindgen]
+    pub fn js_serde_wasm_test_count() -> u32 {
+        super::browser_test_registry::NAMES.len() as u32
+    }
+
+    #[cfg(feature = "serde-browser-tests")]
+    #[wasm_bindgen]
+    pub fn js_serde_wasm_test_name(index: u32) -> Result<String, JsValue> {
+        super::browser_test_registry::name(index)
+            .map(str::to_owned)
+            .map_err(|message| JsValue::from_str(&message))
+    }
+
+    #[cfg(feature = "serde-browser-tests")]
+    #[wasm_bindgen]
+    pub fn run_js_serde_wasm_test(index: u32) -> Result<(), JsValue> {
+        let name = super::browser_test_registry::name(index)
+            .map_err(|message| JsValue::from_str(&message))?;
+        match name {
+            "js_serde_empty_and_nested_maps_are_plain_objects" => {
+                js_serde_empty_and_nested_maps_are_plain_objects()
+            }
+            "js_serde_map_keys_are_canonical_and_lossless" => {
+                js_serde_map_keys_are_canonical_and_lossless()
+            }
+            "js_serde_dangerous_string_keys_are_own_data_properties" => {
+                js_serde_dangerous_string_keys_are_own_data_properties()
+            }
+            "js_serde_deep_struct_vec_tuple_and_enum_maps_are_intercepted" => {
+                js_serde_deep_struct_vec_tuple_and_enum_maps_are_intercepted()
+            }
+            "js_serde_missing_as_null_and_money_strings_are_preserved" => {
+                js_serde_missing_as_null_and_money_strings_are_preserved()
+            }
+            "js_serde_bare_u64_i64_and_struct_option_none_match_js_contract" => {
+                js_serde_bare_u64_i64_and_struct_option_none_match_js_contract()
+            }
+            "js_serde_real_snapshot_tick_batch_and_save_slot_match_json_contract" => {
+                js_serde_real_snapshot_tick_batch_and_save_slot_match_json_contract()
+            }
+            _ => {
+                return Err(JsValue::from_str(&format!(
+                    "js_serde wasm test 分派失败：未知函数名 {name}"
+                )))
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "serde-browser-tests")]
+mod browser_test_registry {
+    pub(super) const NAMES: [&str; 7] = [
+        "js_serde_empty_and_nested_maps_are_plain_objects",
+        "js_serde_map_keys_are_canonical_and_lossless",
+        "js_serde_dangerous_string_keys_are_own_data_properties",
+        "js_serde_deep_struct_vec_tuple_and_enum_maps_are_intercepted",
+        "js_serde_missing_as_null_and_money_strings_are_preserved",
+        "js_serde_bare_u64_i64_and_struct_option_none_match_js_contract",
+        "js_serde_real_snapshot_tick_batch_and_save_slot_match_json_contract",
+    ];
+
+    #[cfg(any(test, target_arch = "wasm32"))]
+    pub(super) fn name(index: u32) -> Result<&'static str, String> {
+        NAMES.get(index as usize).copied().ok_or_else(|| {
+            format!(
+                "js_serde wasm test index 越界：{index}，合法范围为 0..{}",
+                NAMES.len()
+            )
+        })
+    }
+
+    #[test]
+    fn browser_test_registry_lists_each_test_once() {
+        assert_eq!(NAMES.len(), 7);
+        assert_eq!(
+            NAMES
+                .iter()
+                .copied()
+                .collect::<std::collections::HashSet<_>>()
+                .len(),
+            NAMES.len()
+        );
+        assert_eq!(name(0).unwrap(), NAMES[0]);
+        assert_eq!(name(6).unwrap(), NAMES[6]);
+    }
+
+    #[test]
+    fn browser_test_registry_rejects_invalid_index() {
+        assert!(name(7).unwrap_err().contains("7"));
+        assert!(name(u32::MAX).unwrap_err().contains("4294967295"));
     }
 }

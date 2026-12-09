@@ -13,6 +13,7 @@ repository = "https://github.com/msuadOf/stock_market_game"
 crate-type = ["cdylib", "rlib"]
 
 [features]
+serde-browser-tests = []
 simulation-diagnostics = ["engine/simulation-diagnostics"]
 # 验证专用构建（独立产物 wasm-verification-pkg，正式产物零暴露）：
 # R4a 阶段 2 真实双 Worker 槽协议闭环的入口。开关同时打开 engine 的同名

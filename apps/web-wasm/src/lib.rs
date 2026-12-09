@@ -1247,7 +1247,7 @@ pub fn facade_slot_init_for_restore_json(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "serde-browser-tests"))]
 #[path = "../../../packages/engine/tests/publications/session_fixture.rs"]
 mod session_fixture;
 
