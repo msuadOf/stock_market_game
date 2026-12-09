@@ -1,0 +1,767 @@
+//! serde-wasm-bindgen 的递归适配器：所有 map 都输出 null-prototype 普通对象。
+
+use serde::{ser::Impossible, Serialize, Serializer};
+use std::collections::HashSet;
+use std::fmt;
+use wasm_bindgen::{JsCast, JsValue};
+
+/// 所有 Rust map 都经过此入口，避免 serde-wasm-bindgen 默认生成 JS Map。
+pub(crate) fn to_js<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
+    value
+        .serialize(JsSerializer::new())
+        .map_err(|error| JsValue::from_str(&error.to_string()))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MapKeyError(String);
+
+impl fmt::Display for MapKeyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for MapKeyError {}
+
+impl serde::ser::Error for MapKeyError {
+    fn custom<T: fmt::Display>(message: T) -> Self {
+        Self(message.to_string())
+    }
+}
+
+#[derive(Default)]
+struct PlainMapKeys {
+    seen: HashSet<String>,
+}
+
+impl PlainMapKeys {
+    fn insert(&mut self, key: String) -> Result<(), MapKeyError> {
+        if !self.seen.insert(key.clone()) {
+            return Err(MapKeyError(format!("map key 字符串化后重复：{key}")));
+        }
+        Ok(())
+    }
+}
+
+struct MapKeySerializer;
+
+macro_rules! integer_key {
+    ($method:ident, $type:ty) => {
+        fn $method(self, value: $type) -> Result<Self::Ok, Self::Error> {
+            Ok(value.to_string())
+        }
+    };
+}
+
+impl Serializer for MapKeySerializer {
+    type Ok = String;
+    type Error = MapKeyError;
+    type SerializeSeq = Impossible<Self::Ok, Self::Error>;
+    type SerializeTuple = Impossible<Self::Ok, Self::Error>;
+    type SerializeTupleStruct = Impossible<Self::Ok, Self::Error>;
+    type SerializeTupleVariant = Impossible<Self::Ok, Self::Error>;
+    type SerializeMap = Impossible<Self::Ok, Self::Error>;
+    type SerializeStruct = Impossible<Self::Ok, Self::Error>;
+    type SerializeStructVariant = Impossible<Self::Ok, Self::Error>;
+
+    integer_key!(serialize_i8, i8);
+    integer_key!(serialize_i16, i16);
+    integer_key!(serialize_i32, i32);
+    integer_key!(serialize_i64, i64);
+    integer_key!(serialize_i128, i128);
+    integer_key!(serialize_u8, u8);
+    integer_key!(serialize_u16, u16);
+    integer_key!(serialize_u32, u32);
+    integer_key!(serialize_u64, u64);
+    integer_key!(serialize_u128, u128);
+
+    fn serialize_bool(self, _: bool) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 bool map key".into()))
+    }
+
+    fn serialize_f32(self, _: f32) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 f32 map key".into()))
+    }
+
+    fn serialize_f64(self, _: f64) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 f64 map key".into()))
+    }
+
+    fn serialize_char(self, value: char) -> Result<Self::Ok, Self::Error> {
+        Ok(value.to_string())
+    }
+
+    fn serialize_str(self, value: &str) -> Result<Self::Ok, Self::Error> {
+        Ok(value.to_owned())
+    }
+
+    fn serialize_bytes(self, _: &[u8]) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 bytes map key".into()))
+    }
+
+    fn serialize_none(self) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 None map key".into()))
+    }
+
+    fn serialize_some<T: ?Sized + Serialize>(self, _: &T) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 Option map key".into()))
+    }
+
+    fn serialize_unit(self) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 unit map key".into()))
+    }
+
+    fn serialize_unit_struct(self, _: &'static str) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 unit struct map key".into()))
+    }
+
+    fn serialize_newtype_struct<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        value: &T,
+    ) -> Result<Self::Ok, Self::Error> {
+        value.serialize(self)
+    }
+
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
+        Err(MapKeyError("不支持 sequence map key".into()))
+    }
+
+    fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, Self::Error> {
+        Err(MapKeyError("不支持 tuple map key".into()))
+    }
+
+    fn serialize_tuple_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleStruct, Self::Error> {
+        Err(MapKeyError("不支持 tuple struct map key".into()))
+    }
+
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeTupleVariant, Self::Error> {
+        Err(MapKeyError("不支持 tuple variant map key".into()))
+    }
+
+    fn serialize_unit_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+    ) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 unit variant map key".into()))
+    }
+
+    fn serialize_newtype_variant<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: &T,
+    ) -> Result<Self::Ok, Self::Error> {
+        Err(MapKeyError("不支持 newtype variant map key".into()))
+    }
+
+    fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
+        Err(MapKeyError("不支持 map map key".into()))
+    }
+
+    fn serialize_struct(
+        self,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStruct, Self::Error> {
+        Err(MapKeyError("不支持 struct map key".into()))
+    }
+
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        _: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStructVariant, Self::Error> {
+        Err(MapKeyError("不支持 struct variant map key".into()))
+    }
+}
+
+struct JsSerializer {
+    serializer: serde_wasm_bindgen::Serializer,
+}
+
+impl JsSerializer {
+    fn new() -> Self {
+        Self {
+            serializer: serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true),
+        }
+    }
+}
+
+macro_rules! delegate_scalar {
+    ($method:ident, $type:ty) => {
+        fn $method(self, value: $type) -> Result<Self::Ok, Self::Error> {
+            self.serializer.$method(value)
+        }
+    };
+}
+
+impl Serializer for JsSerializer {
+    type Ok = JsValue;
+    type Error = serde_wasm_bindgen::Error;
+    type SerializeSeq = PlainSeqSerializer;
+    type SerializeTuple = PlainSeqSerializer;
+    type SerializeTupleStruct = Self::SerializeTuple;
+    type SerializeTupleVariant = TupleVariantSerializer;
+    type SerializeMap = PlainMapSerializer;
+    type SerializeStruct = Self::SerializeMap;
+    type SerializeStructVariant = StructVariantSerializer;
+
+    delegate_scalar!(serialize_bool, bool);
+    delegate_scalar!(serialize_i8, i8);
+    delegate_scalar!(serialize_i16, i16);
+    delegate_scalar!(serialize_i32, i32);
+    delegate_scalar!(serialize_i64, i64);
+    delegate_scalar!(serialize_i128, i128);
+    delegate_scalar!(serialize_u8, u8);
+    delegate_scalar!(serialize_u16, u16);
+    delegate_scalar!(serialize_u32, u32);
+    delegate_scalar!(serialize_u64, u64);
+    delegate_scalar!(serialize_u128, u128);
+    delegate_scalar!(serialize_f32, f32);
+    delegate_scalar!(serialize_f64, f64);
+    delegate_scalar!(serialize_char, char);
+    delegate_scalar!(serialize_str, &str);
+    delegate_scalar!(serialize_bytes, &[u8]);
+
+    fn serialize_none(self) -> Result<Self::Ok, Self::Error> {
+        self.serializer.serialize_none()
+    }
+
+    fn serialize_unit(self) -> Result<Self::Ok, Self::Error> {
+        self.serializer.serialize_unit()
+    }
+
+    fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Result<Self::Ok, Self::Error> {
+        value.serialize(self)
+    }
+
+    fn serialize_unit_struct(self, name: &'static str) -> Result<Self::Ok, Self::Error> {
+        self.serializer.serialize_unit_struct(name)
+    }
+
+    fn serialize_newtype_struct<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        value: &T,
+    ) -> Result<Self::Ok, Self::Error> {
+        value.serialize(self)
+    }
+
+    fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
+        Ok(PlainSeqSerializer {
+            array: js_sys::Array::new(),
+        })
+    }
+
+    fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, Self::Error> {
+        Ok(PlainSeqSerializer {
+            array: js_sys::Array::new(),
+        })
+    }
+
+    fn serialize_tuple_struct(
+        self,
+        _: &'static str,
+        len: usize,
+    ) -> Result<Self::SerializeTupleStruct, Self::Error> {
+        self.serialize_tuple(len)
+    }
+
+    fn serialize_tuple_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        variant: &'static str,
+        _len: usize,
+    ) -> Result<Self::SerializeTupleVariant, Self::Error> {
+        Ok(TupleVariantSerializer {
+            variant,
+            values: js_sys::Array::new(),
+        })
+    }
+
+    fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
+        Ok(PlainMapSerializer::new())
+    }
+
+    fn serialize_struct(
+        self,
+        _: &'static str,
+        len: usize,
+    ) -> Result<Self::SerializeStruct, Self::Error> {
+        self.serialize_map(Some(len))
+    }
+
+    fn serialize_unit_variant(
+        self,
+        name: &'static str,
+        index: u32,
+        variant: &'static str,
+    ) -> Result<Self::Ok, Self::Error> {
+        self.serializer.serialize_unit_variant(name, index, variant)
+    }
+
+    fn serialize_newtype_variant<T: ?Sized + Serialize>(
+        self,
+        _: &'static str,
+        _: u32,
+        variant: &'static str,
+        value: &T,
+    ) -> Result<Self::Ok, Self::Error> {
+        let value = value.serialize(self)?;
+        let map = PlainMapSerializer::new();
+        map.write(variant, &value)?;
+        Ok(map.object.into())
+    }
+
+    fn serialize_struct_variant(
+        self,
+        _: &'static str,
+        _: u32,
+        variant: &'static str,
+        _: usize,
+    ) -> Result<Self::SerializeStructVariant, Self::Error> {
+        Ok(StructVariantSerializer {
+            variant,
+            value: PlainMapSerializer::new(),
+        })
+    }
+}
+
+struct TupleVariantSerializer {
+    variant: &'static str,
+    values: js_sys::Array,
+}
+
+impl serde::ser::SerializeTupleVariant for TupleVariantSerializer {
+    type Ok = JsValue;
+    type Error = serde_wasm_bindgen::Error;
+
+    fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
+        self.values.push(&value.serialize(JsSerializer::new())?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Self::Ok, Self::Error> {
+        let map = PlainMapSerializer::new();
+        map.write(self.variant, &self.values.into())?;
+        Ok(map.object.into())
+    }
+}
+
+struct StructVariantSerializer {
+    variant: &'static str,
+    value: PlainMapSerializer,
+}
+
+impl serde::ser::SerializeStructVariant for StructVariantSerializer {
+    type Ok = JsValue;
+    type Error = serde_wasm_bindgen::Error;
+
+    fn serialize_field<T: ?Sized + Serialize>(
+        &mut self,
+        key: &'static str,
+        value: &T,
+    ) -> Result<(), Self::Error> {
+        <PlainMapSerializer as serde::ser::SerializeStruct>::serialize_field(
+            &mut self.value,
+            key,
+            value,
+        )
+    }
+
+    fn end(self) -> Result<Self::Ok, Self::Error> {
+        let value = <PlainMapSerializer as serde::ser::SerializeStruct>::end(self.value)?;
+        let map = PlainMapSerializer::new();
+        map.write(self.variant, &value)?;
+        Ok(map.object.into())
+    }
+}
+
+struct PlainSeqSerializer {
+    array: js_sys::Array,
+}
+
+impl serde::ser::SerializeSeq for PlainSeqSerializer {
+    type Ok = JsValue;
+    type Error = serde_wasm_bindgen::Error;
+
+    fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
+        self.array.push(&value.serialize(JsSerializer::new())?);
+        Ok(())
+    }
+
+    fn end(self) -> Result<Self::Ok, Self::Error> {
+        Ok(self.array.into())
+    }
+}
+
+impl serde::ser::SerializeTuple for PlainSeqSerializer {
+    type Ok = JsValue;
+    type Error = serde_wasm_bindgen::Error;
+
+    fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
+        <Self as serde::ser::SerializeSeq>::serialize_element(self, value)
+    }
+
+    fn end(self) -> Result<Self::Ok, Self::Error> {
+        <Self as serde::ser::SerializeSeq>::end(self)
+    }
+}
+
+struct PlainMapSerializer {
+    object: js_sys::Object,
+    keys: PlainMapKeys,
+    pending_key: Option<String>,
+}
+
+impl PlainMapSerializer {
+    fn new() -> Self {
+        Self {
+            // js-sys 的 Object::create 接收 &Object；JS null 在此仅作为原型占位值。
+            object: js_sys::Object::create(JsValue::NULL.unchecked_ref()),
+            keys: PlainMapKeys::default(),
+            pending_key: None,
+        }
+    }
+
+    fn write(&self, key: &str, value: &JsValue) -> Result<(), serde_wasm_bindgen::Error> {
+        let written = js_sys::Reflect::set(&self.object, &JsValue::from_str(key), value)
+            .map_err(|error| serde_wasm_bindgen::Error::new(js_error_text(error)))?;
+        if written {
+            Ok(())
+        } else {
+            Err(serde_wasm_bindgen::Error::new(format!(
+                "无法写入 map key：{key}"
+            )))
+        }
+    }
+}
+
+fn js_error_text(error: JsValue) -> String {
+    error.as_string().unwrap_or_else(|| format!("{error:?}"))
+}
+
+impl serde::ser::SerializeTupleStruct for PlainSeqSerializer {
+    type Ok = JsValue;
+    type Error = serde_wasm_bindgen::Error;
+
+    fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
+        <Self as serde::ser::SerializeSeq>::serialize_element(self, value)
+    }
+
+    fn end(self) -> Result<Self::Ok, Self::Error> {
+        <Self as serde::ser::SerializeSeq>::end(self)
+    }
+}
+
+impl serde::ser::SerializeStruct for PlainMapSerializer {
+    type Ok = JsValue;
+    type Error = serde_wasm_bindgen::Error;
+
+    fn serialize_field<T: ?Sized + Serialize>(
+        &mut self,
+        key: &'static str,
+        value: &T,
+    ) -> Result<(), Self::Error> {
+        <Self as serde::ser::SerializeMap>::serialize_entry(self, key, value)
+    }
+
+    fn end(self) -> Result<Self::Ok, Self::Error> {
+        <Self as serde::ser::SerializeMap>::end(self)
+    }
+}
+
+impl serde::ser::SerializeMap for PlainMapSerializer {
+    type Ok = JsValue;
+    type Error = serde_wasm_bindgen::Error;
+
+    fn serialize_key<T: ?Sized + Serialize>(&mut self, key: &T) -> Result<(), Self::Error> {
+        let key = key
+            .serialize(MapKeySerializer)
+            .map_err(serde_wasm_bindgen::Error::new)?;
+        self.keys
+            .insert(key.clone())
+            .map_err(serde_wasm_bindgen::Error::new)?;
+        self.pending_key = Some(key);
+        Ok(())
+    }
+
+    fn serialize_value<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Self::Error> {
+        let key = self
+            .pending_key
+            .take()
+            .ok_or_else(|| serde_wasm_bindgen::Error::new("map value 缺少已序列化 key"))?;
+        let value = value.serialize(JsSerializer::new())?;
+        self.write(&key, &value)
+    }
+
+    fn end(self) -> Result<Self::Ok, Self::Error> {
+        Ok(self.object.into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine::session::protocol::{EngineUpdate, TickBatch, TickFrame, TickTimeseriesPayload};
+    use engine::{AccountId, Money, SaveSlot, Snapshot, StockId};
+    use std::collections::BTreeMap;
+
+    fn key<T: Serialize>(value: &T) -> Result<String, MapKeyError> {
+        value.serialize(MapKeySerializer)
+    }
+
+    #[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+    enum MixedKey {
+        Number(u64),
+        Text(String),
+    }
+
+    impl Serialize for MixedKey {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            match self {
+                Self::Number(value) => serializer.serialize_newtype_struct("Number", value),
+                Self::Text(value) => serializer.serialize_newtype_struct("Text", value),
+            }
+        }
+    }
+
+    #[test]
+    fn js_serde_key_serializer_uses_canonical_decimal_for_integer_keys() {
+        assert_eq!(key(&StockId(0)).unwrap(), "0");
+        assert_eq!(key(&StockId(1)).unwrap(), "1");
+        assert_eq!(key(&StockId(u32::MAX)).unwrap(), "4294967295");
+        assert_eq!(key(&AccountId(0)).unwrap(), "0");
+        assert_eq!(
+            key(&AccountId((1u64 << 53) - 1)).unwrap(),
+            "9007199254740991"
+        );
+        assert_eq!(key(&AccountId(u64::MAX)).unwrap(), "18446744073709551615");
+        assert_eq!(key(&'x').unwrap(), "x");
+    }
+
+    #[test]
+    fn js_serde_key_serializer_rejects_unsupported_key_types() {
+        assert!(key(&true).is_err());
+        assert!(!(1.5f64).to_string().is_empty());
+        assert!(key(&1.5f64).is_err());
+        assert!(key(&Some(1u32)).is_err());
+    }
+
+    #[test]
+    fn js_serde_map_keys_reject_normalized_duplicates() {
+        let mut keys = PlainMapKeys::default();
+        keys.insert("1".into()).unwrap();
+        assert!(keys.insert("1".into()).is_err());
+    }
+
+    #[test]
+    fn js_serde_json_shape_preserves_snapshot_update_and_save_maps() {
+        let mut setup =
+            crate::session_fixture::civil_setup(engine::CivilDate::from_iso("2030-01-02").unwrap());
+        setup.npcs.retail_count = 0;
+        setup.npcs.inst_count = 0;
+        setup.npcs.hot_count = 0;
+        setup.history_len = 1;
+        let session = engine::GameSession::new(setup, 42).unwrap();
+        let snapshot: Snapshot = session.snapshot();
+        let snapshot_json = serde_json::to_value(&snapshot).unwrap();
+        assert!(snapshot_json["markets"].get("0").is_some());
+        assert!(snapshot_json["accounts"].get("0").is_some());
+        assert!(snapshot_json["markets"]["0"]["last_price"].is_string());
+
+        let update = EngineUpdate::TickBatch(Box::new(TickBatch {
+            frames: vec![TickFrame {
+                tick: 0,
+                facts: Vec::new(),
+                timeseries_payload: TickTimeseriesPayload::default(),
+                seq_from: 0,
+                seq_to: 0,
+            }],
+            runtime_snapshot: Some(snapshot.clone()),
+            runtime_delta: None,
+        }));
+        let update_json = serde_json::to_value(&update).unwrap();
+        assert!(update_json["TickBatch"]["runtime_snapshot"]["accounts"]
+            .get("0")
+            .is_some());
+
+        let save: SaveSlot = session.save().unwrap();
+        let save_json = serde_json::to_value(&save).unwrap();
+        assert!(save_json["snapshot"]["markets"].get("0").is_some());
+        assert!(save_json["snapshot"]["accounts"].get("0").is_some());
+        assert!(save_json["price_history"].get("0").is_some());
+        assert!(save_json["npc_attention"].as_object().is_some());
+        assert_eq!(save_json["seed"], "42");
+        assert!(save_json["snapshot"]["markets"]["0"]["last_price"].is_string());
+    }
+
+    #[test]
+    fn js_serde_json_shape_preserves_money_and_u64_string_strategy() {
+        let mut map = BTreeMap::new();
+        map.insert(AccountId(u64::MAX), Money::from_cents(-123));
+        let value = serde_json::to_value(map).unwrap();
+        assert_eq!(value["18446744073709551615"], "-123");
+        assert_eq!(
+            serde_json::to_value(AccountId(u64::MAX)).unwrap(),
+            "18446744073709551615"
+        );
+    }
+
+    #[test]
+    fn js_serde_mixed_numeric_and_string_keys_can_be_detected_before_object_write() {
+        let mut keys = PlainMapKeys::default();
+        keys.insert(key(&MixedKey::Number(1)).unwrap()).unwrap();
+        assert!(keys
+            .insert(key(&MixedKey::Text("1".into())).unwrap())
+            .is_err());
+    }
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod wasm_tests {
+    use super::*;
+    use engine::{AccountId, Money, StockId};
+    use js_sys::{Object, Reflect};
+    use std::collections::BTreeMap;
+    use wasm_bindgen::JsValue;
+    use wasm_bindgen_test::wasm_bindgen_test;
+
+    #[derive(Serialize)]
+    struct Nested {
+        values: BTreeMap<StockId, Vec<(Money, BTreeMap<AccountId, Money>)>>,
+    }
+
+    #[derive(Serialize)]
+    enum DeepEnum {
+        Unit,
+        Newtype(BTreeMap<StockId, Money>),
+        Tuple(BTreeMap<StockId, Money>, u32),
+        Struct { values: BTreeMap<StockId, Money> },
+    }
+
+    fn assert_plain_object(value: &JsValue) {
+        assert!(value.is_object());
+        assert!(JsValue::from(Object::get_prototype_of(value)).is_null());
+    }
+
+    #[wasm_bindgen_test]
+    fn js_serde_empty_and_nested_maps_are_plain_objects() {
+        let empty = BTreeMap::<StockId, Money>::new();
+        let value = to_js(&empty).unwrap();
+        assert_plain_object(&value);
+        assert_eq!(Reflect::own_keys(&value).unwrap().length(), 0);
+
+        let value = to_js(&Nested {
+            values: [(
+                StockId(0),
+                vec![(
+                    Money::from_cents(7),
+                    BTreeMap::from([(AccountId(0), Money::from_cents(8))]),
+                )],
+            )]
+            .into(),
+        })
+        .unwrap();
+        let values = Reflect::get(&value, &JsValue::from_str("values")).unwrap();
+        assert_plain_object(&values);
+        let zero = Reflect::get(&values, &JsValue::from_str("0")).unwrap();
+        assert!(zero.is_array());
+        let tuple = Reflect::get(&zero, &JsValue::from(0)).unwrap();
+        assert!(tuple.is_array());
+        let inner = Reflect::get(&tuple, &JsValue::from(1)).unwrap();
+        assert_plain_object(&inner);
+    }
+
+    #[wasm_bindgen_test]
+    fn js_serde_map_keys_are_canonical_and_lossless() {
+        let stocks = BTreeMap::from([
+            (StockId(0), Money::ZERO),
+            (StockId(1), Money::ZERO),
+            (StockId(u32::MAX), Money::ZERO),
+        ]);
+        let value = to_js(&stocks).unwrap();
+        for key in ["0", "1", "4294967295"] {
+            assert!(Reflect::has(&value, &JsValue::from_str(key)).unwrap());
+        }
+        let accounts = BTreeMap::from([
+            (AccountId(0), Money::ZERO),
+            (AccountId((1u64 << 53) - 1), Money::ZERO),
+            (AccountId(u64::MAX), Money::ZERO),
+        ]);
+        let value = to_js(&accounts).unwrap();
+        for key in ["0", "9007199254740991", "18446744073709551615"] {
+            assert!(Reflect::has(&value, &JsValue::from_str(key)).unwrap());
+        }
+    }
+
+    #[wasm_bindgen_test]
+    fn js_serde_dangerous_string_keys_are_own_data_properties() {
+        let value = to_js(&BTreeMap::from([
+            ("__proto__".to_string(), 1u32),
+            ("constructor".to_string(), 2u32),
+            ("prototype".to_string(), 3u32),
+        ]))
+        .unwrap();
+        assert_plain_object(&value);
+        for key in ["__proto__", "constructor", "prototype"] {
+            assert!(Reflect::has(&value, &JsValue::from_str(key)).unwrap());
+            assert!(Reflect::get(&value, &JsValue::from_str(key))
+                .unwrap()
+                .as_f64()
+                .is_some());
+        }
+    }
+
+    #[wasm_bindgen_test]
+    fn js_serde_deep_struct_vec_tuple_and_enum_maps_are_intercepted() {
+        assert_eq!(to_js(&DeepEnum::Unit).unwrap(), JsValue::from_str("Unit"));
+        for value in [
+            DeepEnum::Newtype(BTreeMap::from([(StockId(1), Money::ZERO)])),
+            DeepEnum::Tuple(BTreeMap::from([(StockId(2), Money::ZERO)]), 3),
+            DeepEnum::Struct {
+                values: BTreeMap::from([(StockId(3), Money::ZERO)]),
+            },
+        ] {
+            let js = to_js(&value).unwrap();
+            assert_plain_object(&js);
+        }
+        let tuple = (
+            BTreeMap::<StockId, Money>::new(),
+            BTreeMap::<StockId, Money>::new(),
+        );
+        let js = to_js(&tuple).unwrap();
+        assert_plain_object(&Reflect::get(&js, &JsValue::from(0)).unwrap());
+    }
+
+    #[wasm_bindgen_test]
+    fn js_serde_missing_as_null_and_money_strings_are_preserved() {
+        let value = to_js(&(None::<u32>, Money::from_cents(-9), AccountId(u64::MAX))).unwrap();
+        assert!(Reflect::get(&value, &JsValue::from(0)).unwrap().is_null());
+        assert_eq!(
+            Reflect::get(&value, &JsValue::from(1)).unwrap(),
+            JsValue::from_str("-9")
+        );
+        assert_eq!(
+            Reflect::get(&value, &JsValue::from(2)).unwrap(),
+            JsValue::from_str("18446744073709551615")
+        );
+    }
+}

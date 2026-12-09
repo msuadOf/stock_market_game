@@ -63,7 +63,7 @@ test("WASM save normalization preserves nested Rust maps as JSON objects", () =>
 
   const normalized = normalizeSerdeMaps<Record<string, unknown>>(raw);
 
-  assert.deepEqual(normalized, {
+  assert.deepEqual(JSON.parse(JSON.stringify(normalized)), {
     snapshot: {
       markets: { "0": { last_price: "1000" } },
       accounts: { "0": { cash: "100000" } },
@@ -77,12 +77,44 @@ test("WASM save normalization preserves nested Rust maps as JSON objects", () =>
   assert.doesNotThrow(() => JSON.stringify(normalized));
 });
 
+test("WASM normalization creates null-prototype objects for maps and plain records", () => {
+  const normalized = normalizeSerdeMaps<Record<string, unknown>>({
+    map: new Map([["nested", { value: 1 }]]),
+    record: { value: 2 },
+  });
+
+  assert.equal(Object.getPrototypeOf(normalized), null);
+  assert.equal(Object.getPrototypeOf(normalized.map), null);
+  assert.equal(Object.getPrototypeOf((normalized.map as { nested: object }).nested), null);
+  assert.equal(Object.getPrototypeOf(normalized.record), null);
+});
+
+test("WASM normalization preserves dangerous keys as own data properties", () => {
+  const normalized = normalizeSerdeMaps<Record<string, unknown>>(JSON.parse(
+    '{"__proto__":{"polluted":true},"constructor":1,"prototype":2}',
+  ));
+
+  assert.equal(Object.getPrototypeOf(normalized), null);
+  assert.equal(Object.hasOwn(normalized, "__proto__"), true);
+  assert.deepEqual(normalized.__proto__, Object.assign(Object.create(null), { polluted: true }));
+  assert.equal(normalized.constructor, 1);
+  assert.equal(normalized.prototype, 2);
+  assert.equal(({} as { polluted?: boolean }).polluted, undefined);
+});
+
+test("WASM normalization rejects duplicate keys after stringification", () => {
+  assert.throws(
+    () => normalizeSerdeMaps(new Map<unknown, unknown>([[1, "number"], ["1", "string"]])),
+    /重复/,
+  );
+});
+
 test("WASM save normalization preserves Money strings and converts safe bigint integers", () => {
   const normalized = normalizeSerdeMaps<Record<string, unknown>>({
     snapshot: { seq: 3_680n, markets: new Map([["300260", { best_bid: "3680" }]]) },
   });
 
-  assert.deepEqual(normalized, {
+  assert.deepEqual(JSON.parse(JSON.stringify(normalized)), {
     snapshot: { seq: 3_680, markets: { "300260": { best_bid: "3680" } } },
   });
 });
@@ -92,7 +124,12 @@ test("WASM save normalization preserves absent optional market values for strict
     snapshot: { markets: new Map([["300260", { best_bid: undefined }]]) },
   });
 
-  assert.deepEqual(normalized, { snapshot: { markets: { "300260": { best_bid: undefined } } } });
+  const snapshot = normalized.snapshot as { markets: Record<string, { best_bid?: string }> };
+  assert.equal(Object.getPrototypeOf(snapshot), null);
+  assert.equal(Object.getPrototypeOf(snapshot.markets), null);
+  assert.equal(Object.getPrototypeOf(snapshot.markets["300260"]), null);
+  assert.equal(snapshot.markets["300260"]?.best_bid, undefined);
+  assert.equal(Object.hasOwn(snapshot.markets["300260"]!, "best_bid"), true);
 });
 
 test("WASM public report parser preserves opaque IDs and decimal strings", () => {
