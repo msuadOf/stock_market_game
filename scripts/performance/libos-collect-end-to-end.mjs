@@ -12,7 +12,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 
-import { SCENARIO } from "../fixtures/libos-product-scenario.mjs";
 import { runLibosProductExperiment } from "../libos-product-parity.mjs";
 import { readWasmPackageMetadata } from "../wasm-package-capability.mjs";
 import {
@@ -20,11 +19,21 @@ import {
   validateBuildArguments, validateNativeBuildReceipt,
 } from "./libos-build-end-to-end.mjs";
 import { exactJson, identity, parseCpuSet, sha } from "./libos-collect-performance.mjs";
-import { measuredAuthority } from "./libos-performance-window.mjs";
+import { measuredAuthority, resolvePerformanceWindow } from "./libos-performance-window.mjs";
 
-// 每侧每次运行的 warmup 与测量窗（ws5 §3）：测量窗 = 全日 tick 数减去预热 tick 数。
+// 周五 8 tick 预热、52 tick bridge，周一至周四四个完整交易日测量 240 tick。
+const TICKS_PER_DAY = 60;
 const WARMUP_TICKS = 8;
-const MEASURED_TICKS = SCENARIO.ticksPerDay - WARMUP_TICKS;
+const BRIDGE_TICKS = 52;
+const MEASURED_TICKS = 240;
+const MEASURED_TRADING_DAYS = 4;
+const MEASUREMENT_START_TICK = 60;
+const MEASUREMENT_END_TICK = 300;
+const PERFORMANCE_WINDOW = Object.freeze(resolvePerformanceWindow({
+  ticksPerDay: TICKS_PER_DAY, warmupTicks: WARMUP_TICKS, bridgeTicks: BRIDGE_TICKS,
+  measurementStartTick: MEASUREMENT_START_TICK, measuredTicks: MEASURED_TICKS,
+  measuredTradingDays: MEASURED_TRADING_DAYS, measurementEndTick: MEASUREMENT_END_TICK,
+}));
 // 配对数固定为 3 对奇数，便于取中位数（ws5 §5）；每对内两侧顺序交错，降低时序偏置。
 const PAIRS = Object.freeze([
   Object.freeze({ pairId: "pair-1", order: Object.freeze(["native", "browser"]) }),
@@ -181,8 +190,10 @@ async function main(argv, deps) {
   const reports = {};
   const observations = [];
   const sideRunners = {
-    native: () => ({ mode: "native", sourceRoot: args.sourceRoot, serverBin: args.nativeServer, warmupTicks: WARMUP_TICKS, expectedGroups: 1, contract: CONTRACT }),
-    browser: () => ({ mode: "browser", sourceRoot: args.sourceRoot, browserExecutable: args.browserExecutable, warmupTicks: WARMUP_TICKS, expectedGroups: 1, contract: CONTRACT }),
+    native: () => ({ mode: "native", sourceRoot: args.sourceRoot, serverBin: args.nativeServer,
+      window: PERFORMANCE_WINDOW, expectedGroups: 1, contract: CONTRACT }),
+    browser: () => ({ mode: "browser", sourceRoot: args.sourceRoot, browserExecutable: args.browserExecutable,
+      window: PERFORMANCE_WINDOW, expectedGroups: 1, contract: CONTRACT }),
   };
   for (const { pairId, order } of PAIRS) {
     for (const side of order) {
@@ -196,7 +207,7 @@ async function main(argv, deps) {
           assert.equal(run.artifact.wasmSha256, builds.browser.wasmSha256, "Browser WASM 在测量中变化");
           assert.equal(run.artifact.glueSha256, builds.browser.glueSha256, "Browser glue 在测量中变化");
         }
-        const measured = measuredAuthority(run.witness, { warmupTicks: WARMUP_TICKS, measuredTicks: MEASURED_TICKS, activeGroups: 1 });
+        const measured = measuredAuthority(run.witness, { ...PERFORMANCE_WINDOW, activeGroups: 1 });
         const metrics = run.witness.metrics;
         for (const name of ["elapsedNs", "cpuNs", "memoryPeak", "startupNs", "shutdownNs"]) {
           assert.ok(Number.isSafeInteger(metrics[name]) && metrics[name] > 0, "性能窗口观测缺失或分辨率不足：" + name);
@@ -257,7 +268,7 @@ async function main(argv, deps) {
           witness: run.witness,
           observation,
           parameters: {
-            side, pairId, warmupTicks: WARMUP_TICKS, measuredTicks: MEASURED_TICKS,
+            side, pairId, ...PERFORMANCE_WINDOW,
             expectedGroups: 1, contract: CONTRACT, serialRuns,
             toolchain: toolchain[side], features: [...SIDE_FEATURES[side]],
           },
@@ -294,7 +305,7 @@ async function main(argv, deps) {
     },
     hostVersion: { native: reports.native.config.context.hostVersion, browser: reports.browser.config.context.hostVersion },
     concurrency: {
-      warmupTicks: WARMUP_TICKS, measuredTicks: MEASURED_TICKS, expectedGroups: 1,
+      ...PERFORMANCE_WINDOW, expectedGroups: 1,
       serialRuns, workerCount: 3, workerCountNote: "业务 runtime topology：1 Group + 2 Desk；不是进程/Worker 总数",
     },
     source: { sourceRoot: args.sourceRoot, sourceSha: start.sourceSha, sourceTreeSha256: start.sourceTreeSha256,

@@ -8,7 +8,6 @@ import { fileURLToPath } from "node:url";
 import * as perf from "./libos-collect-performance.mjs";
 import { compareLibosEndToEndPerformance } from "./libos-end-to-end-performance.mjs";
 import { validateLibosReceipt } from "./libos-paired-performance.mjs";
-import { SCENARIO } from "../fixtures/libos-product-scenario.mjs";
 import {
   checkSourceRoot, normalizeToolchain, parseArgs, planPairs, runCli, validateCpuSet,
 } from "./libos-collect-end-to-end.mjs";
@@ -18,7 +17,11 @@ import { browserArgs, nativeArgs, TARGET_FEATURES, TOOLCHAIN, validateBuildArgum
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..", "..");
 const WARMUP = 8;
-const MEASURED = SCENARIO.ticksPerDay - WARMUP;
+const WINDOW = Object.freeze({
+  ticksPerDay: 60, warmupTicks: 8, bridgeTicks: 52, measurementStartTick: 60,
+  measuredTicks: 240, measuredTradingDays: 4, measurementEndTick: 300,
+});
+const MEASURED = 240;
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const SOURCE_SHA = "1".repeat(40);
 const TREE_A = "b".repeat(64);
@@ -40,30 +43,36 @@ const TOOLCHAIN_NORMALIZED = {
 const NATIVE_FEATURES = ["host-parity"];
 const BROWSER_FEATURES = [];
 
-// 假 witness 必须通过真实 measuredAuthority：60 个 tick 加日结，测量窗内有玩家/NPC 受理、双 Desk 成交。
+// 假 witness 必须通过真实 measuredAuthority：300 个 tick、四个测量日结，测量窗内有玩家/NPC 受理和双 Desk 玩家成交。
 function witnessFor(elapsedNs) {
   const trace = [];
   let seq = 0;
-  for (let tick = 1; tick <= SCENARIO.ticksPerDay; tick++) {
+  for (let tick = 1; tick <= WINDOW.measurementEndTick; tick++) {
     const from = seq;
-    seq += 2;
-    trace.push({ kind: "tick", tick, from, to: seq, facts: [
+    const facts = [
       { event: { OrderAccepted: { account: "0" } } },
       { event: { OrderAccepted: { account: "7" } } },
       { event: { Trade: { code: "Shanghai", maker: "0", taker: "7" } } },
+      { event: { Trade: { code: "Shenzhen", maker: "8", taker: "0" } } },
       { event: { Trade: { code: "Shenzhen", maker: "8", taker: "9" } } },
-    ] });
+    ];
+    seq += facts.length;
+    trace.push({ kind: "tick", tick, from, to: seq, facts });
+    if ([60, 120, 180, 240, 300].includes(tick)) {
+      const civilDate = tick === 60 ? "2030-01-05" : `2030-01-${String(tick / 60 + 6).padStart(2, "0")}`;
+      trace.push({ kind: "civil", tick, from: seq, to: seq, civilDate, facts: [] });
+    }
   }
-  trace.push({ kind: "civil", tick: SCENARIO.ticksPerDay, from: seq, to: seq, facts: [] });
   return {
     trace,
     inputs: [],
     checkpoint: { ingress_receipt_cursors: { next_account_ordinal: 1, next_stock_ordinal: 1 } },
+    measuredCheckpoint: { ingress_receipt_cursors: { next_account_ordinal: 2, next_stock_ordinal: 2 } },
     desks: 2,
     groups: 1,
     metrics: {
       elapsedNs, cpuNs: 100_000_000, memoryPeak: 16_777_216, startupNs: 30_000_000,
-      shutdownNs: 20_000_000, tickNs: Array(MEASURED).fill(1_000_000),
+      shutdownNs: 20_000_000, tickNs: Array(MEASURED).fill(100_000),
     },
   };
 }
@@ -200,7 +209,10 @@ test("T4 假运行器注入下完整走 3 对并写出两份通过校验的收�
   assert.deepEqual(runner.calls.map((call) => call.mode),
     ["native", "browser", "browser", "native", "native", "browser"]);
   for (const call of runner.calls) {
-    assert.equal(call.warmupTicks, WARMUP);
+    assert.equal(call.warmupTicks, undefined);
+    assert.deepEqual(call.window, WINDOW);
+    assert.equal(call.window.warmupTicks, WARMUP);
+    assert.equal(call.ticksPerDay, undefined);
     assert.equal(call.expectedGroups, 1);
     assert.equal(call.contract, "free-restart");
     assert.equal(call.sourceRoot, c.sourceRoot);
@@ -213,21 +225,42 @@ test("T4 假运行器注入下完整走 3 对并写出两份通过校验的收�
   validateLibosReceipt(browser, "browser");
   assert.equal(native.context.target, "native");
   assert.equal(browser.context.target, "browser");
+  assert.equal(native.context.warmupTicks, WARMUP);
+  assert.equal(native.context.measuredTicks, MEASURED);
+  assert.equal(browser.context.warmupTicks, WARMUP);
+  assert.equal(browser.context.measuredTicks, MEASURED);
   assert.equal(native.samples.length, 3);
   assert.deepEqual(native.samples.map((s) => s.pairId), ["pair-1", "pair-2", "pair-3"]);
   for (const sample of [...native.samples, ...browser.samples]) {
     assert.deepEqual(Object.keys(sample).sort(), ["authority", "cpuNs", "elapsedNs", "measurementId",
       "memoryPeak", "pairId", "shutdownNs", "startupNs", "tickNs"]);
+    assert.equal(sample.tickNs.length, MEASURED);
+    assert.equal(sample.authority.firstCommittedTick, 61);
+    assert.equal(sample.authority.lastCommittedTick, 300);
+    assert.equal(sample.authority.lastCommittedSeq, 1500);
   }
   assert.equal(native.artifactSha256, sha256(await readFile(c.server, "utf8")));
   assert.equal(browser.artifactSha256, sha256(JSON.stringify({ glue: GLUE_SHA, wasm: WASM_SHA })));
   assert.notEqual(native.artifactSha256, browser.artifactSha256);
   for (const pairId of ["pair-1", "pair-2", "pair-3"]) {
     for (const side of ["native", "browser"]) {
-      assert.ok(await readJson(path.join(c.output, `${side}-${pairId}-evidence.json`)));
+      const evidence = await readJson(path.join(c.output, `${side}-${pairId}-evidence.json`));
+      assert.equal(evidence.parameters.warmupTicks, WARMUP);
+      assert.equal(evidence.parameters.measuredTicks, MEASURED);
+      assert.equal(evidence.parameters.bridgeTicks, 52);
+      assert.equal(evidence.parameters.measuredTradingDays, 4);
+      assert.equal(evidence.parameters.measurementStartTick, 60);
+      assert.equal(evidence.parameters.measurementEndTick, 300);
+      assert.equal(evidence.sample.tickNs.length, MEASURED);
     }
   }
-  assert.ok(await readJson(path.join(c.output, "parameters.json")));
+  const parameters = await readJson(path.join(c.output, "parameters.json"));
+  assert.equal(parameters.concurrency.warmupTicks, WARMUP);
+  assert.equal(parameters.concurrency.measuredTicks, MEASURED);
+  assert.equal(parameters.concurrency.bridgeTicks, 52);
+  assert.equal(parameters.concurrency.measuredTradingDays, 4);
+  assert.equal(parameters.concurrency.measurementStartTick, 60);
+  assert.equal(parameters.concurrency.measurementEndTick, 300);
 });
 
 test("T5 同一假数据经判定器通过；浏览器耗时放大 1.5 倍则吞吐门失败", { timeout: 10_000 }, async (t) => {
