@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { reduceEngineUpdate } from "./protocol/reduce.ts";
+import { normalizeEngineUpdate } from "./protocol/normalize.ts";
+import { parseEngineUpdate } from "./protocol/parse.ts";
+import { translateEngineUpdate } from "./protocol/stock-identity.ts";
 import {
   baseState,
+  civilUpdate,
   firstFrame,
   frame,
   isJsonRecord,
@@ -11,6 +15,34 @@ import {
   tickBatch,
 } from "./protocol-test-fixtures.ts";
 import type { JsonRecord, JsonValue } from "./protocol-test-fixtures.ts";
+import type { CatalogResolver } from "./catalog-resolver.ts";
+import type { ProtocolState } from "./protocol/types.ts";
+import { effectsFromFacts, civilBarrierEffects } from "./protocol/effects.ts";
+import { canonicalJson } from "./protocol/canonical.ts";
+import { canonicalEngineUpdate } from "./protocol/validate.ts";
+
+function recordingState(): { state: ProtocolState; calls: string[] } {
+  const base = baseState();
+  const calls: string[] = [];
+  const catalogResolver: CatalogResolver = {
+    ...base.catalogResolver,
+    stockCode(id, path = "StockId") {
+      calls.push(path);
+      return base.catalogResolver.stockCode(id, path);
+    },
+  };
+  return { state: { ...base, catalogResolver }, calls };
+}
+
+function engineUpdateCalls(calls: readonly string[]): number {
+  // 每次整包翻译都会恰好访问一次权威快照市场；逐 StockId 调用次数随后仍可增长。
+  return calls.filter((path) => path === "EngineUpdate.TickBatch.frames[0].timeseries_payload.markets"
+    || path === "EngineUpdate.CivilUpdate.refresh.snapshot.markets").length;
+}
+
+function expectedNormalizedUpdate(state: ProtocolState, update: unknown) {
+  return normalizeEngineUpdate(translateEngineUpdate(parseEngineUpdate(update), "EngineUpdate", state.catalogResolver));
+}
 
 test("Given three frames including an empty one, when reduced, then every frame and timeseries survives", () => {
   const result = reduceEngineUpdate(
@@ -156,4 +188,123 @@ test("Given null final snapshot or a valid empty frame, when reduced, then the c
   const empty = reduceEngineUpdate(baseState(), "generation-1", tickBatch([frame(1, 0, [])], snapshot(1, 0)));
   assert.equal(empty.kind, "applied");
   assert.deepEqual(empty.state.intraday.map((item) => [item.tick, item.seqFrom, item.seqTo, item.events.length]), [[1, 0, 0, 0]]);
+});
+
+test("applied TickBatch translates the whole EngineUpdate only once for full snapshot, null and delta", () => {
+  const delta = {
+    seq_from: 0, seq_to: 1, tick: 1, day: 0, phase: "Continuous",
+    mirror_origin: snapshot(1, 1)["mirror_origin"],
+    accounts: {}, working_orders: { reset: true, upserts: [], removed: [] },
+  };
+  const updates = [
+    tickBatch([frame(1, 0, [0])], snapshot(1, 1)),
+    tickBatch([frame(1, 0, [0])], null),
+    tickBatch([frame(1, 0, [0])], null, delta),
+  ];
+  for (const update of updates) {
+    const { state, calls } = recordingState();
+    const result = reduceEngineUpdate(state, "generation-1", update);
+    assert.equal(result.kind, "applied");
+    assert.equal(engineUpdateCalls(calls), 1, "appliedState 必须复用已翻译归一化的同一 EngineUpdate");
+    calls.length = 0;
+    const retry = reduceEngineUpdate(result.state, "generation-1", update);
+    assert.equal(retry.kind, "exact-retry");
+    assert.equal(retry.state, result.state);
+    assert.deepEqual(retry.update, result.update);
+    assert.deepEqual(retry.effects, []);
+    assert.equal(engineUpdateCalls(calls), 1, "exact-retry 仍须返回同一次翻译归一化的 update");
+  }
+});
+
+test("applied CivilUpdate translates the whole EngineUpdate only once", () => {
+  const prior = reduceEngineUpdate(baseState(), "generation-1", tickBatch([frame(1, 0, [0])], snapshot(1, 1)));
+  const { state, calls } = recordingState();
+  const result = reduceEngineUpdate({ ...prior.state, catalogResolver: state.catalogResolver }, "generation-1", civilUpdate());
+  assert.equal(result.kind, "applied");
+  assert.equal(engineUpdateCalls(calls), 1, "CivilUpdate refresh 必须复用第一次翻译与归一化结果");
+});
+
+test("TickBatch update/state/effects equal the independently translated normalized result without mutating input", () => {
+  const delta = {
+    seq_from: 0, seq_to: 2, tick: 2, day: 0, phase: "Continuous",
+    mirror_origin: snapshot(2, 2)["mirror_origin"],
+    accounts: {}, working_orders: { reset: true, upserts: [], removed: [] },
+  };
+  const updates = [
+    tickBatch([frame(1, 0, [0, 1]), frame(2, 2, [0])], snapshot(2, 3)),
+    tickBatch([frame(1, 0, [0, 1]), frame(2, 2, [])], snapshot(2, 2)),
+    tickBatch([frame(1, 0, [0]), frame(2, 1, [])], null),
+    tickBatch([frame(1, 0, [0]), frame(2, 1, [0])], null, delta),
+  ];
+  for (const update of updates) {
+    const { state } = recordingState();
+    const updateBefore = structuredClone(update);
+    const snapshotBefore = canonicalJson(state.snapshot);
+    const intradayBefore = canonicalJson(state.intraday);
+    const acceptedBefore = new Map(state.accepted);
+    const expectedUpdate = expectedNormalizedUpdate(state, update);
+    const result = reduceEngineUpdate(state, "generation-1", update);
+    assert.equal(result.kind, "applied");
+    assert.equal(result.update.kind, "tick-batch");
+    if (expectedUpdate.kind !== "tick-batch") throw new Error("test fixture invalid");
+    assert.deepEqual(result.update, expectedUpdate);
+    assert.deepEqual(result.state.intraday, expectedUpdate.frames);
+    const finalFrame = expectedUpdate.frames.at(-1);
+    if (finalFrame === undefined) throw new Error("test fixture invalid");
+    assert.deepEqual(result.state.accepted, new Map([[
+      `${finalFrame.tick}\u0000${finalFrame.seqTo}`, canonicalEngineUpdate(parseEngineUpdate(update)),
+    ]]));
+    assert.equal(result.state.cursor.generation, "generation-1");
+    assert.deepEqual(result.state.cursor, { generation: "generation-1", tick: 2, seq: finalFrame.seqTo });
+    if (expectedUpdate.runtimeSnapshot !== null) {
+      assert.equal(result.state.snapshot, result.update.runtimeSnapshot);
+      assert.deepEqual(result.state.snapshot, expectedUpdate.runtimeSnapshot);
+    } else if (expectedUpdate.runtimeDelta === null) {
+      assert.equal(result.state.snapshot, state.snapshot);
+    } else {
+      assert.deepEqual(result.state.snapshot.tick, expectedUpdate.runtimeDelta.tick);
+      assert.deepEqual(result.state.snapshot.seq, expectedUpdate.runtimeDelta.seq_to);
+      assert.deepEqual(result.state.snapshot.mirror_origin, expectedUpdate.runtimeDelta.mirror_origin);
+      assert.deepEqual(result.state.snapshot.accounts, state.snapshot.accounts);
+    }
+    assert.deepEqual(result.effects, expectedUpdate.frames.flatMap((item) => effectsFromFacts(item.facts, item.continuousPoints, item.tick)));
+    assert.deepEqual(update, updateBefore);
+    assert.equal(canonicalJson(state.snapshot), snapshotBefore);
+    assert.equal(canonicalJson(state.intraday), intradayBefore);
+    assert.deepEqual(state.accepted, acceptedBefore);
+    assert.deepEqual(state.cursor, { generation: "generation-1", tick: 0, seq: 0 });
+  }
+});
+
+test("CivilUpdate update/state/effects reuse refresh snapshot and preserve input immutability", () => {
+  const prior = reduceEngineUpdate(baseState(), "generation-1", tickBatch([frame(1, 0, [0])], snapshot(1, 1)));
+  const { state } = recordingState();
+  const update = civilUpdate();
+  const updateBefore = structuredClone(update);
+  const stateBefore = { ...prior.state, catalogResolver: state.catalogResolver };
+  const snapshotBefore = canonicalJson(stateBefore.snapshot);
+  const expectedUpdate = expectedNormalizedUpdate(stateBefore, update);
+  const result = reduceEngineUpdate(stateBefore, "generation-1", update);
+  assert.equal(result.kind, "applied");
+  assert.equal(result.update.kind, "civil-update");
+  if (expectedUpdate.kind !== "civil-update") throw new Error("test fixture invalid");
+  assert.deepEqual(result.update, expectedUpdate);
+  assert.equal(result.update.refresh, result.update.update.refresh);
+  assert.equal(result.state.snapshot, result.update.refresh.snapshot);
+  assert.deepEqual(result.state.securities, result.update.refresh.securities);
+  assert.deepEqual(result.state.publicPublicationIds, result.update.refresh.public_publication_ids);
+  assert.deepEqual(result.state.cursor, { generation: "generation-1", tick: 1, seq: 2 });
+  assert.deepEqual(result.state.intraday, []);
+  assert.equal(result.state.accepted.size, 1);
+  assert.deepEqual(result.state.playerWorkingOrders, {});
+  assert.equal(result.state.playerOrdersReady, false);
+  assert.deepEqual(result.effects, [
+    ...effectsFromFacts(result.update.update.facts, {}, result.update.update.tick),
+    ...civilBarrierEffects(result.update.update.kinds),
+  ]);
+  assert.deepEqual(update, updateBefore);
+  assert.equal(canonicalJson(stateBefore.snapshot), snapshotBefore);
+  assert.deepEqual(stateBefore.cursor, { generation: "generation-1", tick: 1, seq: 1 });
+  assert.equal(stateBefore.accepted.size, 1);
+  assert.equal(stateBefore.intraday.length, 1);
 });

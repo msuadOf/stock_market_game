@@ -4,7 +4,7 @@ import { effectsFromFacts, civilBarrierEffects } from "./effects.ts";
 import { normalizeEngineUpdate } from "./normalize.ts";
 import { parseEngineUpdate } from "./parse.ts";
 import { applyRuntimeDelta } from "./runtime-delta.ts";
-import { translateEngineUpdate, translateRuntimeDelta, translateSnapshot, type WireEngineUpdate } from "./stock-identity.ts";
+import { translateEngineUpdate, type WireEngineUpdate } from "./stock-identity.ts";
 import {
   type NormalizedEngineUpdate,
   type ProtocolEffect,
@@ -72,25 +72,21 @@ function expectedCursor(state: ProtocolState, range: ReturnType<typeof updateRan
   }
 }
 
-function appliedState(state: ProtocolState, generation: string, update: WireEngineUpdate, canonical: string): ProtocolState {
+function appliedState(state: ProtocolState, generation: string, update: WireEngineUpdate, canonical: string, normalized: NormalizedEngineUpdate): ProtocolState {
   const range = updateRange(update);
   const replayKey = `${range.tick}\u0000${range.to}`;
   if ("TickBatch" in update) {
-    const batch = update.TickBatch;
     const accepted = new Map(state.accepted);
     accepted.set(replayKey, canonical);
-    // 数值 wire 在通过校验后整体翻译为代码串形态，再进入归一化与状态应用。
-    const coded = translateEngineUpdate(update, "EngineUpdate", state.catalogResolver);
-    const normalized = normalizeEngineUpdate(coded);
     if (normalized.kind !== "tick-batch") {
       throw new ProtocolError("PROTOCOL_MALFORMED", "protocol.reduce", "TickBatch 归一化类型不匹配");
     }
     const frames = normalized.frames;
-    const runtimeSnapshot = batch.runtime_snapshot === null ? null : translateSnapshot(batch.runtime_snapshot, "protocol.reduce.runtime_snapshot", state.catalogResolver);
+    const runtimeSnapshot = normalized.runtimeSnapshot;
     const finalFrame = frames.at(-1);
     if (finalFrame === undefined) throw new ProtocolError("PROTOCOL_MALFORMED", "protocol.reduce", "TickBatch 不得为空");
-    const deltaState = batch.runtime_delta !== undefined
-      ? applyRuntimeDelta(state, translateRuntimeDelta(batch.runtime_delta, "protocol.reduce.runtime_delta", state.catalogResolver), finalFrame.markets, finalFrame.activeDailyCandles)
+    const deltaState = normalized.runtimeDelta !== null
+      ? applyRuntimeDelta(state, normalized.runtimeDelta, finalFrame.markets, finalFrame.activeDailyCandles)
       : runtimeSnapshot === null ? null : { snapshot: runtimeSnapshot, playerWorkingOrders: {}, playerOrdersReady: false };
     return {
       ...state,
@@ -102,8 +98,6 @@ function appliedState(state: ProtocolState, generation: string, update: WireEngi
     };
   }
   const civil = update.CivilUpdate;
-  const coded = translateEngineUpdate(update, "EngineUpdate", state.catalogResolver);
-  const normalized = normalizeEngineUpdate(coded);
   if (normalized.kind !== "civil-update") {
     throw new ProtocolError("PROTOCOL_MALFORMED", "protocol.reduce", "CivilUpdate 归一化类型不匹配");
   }
@@ -111,7 +105,7 @@ function appliedState(state: ProtocolState, generation: string, update: WireEngi
     ...state,
     cursor: { generation, tick: range.tick, seq: range.to },
     // normalized 已按 civil-update 收窄，携带同一份翻译后 CodedCivilUpdate（含 refresh.snapshot）。
-    snapshot: normalized.update.refresh.snapshot,
+    snapshot: normalized.refresh.snapshot,
     securities: civil.refresh.securities,
     publicPublicationIds: civil.refresh.public_publication_ids,
     // 日界只留下本次屏障的摘要用于重传验真，旧分时和重放正文一并释放。
@@ -142,7 +136,7 @@ export function reduceEngineUpdate(
   expectedCursor(state, range);
   return {
     kind: "applied",
-    state: appliedState(state, generation, update, replayValue),
+    state: appliedState(state, generation, update, replayValue, normalizedUpdate),
     update: normalizedUpdate,
     effects: updateEffects(normalizedUpdate),
   };
