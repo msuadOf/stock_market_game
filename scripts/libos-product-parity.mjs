@@ -201,6 +201,9 @@ export function createPublicationQueue({
 } = {}) {
   const queue = [];
   const waiters = [];
+  const sourceUpdateKey = Symbol("publishedScenarioSourceUpdate");
+  const unwrap = (value) => value !== null && typeof value === "object" && Object.hasOwn(value, sourceUpdateKey)
+    ? value[sourceUpdateKey] : value;
   const finish = (waiter, error, value) => {
     cancel(waiter.timer);
     const index = waiters.indexOf(waiter);
@@ -212,11 +215,13 @@ export function createPublicationQueue({
     const failure = getFailure();
     return failure === undefined ? undefined : new Error(`Browser Worker 故障：${JSON.stringify(failure)}`);
   };
-  const publish = (update) => {
+  const publish = (update, sourceUpdate) => {
     if (!isCurrent(update)) return;
+    // 投影消费 reducer 的 normalized update；权威夹具仍需原始 wire 形态与事实顺序。
+    const value = sourceUpdate === undefined ? update : { update, [sourceUpdateKey]: sourceUpdate };
     const waiter = waiters.shift();
-    if (waiter === undefined) queue.push(update);
-    else finish(waiter, undefined, update);
+    if (waiter === undefined) queue.push(value);
+    else finish(waiter, undefined, value);
   };
   const fail = (error) => {
     const failure = failureError() ?? error;
@@ -226,11 +231,12 @@ export function createPublicationQueue({
     const failure = failureError();
     if (failure !== undefined) throw failure;
     while (queue.length > 0) {
-      const update = queue.shift();
+      const value = queue.shift();
+      const update = unwrap(value);
       if (isCurrent(update)) return update;
     }
     return new Promise((resolve, reject) => {
-      const waiter = { resolve, reject };
+      const waiter = { resolve: (value) => resolve(unwrap(value)), reject };
       waiter.timer = schedule(() => finish(waiter,
         new Error("Browser Worker 未发布已单步提交的协议更新")), timeoutMs);
       waiters.push(waiter);
@@ -269,11 +275,26 @@ export function createPublishedScenarioState({ createProtocolState, parseBaselin
       throw new Error(`published scenario generation 不匹配：当前 ${current.cursor.generation}，更新 ${generation}`);
     }
     const reduction = reduceEngineUpdate(current, generation, update);
-    if (reduction.kind === "exact-retry") return;
+    if (reduction.kind === "exact-retry") return reduction.update;
     if (reduction.kind !== "applied") throw new Error(`published scenario reducer 返回未知结果：${reduction.kind}`);
-    current = reduction.state;
-    // CivilUpdate 的 refresh.snapshot 不含权威自然日；下一次 state() 必须取同游标 baseline。
-    if (update !== null && typeof update === "object" && Object.hasOwn(update, "CivilUpdate")) refreshNeeded = true;
+    if (update !== null && typeof update === "object" && Object.hasOwn(update, "CivilUpdate")) {
+      const normalized = reduction.update;
+      if (normalized.kind !== "civil-update") throw new Error("published scenario CivilUpdate normalized 形状无效");
+      // envelope 已携带同游标切面；按真实 refresh 的 installBaseline 投影重建，避免额外 Worker 往返。
+      installBaseline({
+        type: "baseline",
+        generation,
+        snapshot: normalized.refresh.snapshot,
+        civilDate: normalized.update.civil_date,
+        catalogResolver: current.catalogResolver,
+        securities: normalized.refresh.securities,
+        publicPublicationIds: normalized.refresh.public_publication_ids,
+        workingOrders: [],
+      });
+    } else {
+      current = reduction.state;
+    }
+    return reduction.update;
   };
   return {
     installBaseline,
@@ -289,6 +310,12 @@ export function createPublishedScenarioState({ createProtocolState, parseBaselin
       return { ...current.snapshot, civilDate };
     },
   };
+}
+
+export function applyPublishedScenarioUpdate(publishedScenario, publications, update) {
+  const normalized = publishedScenario.applyUpdate(update.generation, update.update);
+  publications.publish(normalized, update.update);
+  return normalized;
 }
 
 let linuxClockTick;
@@ -510,7 +537,7 @@ async function browserWorker(page, setup, { window, expectedGroups, browser }) {
         return summarizeChromiumProcessCpu(start, end);
       });
     }
-    const outcome = await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, performanceWindow, scenarioWindow, expectedGroups, publicationQueueSource, diagnosticSource, publishedScenarioStateSource, browserErrorSerializerSource, browserScenarioRunnerSource, topologyObserverSource }) => {
+    const outcome = await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, performanceWindow, scenarioWindow, expectedGroups, publicationQueueSource, diagnosticSource, publishedScenarioStateSource, publishedUpdateSource, browserErrorSerializerSource, browserScenarioRunnerSource, topologyObserverSource }) => {
       const browserFailureFromError = (0, eval)("(" + browserErrorSerializerSource + ")");
       const runBrowserScenario = (0, eval)("(" + browserScenarioRunnerSource + ")");
       const observeScenarioTopology = (0, eval)("(" + topologyObserverSource + ")");
@@ -520,6 +547,7 @@ async function browserWorker(page, setup, { window, expectedGroups, browser }) {
       const createPublicationQueue = (0, eval)("(" + publicationQueueSource + ")");
       const measureScenarioDiagnostic = (0, eval)("(" + diagnosticSource + ")");
       const createPublishedScenarioState = (0, eval)("(" + publishedScenarioStateSource + ")");
+      const applyPublishedScenarioUpdate = (0, eval)("(" + publishedUpdateSource + ")");
       const { demand, executeScenario, fixtureFacts, SCENARIO } = await import(fixtureModule);
       const { observeAuthorityPort } = await import(fixtureModule.replace("libos-product-scenario.mjs", "session-authority-happy-scenario.mjs"));
       const { createWorkerHost } = await import("/src/host/worker-host.ts");
@@ -566,9 +594,7 @@ async function browserWorker(page, setup, { window, expectedGroups, browser }) {
             baseline = update;
           } else {
             // 先提交投影再发布，step()/civil() 从 queue 取到更新时 state() 已同步。
-            const normalized = normalizeSerdeValue(update.update, "product-parity.WASM");
-            publishedScenario.applyUpdate(update.generation, normalized);
-            publications.publish(normalized);
+            applyPublishedScenarioUpdate(publishedScenario, publications, update);
           }
         }, (value) => { failure = value; publications.fail(); });
         await host.stop();
@@ -648,6 +674,7 @@ async function browserWorker(page, setup, { window, expectedGroups, browser }) {
       publicationQueueSource: createPublicationQueue.toString(),
       diagnosticSource: measureScenarioDiagnostic.toString(),
       publishedScenarioStateSource: createPublishedScenarioState.toString(),
+      publishedUpdateSource: applyPublishedScenarioUpdate.toString(),
       browserErrorSerializerSource: browserFailureFromError.toString(),
       browserScenarioRunnerSource: runBrowserScenario.toString(),
       topologyObserverSource: observeScenarioTopology.toString(),

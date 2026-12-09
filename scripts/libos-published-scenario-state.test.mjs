@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import * as parity from "./libos-product-parity.mjs";
 import { createProtocolState } from "../apps/web/src/host/protocol/types.ts";
@@ -51,11 +52,15 @@ function fixture({ failReduce = false, failParse = false, failRefresh = false } 
       if (Object.hasOwn(update, "TickBatch")) {
         const tick = update.TickBatch.tick;
         return { kind: "applied", state: { ...state, cursor: { generation, tick, seq: state.cursor.seq + 1 },
-          snapshot: snapshot(tick, state.cursor.seq + 1) } };
+          snapshot: snapshot(tick, state.cursor.seq + 1) },
+        update: { kind: "tick-batch", frames: [], runtimeSnapshot: null, runtimeDelta: null } };
       }
       if (Object.hasOwn(update, "CivilUpdate")) {
+        const nextSnapshot = snapshot(state.cursor.tick, state.cursor.seq + 1);
+        const refresh = { snapshot: nextSnapshot, securities: [{ code: "000001" }], public_publication_ids: ["publication-2"] };
         return { kind: "applied", state: { ...state, cursor: { generation, tick: state.cursor.tick, seq: state.cursor.seq + 1 },
-          snapshot: snapshot(state.cursor.tick, state.cursor.seq + 1) } };
+          snapshot: nextSnapshot, playerWorkingOrders: {}, playerOrdersReady: false },
+        update: { kind: "civil-update", update: { civil_date: "2026-12-09", refresh }, refresh, intraday: [] } };
       }
       throw new Error("未知更新");
     },
@@ -77,6 +82,49 @@ test("baseline 安装恢复完整快照并 hydration workingOrders", () => {
   });
 });
 
+test("Browser callback 不在夹具层重复 normalizeSerdeValue", async () => {
+  const source = await readFile(new URL("./libos-product-parity.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /normalizeSerdeValue\(update\.update/u,
+    "Browser callback 必须先归一化再交给 reducer，导致每个 update 归一化两次");
+});
+
+test("原始 Map/BigInt update 只归一化一次且 queue 收到 normalized update", () => {
+  const initial = createProtocolState(parseProtocolSnapshot(fixtureSnapshot(0, 0), "test.raw", defaultCatalogFixture), "1", defaultCatalogFixture);
+  const projection = parity.createPublishedScenarioState({ createProtocolState, parseBaselineWorkingOrders, reduceEngineUpdate });
+  projection.installBaseline({ type: "baseline", generation: "1", snapshot: initial.snapshot,
+    catalogResolver: initial.catalogResolver, securities: [], publicPublicationIds: [], workingOrders: [] });
+  class CountingMap extends Map {
+    iterations = 0;
+    *[Symbol.iterator]() {
+      this.iterations += 1;
+      yield* super[Symbol.iterator]();
+    }
+  }
+  const markets = new CountingMap([["0", market()]]);
+  const raw = tickBatch([{ ...frame(1, 0, [0]), tick: 1n }], null);
+  raw.TickBatch.frames[0].timeseries_payload = { ...raw.TickBatch.frames[0].timeseries_payload, markets };
+  const published = [];
+  parity.applyPublishedScenarioUpdate(projection, { publish: (update) => published.push(update) }, { generation: "1", update: raw });
+  assert.equal(markets.iterations, 1, "原始 Map 只能被 reducer 的 parseEngineUpdate 遍历一次");
+  assert.equal(published.length, 1);
+  assert.equal(published[0].kind, "tick-batch");
+  assert.equal(published[0].frames[0].markets[FIXTURE_STOCK_CODE].last_price, "1000");
+  assert.equal(typeof published[0].frames[0].markets[FIXTURE_STOCK_CODE].last_price, "string");
+});
+
+test("publication queue 接收 normalized update 但向权威夹具返回原始 wire update", async () => {
+  const raw = { TickBatch: { frames: [] } };
+  const normalized = { kind: "tick-batch", frames: [] };
+  const projection = { applyUpdate(generation, update) {
+    assert.equal(generation, "1");
+    assert.equal(update, raw);
+    return normalized;
+  } };
+  const queue = parity.createPublicationQueue();
+  parity.applyPublishedScenarioUpdate(projection, queue, { generation: "1", update: raw });
+  assert.equal(await queue.take(), raw, "权威事实比较必须保留原始 wire 形态与事实顺序");
+});
+
 test("连续 TickBatch 直接返回投影且不 refresh", async () => {
   const { projection, calls, refresh } = fixture();
   let refreshes = 0;
@@ -89,22 +137,24 @@ test("连续 TickBatch 直接返回投影且不 refresh", async () => {
   assert.equal(calls.reduce, 2);
 });
 
-test("CivilUpdate 后必须 refresh 并采用新基线自然日", async () => {
-  const { projection, refresh } = fixture();
-  projection.installBaseline(baseline());
+test("CivilUpdate 后不 refresh，并从 envelope 重建同游标 baseline", async () => {
+  const { projection, calls } = fixture();
+  projection.installBaseline({ ...baseline(), workingOrders: [{ id: 7 }] });
   projection.applyUpdate("1", { CivilUpdate: {} });
-  await projection.state(async () => {
-    await refresh();
-    projection.installBaseline({ ...baseline("1", 0, 1), civilDate: "2026-12-09" });
-  });
   assert.equal(projection.refreshNeeded(), false);
-  assert.equal((await projection.state(async () => assert.fail("不得重复 refresh"))).civilDate, "2026-12-09");
+  const state = await projection.state(async () => assert.fail("CivilUpdate 不得调用 host.refreshBaseline"));
+  assert.deepEqual([state.tick, state.seq, state.civilDate], [0, 1, "2026-12-09"]);
+  assert.deepEqual(projection.currentState().securities, [{ code: "000001" }]);
+  assert.deepEqual(projection.currentState().publicPublicationIds, ["publication-2"]);
+  assert.equal(Object.keys(projection.currentState().playerWorkingOrders).length, 0);
+  assert.equal(projection.currentState().playerOrdersReady, true);
+  assert.equal(calls.refresh, 0);
 });
 
-test("refresh 失败不覆盖旧投影且保持待刷新标记", async () => {
+test("显式 refresh 失败不覆盖旧投影且保持待刷新标记", async () => {
   const { projection } = fixture();
   projection.installBaseline(baseline());
-  projection.applyUpdate("1", { CivilUpdate: {} });
+  projection.invalidate();
   const before = projection.currentState();
   await assert.rejects(projection.state(async () => { throw new Error("refresh 失败"); }), /refresh 失败/);
   assert.equal(projection.currentState(), before);
@@ -122,12 +172,14 @@ test("启动和 restore 后 invalidate 各触发一次 refresh", async () => {
   assert.equal(refreshes, 2);
 });
 
-test("reducer 抛错保持 current/civilDate/refreshNeeded 原子不变", () => {
+test("reducer 抛错保持 current/civilDate/refreshNeeded 原子不变", async () => {
   const failing = fixture({ failReduce: true });
   failing.projection.installBaseline(baseline());
   const before = failing.projection.currentState();
+  const beforeState = await failing.projection.state(async () => assert.fail("基线已安装，不得 refresh"));
   assert.throws(() => failing.projection.applyUpdate("1", { TickBatch: { tick: 1 } }), /reducer 失败/);
   assert.equal(failing.projection.currentState(), before);
+  assert.deepEqual(await failing.projection.state(async () => assert.fail("失败后不得 refresh")), beforeState);
   assert.equal(failing.projection.refreshNeeded(), false);
 });
 
@@ -149,17 +201,36 @@ test("无基线和 generation 不匹配显式失败", async () => {
   await assert.rejects(failing.projection.state(failing.refresh), /refresh 失败/);
 });
 
-test("exact-retry 不改变投影对象或 civilDate", () => {
+test("exact-retry 发布 normalized update 且 queue 保留原始 wire update，不改变投影对象或 civilDate", async () => {
   const createPublishedScenarioState = parity.createPublishedScenarioState;
+  const normalized = { kind: "tick-batch", frames: [] };
+  const raw = { TickBatch: { tick: 1, frames: [] } };
   const projection = createPublishedScenarioState({
     createProtocolState: (value, generation) => ({ cursor: { generation }, snapshot: value }),
     parseBaselineWorkingOrders: () => [],
-    reduceEngineUpdate: (state) => ({ kind: "exact-retry", state }),
+    reduceEngineUpdate: (state, generation, update) => {
+      assert.equal(generation, "1");
+      assert.equal(update, raw);
+      return { kind: "exact-retry", state, update: normalized };
+    },
   });
   projection.installBaseline(baseline());
   const before = projection.currentState();
-  projection.applyUpdate("1", { TickBatch: { tick: 1 } });
+  const beforeState = await projection.state(async () => assert.fail("基线已安装，不得 refresh"));
+  const queue = parity.createPublicationQueue();
+  const publishCalls = [];
+  const publications = { publish(...args) {
+    publishCalls.push(args);
+    queue.publish(...args);
+  } };
+  assert.equal(parity.applyPublishedScenarioUpdate(projection, publications, { generation: "1", update: raw }), normalized);
+  assert.equal(publishCalls.length, 1, "exact-retry 仍须发布一次 normalized update");
+  assert.equal(publishCalls[0][0], normalized);
+  assert.equal(publishCalls[0][1], raw);
+  assert.equal(await queue.take(), raw, "权威事实比较必须保留原始 wire 形态与事实顺序");
   assert.equal(projection.currentState(), before);
+  assert.deepEqual(await projection.state(async () => assert.fail("exact-retry 后不得 refresh")), beforeState);
+  assert.equal(beforeState.civilDate, "2026-12-08");
 });
 
 test("生产 reducer 在真实 baseline 上保持 TickBatch 投影一致", () => {
@@ -440,13 +511,22 @@ test("真实 reducer 多拍 TickBatch（OrderAccepted/Trade/OrderCanceled）+ Ci
       },
     },
   };
+  const referenceProjection = parity.createPublishedScenarioState({ createProtocolState, parseBaselineWorkingOrders, reduceEngineUpdate });
+  referenceProjection.installBaseline({ type: "baseline", generation: "1", snapshot: gen1Snap0,
+    catalogResolver: defaultCatalogFixture, securities: securities(), publicPublicationIds: ["pub-1"], workingOrders: [] });
+  referenceProjection.applyUpdate("1", tick1Batch);
+  referenceProjection.applyUpdate("1", tick2Batch);
+  referenceProjection.applyUpdate("1", tick3Batch);
   projection.applyUpdate("1", civilMsg);
-  assert.equal(projection.refreshNeeded(), true);
+  referenceProjection.applyUpdate("1", civilMsg);
+  assert.equal(projection.refreshNeeded(), false);
 
   const civilBaselineSnap = parseProtocolSnapshot(civilSnap, "test.gen1.civil", defaultCatalogFixture);
-  const afterCivil = await projection.state(async () => {
-    refreshCount += 1;
-    projection.installBaseline({
+  refreshCount = 0;
+  const afterCivil = await projection.state(async () => { refreshCount += 1; });
+  assert.equal(refreshCount, 0);
+  const referenceAfterCivil = await referenceProjection.state(async () => {
+    referenceProjection.installBaseline({
       type: "baseline",
       generation: "1",
       snapshot: civilBaselineSnap,
@@ -457,7 +537,8 @@ test("真实 reducer 多拍 TickBatch（OrderAccepted/Trade/OrderCanceled）+ Ci
       workingOrders: [],
     });
   });
-  assert.equal(refreshCount, 1);
+  assert.deepEqual(projection.currentState(), referenceProjection.currentState());
+  assert.deepEqual(afterCivil, referenceAfterCivil);
   assert.equal(afterCivil.tick, 3);
   assert.equal(afterCivil.seq, 5);
   assert.equal(afterCivil.civilDate, "2030-01-03");
@@ -486,7 +567,7 @@ test("真实 reducer 多拍 TickBatch（OrderAccepted/Trade/OrderCanceled）+ Ci
       workingOrders: [],
     });
   });
-  assert.equal(refreshCount, 2);
+  assert.equal(refreshCount, 1);
   assert.equal(projection.refreshNeeded(), false);
   // 确认不读到世代 1 的陈旧状态（tick=3, seq=5, cash=450000, last_price=1050, civilDate=2030-01-03）
   assert.equal(restored.tick, 1);
