@@ -4,7 +4,22 @@ import * as parity from "./libos-product-parity.mjs";
 import { createProtocolState } from "../apps/web/src/host/protocol/types.ts";
 import { reduceEngineUpdate } from "../apps/web/src/host/protocol/reduce.ts";
 import { parseBaselineWorkingOrders } from "../apps/web/src/host/protocol/runtime-delta.ts";
-import { baseState, frame, snapshot as fixtureSnapshot, tickBatch } from "../apps/web/src/host/protocol-test-fixtures.ts";
+import { parseProtocolSnapshot } from "../apps/web/src/host/protocol/parse.ts";
+import { defaultCatalogFixture } from "../apps/web/src/host/catalog-test-fixture.ts";
+import {
+  FIXTURE_STOCK_CODE,
+  FIXTURE_STOCK_ID,
+  baseState,
+  civilUpdate,
+  dailyCandle,
+  frame,
+  market,
+  mirrorOrigin,
+  securities,
+  snapshot as fixtureSnapshot,
+  tickBatch,
+  timeseries,
+} from "../apps/web/src/host/protocol-test-fixtures.ts";
 
 const snapshot = (tick, seq) => ({ tick, seq, markets: { "000001": {} }, accounts: {}, positions: {} });
 const baseline = (generation = "1", tick = 0, seq = 0) => ({
@@ -172,4 +187,333 @@ test("辅助函数可序列化注入且自包含", () => {
   });
   projection.installBaseline(baseline());
   assert.equal(projection.currentState().snapshot.tick, 0);
+});
+
+test("真实 reducer 多拍 TickBatch（OrderAccepted/Trade/OrderCanceled）+ CivilUpdate + load/restore 跨世代一致性", async () => {
+  const projection = parity.createPublishedScenarioState({
+    createProtocolState,
+    parseBaselineWorkingOrders,
+    reduceEngineUpdate,
+  });
+
+  const wireAccount = (cash, reservedCash, qty, t1Locked, reservedSellQty) => ({
+    cash,
+    reserved_cash: reservedCash,
+    positions: {
+      [String(FIXTURE_STOCK_ID)]: {
+        qty,
+        t1_locked: t1Locked,
+        invested_cents: "200000",
+        recovered_cents: "0",
+      },
+    },
+    reserved_sell_qty: reservedSellQty === 0 ? {} : { [String(FIXTURE_STOCK_ID)]: reservedSellQty },
+  });
+
+  const wireSnapshotWithAccount = (tick, seq, day, account, lastPrice = "1000") => ({
+    ...fixtureSnapshot(tick, seq),
+    day,
+    markets: { [String(FIXTURE_STOCK_ID)]: { ...market(), last_price: lastPrice } },
+    accounts: { "0": account },
+  });
+
+  // 世代 1 初始权威基线：cash=500000, reserved_cash=0, qty=200, t1_locked=0, reserved_sell_qty=0
+  const gen1Snap0 = parseProtocolSnapshot(
+    wireSnapshotWithAccount(0, 0, 0, wireAccount("500000", "0", 200, 0, 0)),
+    "test.gen1.baseline0",
+    defaultCatalogFixture,
+  );
+  projection.installBaseline({
+    type: "baseline",
+    generation: "1",
+    snapshot: gen1Snap0,
+    civilDate: "2030-01-02",
+    catalogResolver: defaultCatalogFixture,
+    securities: securities(),
+    publicPublicationIds: ["pub-1"],
+    workingOrders: [],
+  });
+
+  // 第 1 拍：OrderAccepted（买单冻结 100000 分），runtime_delta 更新现金冻结与工作委托
+  const tick1Account = wireAccount("500000", "100000", 200, 0, 0);
+  const tick1Batch = tickBatch(
+    [{
+      tick: 1,
+      seq_from: 0,
+      seq_to: 1,
+      facts: [{
+        key: { phase_rank: 4, entity: { Account: "0" }, source: "Sealed", local_event_index: 0 },
+        event: {
+          OrderAccepted: {
+            seq: 1,
+            account: "0",
+            code: FIXTURE_STOCK_ID,
+            id: 101,
+            side: "Buy",
+            price: "1000",
+            remaining_qty: 100,
+          },
+        },
+      }],
+      timeseries_payload: timeseries(1),
+    }],
+    null,
+    {
+      seq_from: 0,
+      seq_to: 1,
+      tick: 1,
+      day: 0,
+      phase: "Continuous",
+      mirror_origin: mirrorOrigin(1),
+      accounts: { "0": tick1Account },
+      working_orders: {
+        reset: true,
+        upserts: [{
+          id: 101,
+          code: FIXTURE_STOCK_ID,
+          side: "Buy",
+          price: "1000",
+          remainingQty: 100,
+          venue: "Continuous",
+          frozen: "Cash",
+        }],
+        removed: [],
+      },
+    },
+  );
+  projection.applyUpdate("1", tick1Batch);
+
+  // 第 2 拍：Trade + OrderAccepted（卖单挂单冻结 100 股，买单部分成交增加 T+1 锁定持仓，最新价 1050）
+  const tick2Account = wireAccount("450000", "50000", 250, 50, 100);
+  const tick2Timeseries = timeseries(2);
+  tick2Timeseries.markets = { [String(FIXTURE_STOCK_ID)]: { ...market(), last_price: "1050" } };
+  tick2Timeseries.active_daily_candles = { [String(FIXTURE_STOCK_ID)]: { ...dailyCandle(), close: "1050", high: "1050" } };
+  const tick2Batch = tickBatch(
+    [{
+      tick: 2,
+      seq_from: 1,
+      seq_to: 3,
+      facts: [
+        {
+          key: { phase_rank: 4, entity: { Stock: FIXTURE_STOCK_ID }, source: "Sealed", local_event_index: 0 },
+          event: { Trade: { seq: 2, code: FIXTURE_STOCK_ID, price: "1000", qty: 50, maker: "1", taker: "0" } },
+        },
+        {
+          key: { phase_rank: 4, entity: { Account: "0" }, source: "Sealed", local_event_index: 1 },
+          event: {
+            OrderAccepted: {
+              seq: 3,
+              account: "0",
+              code: FIXTURE_STOCK_ID,
+              id: 102,
+              side: "Sell",
+              price: "1050",
+              remaining_qty: 100,
+            },
+          },
+        },
+      ],
+      timeseries_payload: tick2Timeseries,
+    }],
+    null,
+    {
+      seq_from: 1,
+      seq_to: 3,
+      tick: 2,
+      day: 0,
+      phase: "Continuous",
+      mirror_origin: mirrorOrigin(2),
+      accounts: { "0": tick2Account },
+      working_orders: {
+        reset: false,
+        upserts: [
+          {
+            id: 101,
+            code: FIXTURE_STOCK_ID,
+            side: "Buy",
+            price: "1000",
+            remainingQty: 50,
+            venue: "Continuous",
+            frozen: "Cash",
+          },
+          {
+            id: 102,
+            code: FIXTURE_STOCK_ID,
+            side: "Sell",
+            price: "1050",
+            remainingQty: 100,
+            venue: "Continuous",
+            frozen: "Shares",
+          },
+        ],
+        removed: [],
+      },
+    },
+  );
+  projection.applyUpdate("1", tick2Batch);
+
+  // 第 3 拍：OrderCanceled（撤掉买单 101，释放剩余冻结现金 50000）
+  const tick3Account = wireAccount("450000", "0", 250, 50, 100);
+  const tick3Timeseries = timeseries(3);
+  tick3Timeseries.markets = { [String(FIXTURE_STOCK_ID)]: { ...market(), last_price: "1050" } };
+  const tick3Batch = tickBatch(
+    [{
+      tick: 3,
+      seq_from: 3,
+      seq_to: 4,
+      facts: [{
+        key: { phase_rank: 4, entity: { Account: "0" }, source: "Sealed", local_event_index: 0 },
+        event: { OrderCanceled: { seq: 4, account: "0", code: FIXTURE_STOCK_ID, id: 101, remaining_qty: 50 } },
+      }],
+      timeseries_payload: tick3Timeseries,
+    }],
+    null,
+    {
+      seq_from: 3,
+      seq_to: 4,
+      tick: 3,
+      day: 0,
+      phase: "Continuous",
+      mirror_origin: mirrorOrigin(3),
+      accounts: { "0": tick3Account },
+      working_orders: {
+        reset: false,
+        upserts: [],
+        removed: [101],
+      },
+    },
+  );
+  projection.applyUpdate("1", tick3Batch);
+
+  // 与权威基线逐字段比对
+  const authoritativeSnap3 = parseProtocolSnapshot(
+    wireSnapshotWithAccount(3, 4, 0, tick3Account, "1050"),
+    "test.gen1.baseline3",
+    defaultCatalogFixture,
+  );
+  let refreshCount = 0;
+  const projected3 = await projection.state(async () => { refreshCount += 1; });
+  assert.equal(refreshCount, 0);
+  assert.equal(projected3.tick, authoritativeSnap3.tick);
+  assert.equal(projected3.seq, authoritativeSnap3.seq);
+  assert.equal(projected3.civilDate, "2030-01-02");
+  assert.deepEqual(projected3.markets[FIXTURE_STOCK_CODE], authoritativeSnap3.markets[FIXTURE_STOCK_CODE]);
+  assert.equal(projected3.accounts[0].cash, authoritativeSnap3.accounts[0].cash);
+  assert.equal(projected3.accounts[0].reserved_cash, authoritativeSnap3.accounts[0].reserved_cash);
+  assert.deepEqual(
+    projected3.accounts[0].positions[FIXTURE_STOCK_CODE],
+    authoritativeSnap3.accounts[0].positions[FIXTURE_STOCK_CODE],
+  );
+  assert.deepEqual(projected3.accounts[0].reserved_sell_qty, authoritativeSnap3.accounts[0].reserved_sell_qty);
+  assert.deepEqual(Object.keys(projection.currentState().playerWorkingOrders), ["102"]);
+
+  // 日结 CivilUpdate：需把 cursor 对齐到 tick=3, seq=4
+  const baseCivil = civilUpdate().CivilUpdate;
+  const civilAccountAfterClose = wireAccount("450000", "0", 250, 0, 0);
+  const civilSnap = wireSnapshotWithAccount(3, 5, 1, civilAccountAfterClose, "1050");
+  const civilMsg = {
+    CivilUpdate: {
+      ...baseCivil,
+      tick: 3,
+      seq_from: 4,
+      seq_to: 5,
+      facts: [{
+        key: { phase_rank: 6, entity: "Session", source: "Session", local_event_index: 0 },
+        event: {
+          CivilDateAdvanced: {
+            seq: 5,
+            settled_date: "2030-01-02",
+            next_date: "2030-01-03",
+            next_status: "Trading",
+          },
+        },
+      }],
+      refresh: {
+        ...baseCivil.refresh,
+        ticks_per_day: 3,
+        snapshot: civilSnap,
+        intraday: [
+          tick1Batch.TickBatch.frames[0],
+          tick2Batch.TickBatch.frames[0],
+          tick3Batch.TickBatch.frames[0],
+        ],
+      },
+    },
+  };
+  projection.applyUpdate("1", civilMsg);
+  assert.equal(projection.refreshNeeded(), true);
+
+  const civilBaselineSnap = parseProtocolSnapshot(civilSnap, "test.gen1.civil", defaultCatalogFixture);
+  const afterCivil = await projection.state(async () => {
+    refreshCount += 1;
+    projection.installBaseline({
+      type: "baseline",
+      generation: "1",
+      snapshot: civilBaselineSnap,
+      civilDate: "2030-01-03",
+      catalogResolver: defaultCatalogFixture,
+      securities: securities(),
+      publicPublicationIds: ["pub-2"],
+      workingOrders: [],
+    });
+  });
+  assert.equal(refreshCount, 1);
+  assert.equal(afterCivil.tick, 3);
+  assert.equal(afterCivil.seq, 5);
+  assert.equal(afterCivil.civilDate, "2030-01-03");
+  assert.equal(afterCivil.accounts[0].positions[FIXTURE_STOCK_CODE].t1_locked, 0);
+  assert.deepEqual(afterCivil.accounts[0].reserved_sell_qty, civilBaselineSnap.accounts[0].reserved_sell_qty);
+
+  // load/restore 跨世代切换（generation "1" -> "2"，恢复到旧 tick/seq 与不同账户状态）
+  const gen2Account = wireAccount("900000", "20000", 100, 20, 10);
+  const gen2Snap = parseProtocolSnapshot(
+    wireSnapshotWithAccount(1, 1, 0, gen2Account, "980"),
+    "test.gen2.restored",
+    defaultCatalogFixture,
+  );
+  projection.invalidate();
+  assert.equal(projection.refreshNeeded(), true);
+  const restored = await projection.state(async () => {
+    refreshCount += 1;
+    projection.installBaseline({
+      type: "baseline",
+      generation: "2",
+      snapshot: gen2Snap,
+      civilDate: "2030-01-01",
+      catalogResolver: defaultCatalogFixture,
+      securities: securities(),
+      publicPublicationIds: ["pub-restore"],
+      workingOrders: [],
+    });
+  });
+  assert.equal(refreshCount, 2);
+  assert.equal(projection.refreshNeeded(), false);
+  // 确认不读到世代 1 的陈旧状态（tick=3, seq=5, cash=450000, last_price=1050, civilDate=2030-01-03）
+  assert.equal(restored.tick, 1);
+  assert.equal(restored.seq, 1);
+  assert.equal(restored.civilDate, "2030-01-01");
+  assert.equal(restored.accounts[0].cash, "900000");
+  assert.equal(restored.accounts[0].reserved_cash, "20000");
+  assert.deepEqual(restored.accounts[0].positions[FIXTURE_STOCK_CODE], gen2Snap.accounts[0].positions[FIXTURE_STOCK_CODE]);
+  assert.deepEqual(restored.accounts[0].reserved_sell_qty, gen2Snap.accounts[0].reserved_sell_qty);
+  assert.deepEqual(restored.markets[FIXTURE_STOCK_CODE], gen2Snap.markets[FIXTURE_STOCK_CODE]);
+  // 旧世代更新必须被拒绝
+  assert.throws(() => projection.applyUpdate("1", tickBatch([frame(2, 1, [FIXTURE_STOCK_ID])], null)), /generation 不匹配/);
+});
+
+test("reduceEngineUpdate 返回 needs-resync 时显式拒绝且保持投影状态原子不变", () => {
+  const projection = parity.createPublishedScenarioState({
+    createProtocolState: (value, generation) => ({ cursor: { generation, tick: value.tick, seq: value.seq }, snapshot: value }),
+    parseBaselineWorkingOrders: () => [],
+    reduceEngineUpdate: (state) => ({ kind: "needs-resync", state }),
+  });
+  projection.installBaseline(baseline("1", 5, 10));
+  const before = projection.currentState();
+  assert.equal(projection.refreshNeeded(), false);
+  assert.throws(
+    () => projection.applyUpdate("1", { TickBatch: { tick: 6 } }),
+    /needs-resync/,
+  );
+  assert.equal(projection.currentState(), before);
+  assert.equal(projection.refreshNeeded(), false);
 });

@@ -8,6 +8,17 @@ import {
   normalizeSerdeMaps,
   prepareSaveForWasm,
 } from "./serde-normalize.ts";
+import { defaultCatalogFixture } from "./catalog-test-fixture.ts";
+import { parseProtocolSnapshot } from "./protocol/parse.ts";
+import { reduceEngineUpdate } from "./protocol/reduce.ts";
+import { createProtocolState } from "./protocol/types.ts";
+import {
+  FIXTURE_STOCK_CODE,
+  FIXTURE_STOCK_ID,
+  frame,
+  snapshot as fixtureSnapshot,
+  tickBatch,
+} from "./protocol-test-fixtures.ts";
 
 const financials = publicReportGold().financials;
 Object.assign(financials, { version_kind: "Original", version_supersedes: null });
@@ -285,4 +296,106 @@ test("WASM restore rejects malformed account-map keys", () => {
     } as never),
     /账户 ID 转换后重复：01/,
   );
+});
+
+test("WASM normalization aligns u64/i64 safe boundary and Option::None null with protocol contract", () => {
+  const maxSafe = 9_007_199_254_740_991n;
+  const normalized = normalizeSerdeMaps<{
+    u64_safe: number;
+    i64_safe_neg: number;
+    option_none: null;
+  }>(Object.assign(Object.create(null), {
+    u64_safe: maxSafe,
+    i64_safe_neg: -maxSafe,
+    option_none: null,
+  }));
+
+  assert.equal(typeof normalized.u64_safe, "number");
+  assert.equal(normalized.u64_safe, 9_007_199_254_740_991);
+  assert.equal(typeof normalized.i64_safe_neg, "number");
+  assert.equal(normalized.i64_safe_neg, -9_007_199_254_740_991);
+  assert.equal(normalized.option_none, null);
+
+  for (const unsafe of [9_007_199_254_740_992n, -9_007_199_254_740_992n]) {
+    assert.throws(() => normalizeSerdeMaps(unsafe), /安全整数范围/);
+  }
+});
+
+test("Real Snapshot, TickBatch, and SaveSlot after to_js normalization match frontend consumption", () => {
+  const plainNullProto = <T>(obj: T): T => {
+    if (Array.isArray(obj)) return obj.map(plainNullProto) as T;
+    if (obj !== null && typeof obj === "object") {
+      const out = Object.create(null) as Record<string, unknown>;
+      for (const [k, v] of Object.entries(obj)) out[k] = plainNullProto(v);
+      return out as T;
+    }
+    return obj;
+  };
+
+  // 1. Snapshot: 模拟 to_js 输出（null-prototype 对象 + Option::None 为 null + 安全 bigint）
+  const rawSnap = plainNullProto({
+    ...fixtureSnapshot(0, 0),
+    tick: 0n,
+    seq: 0n,
+  });
+  const normalizedSnap = normalizeSerdeMaps(rawSnap);
+  const parsedSnap = parseProtocolSnapshot(normalizedSnap, "test.to_js.snapshot", defaultCatalogFixture);
+  const expectedSnap = parseProtocolSnapshot(fixtureSnapshot(0, 0), "test.expected.snapshot", defaultCatalogFixture);
+  assert.deepEqual(parsedSnap, expectedSnap);
+
+  // 2. TickBatch: 模拟 to_js 输出进入 reduceEngineUpdate
+  const state0 = createProtocolState(parsedSnap, "gen-1", defaultCatalogFixture);
+  const rawBatch = plainNullProto({
+    TickBatch: {
+      ...tickBatch([frame(1, 0, [FIXTURE_STOCK_ID])], fixtureSnapshot(1, 1)).TickBatch,
+      frames: [{
+        ...frame(1, 0, [FIXTURE_STOCK_ID]),
+        tick: 1n,
+        seq_from: 0n,
+        seq_to: 1n,
+      }],
+    },
+  });
+  const normalizedBatch = normalizeSerdeMaps(rawBatch);
+  const actualReduction = reduceEngineUpdate(state0, "gen-1", normalizedBatch);
+  const expectedReduction = reduceEngineUpdate(
+    state0,
+    "gen-1",
+    tickBatch([frame(1, 0, [FIXTURE_STOCK_ID])], fixtureSnapshot(1, 1)),
+  );
+  assert.equal(actualReduction.kind, "applied");
+  assert.equal(expectedReduction.kind, "applied");
+  assert.deepEqual(actualReduction.state.snapshot, expectedReduction.state.snapshot);
+  assert.deepEqual(actualReduction.state.cursor, expectedReduction.state.cursor);
+  assert.deepEqual(actualReduction.state.snapshot.markets[FIXTURE_STOCK_CODE], expectedReduction.state.snapshot.markets[FIXTURE_STOCK_CODE]);
+
+  // 3. SaveSlot: 模拟 to_js 输出经 normalizeSerdeMaps 后再经 prepareSaveForWasm 恢复 Map 边界
+  const rawSaveSlot = plainNullProto({
+    snapshot: fixtureSnapshot(1, 1),
+    npc_attention: { "0": {} },
+    runtime_state: {
+      poisoned: false,
+      next_receipt_base: "1",
+      live_envelopes: [],
+      retail_projection_seen: [],
+      strategy_states: { "0": { Institution: { style: "Balanced" } } },
+    },
+    retail_experience: { "0": { stocks: {} } },
+    information_states: { "0": {} },
+    belief_books: { "0": {} },
+    watchlists: { "0": {} },
+    price_memories: { "0": {} },
+    plans: { plans: [] },
+  });
+  const normalizedSave = normalizeSerdeMaps<Parameters<typeof prepareSaveForWasm>[0]>(rawSaveSlot);
+  const prepared = prepareSaveForWasm(normalizedSave) as {
+    snapshot: { tick: number; seq: number; accounts: Map<number, unknown> };
+    runtime_state: { strategy_states: Map<number, unknown> };
+    retail_experience: Map<number, unknown>;
+  };
+  assert.equal(prepared.snapshot.tick, 1);
+  assert.equal(prepared.snapshot.seq, 1);
+  assert.ok(prepared.snapshot.accounts instanceof Map);
+  assert.ok(prepared.runtime_state.strategy_states instanceof Map);
+  assert.ok(prepared.retail_experience instanceof Map);
 });

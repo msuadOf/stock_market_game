@@ -154,6 +154,18 @@ test("Browser 页面参数携带完整 B-full 排程且不二次推导", async (
   assert.equal(typeof browserWindowParameters, "function");
   assert.deepEqual(browserWindowParameters(B_FULL), B_FULL);
   assert.deepEqual(browserWindowParameters({ ticksPerDay: 60 }), { ticksPerDay: 60 });
+  for (const invalid of [0, -1, 249, 1.5, NaN]) {
+    assert.throws(
+      () => browserWindowParameters({ ticksPerDay: 60, measuredTicks: invalid }),
+      /无效/,
+      `单日 measuredTicks=${String(invalid)} 必须抛错`,
+    );
+    assert.throws(
+      () => browserWindowParameters({ ...B_FULL, measuredTicks: invalid }),
+      /测量窗|无效/,
+      `B-full measuredTicks=${String(invalid)} 必须抛错`,
+    );
+  }
 });
 
 test("fixture 摘要默认保持旧算法字节等价，B-full 绑定完整窗口", async () => {

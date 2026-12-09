@@ -207,7 +207,8 @@ fn wait_for(probe: &WaitProbe, index: usize) {
     }
 }
 
-/// 真实协调者接收端在共享 epoch 上 park；send/Drop 必须推进 epoch 并提前唤醒。
+/// 真实协调者接收端在共享 epoch 上 park；send/Drop 必须推进 epoch 并提前唤醒，
+/// deadline 超时返回 Watchdog，host_abort 中断返回 HostAborted 且不推进 epoch。
 fn verify_coordinator_epoch_wait(
     mode: u32,
     probe: &std::sync::Arc<WaitProbe>,
@@ -222,23 +223,30 @@ fn verify_coordinator_epoch_wait(
     if epoch_address % 4 != 0 {
         return Err(format!("共享 epoch 地址未按 4B 对齐：{epoch_address}"));
     }
+    let budget_us = if mode == 14 { 5_000 } else { 5_000_000 };
     probe.words[16].store(epoch_address, std::sync::atomic::Ordering::SeqCst);
-    probe.words[25].store(5_000_000, std::sync::atomic::Ordering::SeqCst);
+    probe.words[25].store(budget_us, std::sync::atomic::Ordering::SeqCst);
     probe.words[18].store(rx.epoch(), std::sync::atomic::Ordering::SeqCst);
     let child_probe = std::sync::Arc::clone(probe);
+    let cfg = if mode == 14 {
+        WatchdogConfig {
+            normal: Duration::from_millis(5),
+            long: Duration::from_millis(5),
+        }
+    } else {
+        WatchdogConfig::default_config()
+    };
     let mut handle = Some(
         crate::thread_facade::WorkerHandle::spawn("coordinator-epoch-wait".to_owned(), move || {
             let started = crate::clock::Instant::now();
-            let result = watchdog::recv_deadline(
-                &rx,
-                Phase::TickConverge,
-                &WatchdogConfig::default_config(),
-            );
+            let result = watchdog::recv_deadline(&rx, Phase::TickConverge, &cfg);
             let elapsed = started.elapsed().as_micros().min(u32::MAX as u128) as u32;
             let (kind, value) = match &result {
                 Ok(value) => (1, *value),
                 Err(RuntimeError::Disconnected { .. }) => (2, 0),
-                Err(_) => (3, 0),
+                Err(RuntimeError::Watchdog { .. }) => (3, 0),
+                Err(RuntimeError::HostAborted { .. }) => (4, 0),
+                Err(_) => (5, 0),
             };
             child_probe.words[20].store(kind, std::sync::atomic::Ordering::SeqCst);
             child_probe.words[21].store(value, std::sync::atomic::Ordering::SeqCst);
@@ -278,6 +286,17 @@ fn verify_coordinator_epoch_wait(
                 drop(sender.take());
                 Ok(())
             }
+            14 => Ok(()),
+            15 => {
+                let abort_started = crate::clock::Instant::now();
+                while !watchdog::verify_host_aborted() {
+                    if abort_started.elapsed() >= Duration::from_secs(2) {
+                        return Err("宿主未置位真实共享 abort 字".to_owned());
+                    }
+                    libos::thread_facade::sleep_current(Duration::from_micros(250));
+                }
+                Ok(())
+            }
             _ => return Err("非法 coordinator epoch mode".to_owned()),
         };
         result?;
@@ -287,23 +306,67 @@ fn verify_coordinator_epoch_wait(
             .join()
             .map_err(|error| format!("coordinator epoch worker join 失败：{error}"))?;
         probe.words[19].store(epoch.load(), std::sync::atomic::Ordering::SeqCst);
-        if probe.load(18) + 1 != probe.load(19) {
-            return Err("send/Drop 必须恰好推进一次 epoch".to_owned());
-        }
         if probe.load(23) == 0 {
             return Err("宿主必须观测到真实 epoch waiter".to_owned());
         }
-        if probe.load(22) >= 5_000_000 {
-            return Err("send/Drop 必须提前于 5s 相位限唤醒".to_owned());
-        }
         match mode {
-            12 if !matches!(result, Ok(112)) => {
-                return Err("send 唤醒必须交付消息 112".to_owned());
+            12 => {
+                if probe.load(18) + 1 != probe.load(19) {
+                    return Err("send 必须恰好推进一次 epoch".to_owned());
+                }
+                if probe.load(22) >= 5_000_000 {
+                    return Err("send 必须提前于 5s 相位限唤醒".to_owned());
+                }
+                if !matches!(result, Ok(112)) {
+                    return Err("send 唤醒必须交付消息 112".to_owned());
+                }
             }
-            13 if !matches!(result, Err(RuntimeError::Disconnected { .. })) => {
-                return Err("Drop 唤醒必须报告断连".to_owned());
+            13 => {
+                if probe.load(18) + 1 != probe.load(19) {
+                    return Err("Drop 必须恰好推进一次 epoch".to_owned());
+                }
+                if probe.load(22) >= 5_000_000 {
+                    return Err("Drop 必须提前于 5s 相位限唤醒".to_owned());
+                }
+                if !matches!(result, Err(RuntimeError::Disconnected { .. })) {
+                    return Err("Drop 唤醒必须报告断连".to_owned());
+                }
             }
-            12 | 13 => {}
+            14 => {
+                if probe.load(18) != probe.load(19) {
+                    return Err("deadline 超时不得推进 epoch".to_owned());
+                }
+                if probe.load(22) < 5_000 {
+                    return Err("deadline 超时实际等待不得短于 5ms 相位限".to_owned());
+                }
+                if !matches!(
+                    result,
+                    Err(RuntimeError::Watchdog {
+                        phase: Phase::TickConverge,
+                        waited,
+                        ..
+                    }) if waited == Duration::from_millis(5)
+                ) {
+                    return Err(format!("deadline 超时必须返回 Watchdog：{result:?}"));
+                }
+            }
+            15 => {
+                if probe.load(18) != probe.load(19) {
+                    return Err("host_abort 中断不得推进 epoch".to_owned());
+                }
+                if probe.load(22) >= 5_000_000 {
+                    return Err("host_abort 中断必须提前于 5s 相位限返回".to_owned());
+                }
+                if !matches!(
+                    result,
+                    Err(RuntimeError::HostAborted {
+                        phase: Phase::TickConverge,
+                        who: None
+                    })
+                ) {
+                    return Err(format!("host_abort 必须返回 HostAborted：{result:?}"));
+                }
+            }
             _ => return Err("非法 coordinator epoch mode".to_owned()),
         }
         Ok(())
@@ -319,8 +382,14 @@ fn verify_coordinator_epoch_wait(
         return Err(original);
     }
     Ok(format!(
-        "真实 CoordinatorReceiver mode={mode} 在 epoch park 后由 {} 提前唤醒",
-        if mode == 12 { "send" } else { "Drop" }
+        "真实 CoordinatorReceiver mode={mode} 验证通过：{}",
+        match mode {
+            12 => "epoch park 后由 send 提前唤醒",
+            13 => "epoch park 后由 Drop 提前唤醒",
+            14 => "epoch park 后按 deadline 超时返回 Watchdog",
+            15 => "epoch park 后由 host_abort 中断返回 HostAborted",
+            _ => "未知模式",
+        }
     ))
 }
 
@@ -343,7 +412,7 @@ pub fn verify_wait_boundary(mode: u32, probe: std::sync::Arc<WaitProbe>) -> Resu
         probe.stage(60);
         return Ok(result);
     }
-    if matches!(mode, 12 | 13) {
+    if matches!(mode, 12 | 13 | 14 | 15) {
         let result = verify_coordinator_epoch_wait(mode, &probe)?;
         probe.stage(60);
         return Ok(result);

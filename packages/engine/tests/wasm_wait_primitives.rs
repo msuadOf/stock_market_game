@@ -714,3 +714,141 @@ fn worker_rechecks_shutdown_before_returning_buffered_message() {
     assert_eq!(recv_worker(&rx, &shutdown, &config(), &runtime), Ok(None));
     assert!(shutdown.load(Ordering::SeqCst));
 }
+
+#[test]
+fn coordinator_notified_closes_lost_wakeup_window_when_send_races_before_wait32() {
+    let (tx, rx) = coordinator_channel::<u32>();
+    struct RaceRuntime<'a> {
+        tx: Option<coordinator::CoordinatorSender<u32>>,
+        now_calls: Cell<usize>,
+        now: Cell<Duration>,
+        wait32_saw_mismatch: Cell<bool>,
+        epoch_ref: &'a AtomicU32,
+    }
+    impl WaitRuntime for RaceRuntime<'_> {
+        fn now(&self) -> Duration {
+            let call = self.now_calls.get() + 1;
+            self.now_calls.set(call);
+            // 第 3 次 now() 位于 epoch.load() 之后、wait32 之前：注入并发 send 触发 atom != expected。
+            if call == 3 {
+                if let Some(sender) = &self.tx {
+                    sender.send(777).unwrap();
+                }
+            }
+            self.now.get()
+        }
+        fn sleep(&self, _: Duration) {
+            panic!("notified 路径不得回退到 sleep");
+        }
+        fn wait32(&self, atom: &AtomicU32, expected: u32, timeout: Duration) {
+            assert_eq!(
+                atom as *const AtomicU32,
+                self.epoch_ref as *const AtomicU32,
+                "wait32 必须等待共享 epoch"
+            );
+            if atom.load(Ordering::Acquire) != expected {
+                self.wait32_saw_mismatch.set(true);
+                return;
+            }
+            self.now.set(self.now.get() + timeout);
+        }
+        fn spin(&self) {}
+        fn host_aborted(&self) -> bool {
+            false
+        }
+    }
+
+    let runtime = RaceRuntime {
+        tx: Some(tx),
+        now_calls: Cell::new(0),
+        now: Cell::new(Duration::ZERO),
+        wait32_saw_mismatch: Cell::new(false),
+        epoch_ref: &rx.epoch.0,
+    };
+    assert_eq!(
+        recv_coordinator_notified(&rx, &rx.epoch.0, us(50), &config(), false, &runtime),
+        Ok(777)
+    );
+    assert!(
+        runtime.wait32_saw_mismatch.get(),
+        "并发 send 推进 epoch 后，wait32 必须观测到 atom != expected 并立即返回"
+    );
+    assert_eq!(runtime.now.get(), Duration::ZERO);
+}
+
+#[test]
+fn coordinator_notified_concurrent_multi_producer_stress() {
+    use std::time::Instant;
+
+    struct RealWaitRuntime {
+        started: Instant,
+    }
+    impl WaitRuntime for RealWaitRuntime {
+        fn now(&self) -> Duration {
+            self.started.elapsed()
+        }
+        fn sleep(&self, duration: Duration) {
+            std::thread::sleep(duration);
+        }
+        fn wait32(&self, atom: &AtomicU32, expected: u32, timeout: Duration) {
+            if atom.load(Ordering::Acquire) != expected {
+                return;
+            }
+            // 短暂让出/休眠等待并发生产者推进 epoch。
+            std::thread::sleep(timeout.min(Duration::from_micros(100)));
+        }
+        fn spin(&self) {
+            std::thread::yield_now();
+        }
+        fn host_aborted(&self) -> bool {
+            false
+        }
+    }
+
+    const PRODUCERS: usize = 4;
+    const PER_PRODUCER: usize = 250;
+    let (tx, rx) = coordinator_channel::<(usize, usize)>();
+    let mut handles = Vec::with_capacity(PRODUCERS);
+    for producer_id in 0..PRODUCERS {
+        let sender = tx.clone();
+        handles.push(std::thread::spawn(move || {
+            for seq in 0..PER_PRODUCER {
+                sender.send((producer_id, seq)).unwrap();
+                if seq % 17 == 0 {
+                    std::thread::yield_now();
+                }
+            }
+        }));
+    }
+    drop(tx);
+
+    let cfg = WaitConfig::new(us(10), us(500), us(50), us(200)).unwrap();
+    let runtime = RealWaitRuntime {
+        started: Instant::now(),
+    };
+    let mut next_seq = [0usize; PRODUCERS];
+    let mut total = 0usize;
+    loop {
+        match recv_coordinator_notified(
+            &rx,
+            &rx.epoch.0,
+            Duration::from_secs(5),
+            &cfg,
+            false,
+            &runtime,
+        ) {
+            Ok((producer_id, seq)) => {
+                assert_eq!(seq, next_seq[producer_id], "同一生产者消息必须保持 FIFO");
+                next_seq[producer_id] += 1;
+                total += 1;
+            }
+            Err(WaitFailure::Disconnected) => break,
+            Err(other) => panic!("并发压测不应失败：{other:?}"),
+        }
+    }
+    for handle in handles {
+        handle.join().unwrap();
+    }
+    assert_eq!(total, PRODUCERS * PER_PRODUCER);
+    assert_eq!(next_seq, [PER_PRODUCER; PRODUCERS]);
+}

@@ -803,3 +803,270 @@ fn minute_mirror_rejects_capacity_overflow() {
     .unwrap_err();
     assert!(mul_error.contains("容量溢出"), "{mul_error}");
 }
+
+#[test]
+fn minute_mirror_cross_day_clear_then_next_day_append_and_save_restore_append() {
+    let mut game = minute_mirror_fixture();
+    reserve_minute_storage(&mut game);
+    let day1 = game.day();
+
+    // 推进到下一交易日，触发真实日结 Clear。
+    for _ in game.tick()..MINUTE_FIXTURE_TICKS_PER_DAY {
+        game.step_via_runtime().unwrap();
+    }
+    assert_eq!(game.day(), day1 + 1);
+    game.end_civil_day().unwrap();
+    let cleared_closes = record_minute_identities(&game.state.market_minute_closes);
+    let cleared_bars = record_bar_identities(&game.state.market_minute_bars);
+    assert_eq!(cleared_closes[&TEST_STOCK].len, 0);
+    assert_eq!(cleared_bars[&TEST_STOCK].len, 0);
+
+    // 下一交易日首拍挂单、连续竞价首拍撮合成交，验证从空 Vec 原地 Append 且指针/容量保持。
+    game.enqueue_player_intent(
+        SELLER,
+        Intent::PlaceLimit {
+            code: TEST_STOCK,
+            side: crate::Side::Sell,
+            price: crate::LimitPrice::Fixed(Money::from_cents(995)),
+            qty: 100,
+        },
+    )
+    .unwrap();
+    assert!(game
+        .step_via_runtime()
+        .unwrap()
+        .iter()
+        .any(|event| matches!(event, Event::OrderAccepted { .. })));
+    game.enqueue_player_intent(
+        BUYER,
+        Intent::PlaceLimit {
+            code: TEST_STOCK,
+            side: crate::Side::Buy,
+            price: crate::LimitPrice::Fixed(Money::from_cents(995)),
+            qty: 100,
+        },
+    )
+    .unwrap();
+    assert!(game
+        .step_via_runtime()
+        .unwrap()
+        .iter()
+        .any(|event| matches!(event, Event::Trade { .. })));
+
+    let day2_closes = record_minute_identities(&game.state.market_minute_closes);
+    let day2_bars = record_bar_identities(&game.state.market_minute_bars);
+    assert!(!day2_closes[&TEST_STOCK].content.is_empty());
+    assert!(!day2_bars[&TEST_STOCK].content.is_empty());
+    assert_eq!(day2_closes[&TEST_STOCK].ptr, cleared_closes[&TEST_STOCK].ptr);
+    assert_eq!(
+        day2_closes[&TEST_STOCK].capacity,
+        cleared_closes[&TEST_STOCK].capacity
+    );
+    assert_eq!(day2_bars[&TEST_STOCK].ptr, cleared_bars[&TEST_STOCK].ptr);
+    assert_eq!(
+        day2_bars[&TEST_STOCK].capacity,
+        cleared_bars[&TEST_STOCK].capacity
+    );
+
+    // 跨日 save/restore 后再推进至第 3 日 Clear 并继续 Append。
+    let saved = game.save().unwrap();
+    let mut restored = GameSession::restore(&saved).unwrap();
+    reserve_minute_storage(&mut restored);
+    let restored_before_closes = record_minute_identities(&restored.state.market_minute_closes);
+    let restored_before_bars = record_bar_identities(&restored.state.market_minute_bars);
+
+    let day2 = restored.day();
+    while restored.day() == day2 {
+        restored.step_via_runtime().unwrap();
+    }
+    assert_eq!(restored.day(), day2 + 1);
+    restored.end_civil_day().unwrap();
+    let day3_cleared_closes = record_minute_identities(&restored.state.market_minute_closes);
+    let day3_cleared_bars = record_bar_identities(&restored.state.market_minute_bars);
+    assert_eq!(day3_cleared_closes[&TEST_STOCK].len, 0);
+    assert_eq!(day3_cleared_bars[&TEST_STOCK].len, 0);
+    assert_eq!(
+        day3_cleared_closes[&TEST_STOCK].ptr,
+        restored_before_closes[&TEST_STOCK].ptr
+    );
+    assert_eq!(
+        day3_cleared_closes[&TEST_STOCK].capacity,
+        restored_before_closes[&TEST_STOCK].capacity
+    );
+    assert_eq!(
+        day3_cleared_bars[&TEST_STOCK].ptr,
+        restored_before_bars[&TEST_STOCK].ptr
+    );
+    assert_eq!(
+        day3_cleared_bars[&TEST_STOCK].capacity,
+        restored_before_bars[&TEST_STOCK].capacity
+    );
+
+    restored
+        .enqueue_player_intent(
+            BUYER,
+            Intent::PlaceLimit {
+                code: TEST_STOCK,
+                side: crate::Side::Sell,
+                price: crate::LimitPrice::Fixed(Money::from_cents(995)),
+                qty: 100,
+            },
+        )
+        .unwrap();
+    assert!(restored
+        .step_via_runtime()
+        .unwrap()
+        .iter()
+        .any(|event| matches!(event, Event::OrderAccepted { .. })));
+    restored
+        .enqueue_player_intent(
+            SELLER,
+            Intent::PlaceLimit {
+                code: TEST_STOCK,
+                side: crate::Side::Buy,
+                price: crate::LimitPrice::Fixed(Money::from_cents(995)),
+                qty: 100,
+            },
+        )
+        .unwrap();
+    assert!(restored
+        .step_via_runtime()
+        .unwrap()
+        .iter()
+        .any(|event| matches!(event, Event::Trade { .. })));
+
+    let day3_appended_closes = record_minute_identities(&restored.state.market_minute_closes);
+    let day3_appended_bars = record_bar_identities(&restored.state.market_minute_bars);
+    assert!(!day3_appended_closes[&TEST_STOCK].content.is_empty());
+    assert!(!day3_appended_bars[&TEST_STOCK].content.is_empty());
+    assert_eq!(
+        day3_appended_closes[&TEST_STOCK].ptr,
+        day3_cleared_closes[&TEST_STOCK].ptr
+    );
+    assert_eq!(
+        day3_appended_closes[&TEST_STOCK].capacity,
+        day3_cleared_closes[&TEST_STOCK].capacity
+    );
+    assert_eq!(
+        day3_appended_bars[&TEST_STOCK].ptr,
+        day3_cleared_bars[&TEST_STOCK].ptr
+    );
+    assert_eq!(
+        day3_appended_bars[&TEST_STOCK].capacity,
+        day3_cleared_bars[&TEST_STOCK].capacity
+    );
+}
+
+#[test]
+fn minute_mirror_multi_stock_second_stock_error_rolls_back_atomically() {
+    let mut setup = super::npc_working_quote_tests::quote_setup(1);
+    setup.start_date = crate::calendar::CivilDate::from_ymd(2026, 1, 5).unwrap();
+    setup.ticks_per_day = 240;
+    setup.closing_auction_ticks = 0;
+    setup.npcs.inst_count = 0;
+    setup.npcs.retail_count = 0;
+    setup.npcs.hot_count = 0;
+    let mut second_stock = setup.stocks[0].clone();
+    second_stock.code = crate::StockCode("600101".into());
+    second_stock.exchange = crate::StockExchange::Shanghai;
+    setup.stocks.push(second_stock);
+
+    let mut game = GameSession::new(setup, 7).unwrap();
+    let second = StockId(1);
+    let member = game
+        .join_market(
+            crate::session::OpaqueSubjectId::new("minute-mirror-multi-seller".to_owned()).unwrap(),
+            true,
+        )
+        .unwrap();
+    assert_eq!(member.account_id, SELLER);
+    game.state
+        .accounts
+        .get_mut(&SELLER)
+        .unwrap()
+        .fixture_set_positions(BTreeMap::from([
+            (
+                TEST_STOCK,
+                crate::account::Position::from_restored_parts(200, 0, 199_000, 0),
+            ),
+            (
+                second,
+                crate::account::Position::from_restored_parts(200, 0, 199_000, 0),
+            ),
+        ]));
+
+    for stock in [TEST_STOCK, second] {
+        game.enqueue_player_intent(
+            SELLER,
+            Intent::PlaceLimit {
+                code: stock,
+                side: crate::Side::Sell,
+                price: crate::LimitPrice::Fixed(Money::from_cents(995)),
+                qty: 100,
+            },
+        )
+        .unwrap();
+    }
+    game.step_via_runtime().unwrap();
+    for stock in [TEST_STOCK, second] {
+        game.enqueue_player_intent(
+            BUYER,
+            Intent::PlaceLimit {
+                code: stock,
+                side: crate::Side::Buy,
+                price: crate::LimitPrice::Fixed(Money::from_cents(995)),
+                qty: 100,
+            },
+        )
+        .unwrap();
+    }
+    assert!(game
+        .step_via_runtime()
+        .unwrap()
+        .iter()
+        .any(|event| matches!(event, Event::Trade { .. })));
+
+    reserve_minute_storage(&mut game);
+    // 让第 1 只股票处于待追加状态（清空），第 2 只股票制造前缀漂移错误。
+    game.state
+        .market_minute_closes
+        .get_mut(&TEST_STOCK)
+        .unwrap()
+        .clear();
+    game.state
+        .market_minute_bars
+        .get_mut(&TEST_STOCK)
+        .unwrap()
+        .clear();
+    game.state
+        .market_minute_closes
+        .get_mut(&second)
+        .unwrap()[0]
+        .close = Money::from_cents(1234);
+
+    let mut driver = game.runtime_driver.take().unwrap().into_inner().unwrap();
+    let before_closes = record_minute_identities(&game.state.market_minute_closes);
+    let before_bars = record_bar_identities(&game.state.market_minute_bars);
+    let cache_before = driver.administrative_cache_snapshot_for_test();
+    let input = driver.prepare_flush_driver_projection(&game).unwrap();
+
+    let error = match game.prepare_runtime_mirror(&mut driver, input, game.tick()) {
+        Ok(_) => panic!("第 2 只股票前缀漂移必须拒绝整批镜像准备"),
+        Err(error) => error,
+    };
+    assert!(error.contains("前缀漂移"), "实际错误：{error}");
+    assert_eq!(
+        record_minute_identities(&game.state.market_minute_closes),
+        before_closes,
+        "第 2 只股票报错时，第 1 只股票的分钟 closes 也不得被部分修改"
+    );
+    assert_eq!(
+        record_bar_identities(&game.state.market_minute_bars),
+        before_bars,
+        "第 2 只股票报错时，第 1 只股票的分钟 bars 也不得被部分修改"
+    );
+    assert_eq!(
+        driver.administrative_cache_snapshot_for_test(),
+        cache_before
+    );
+}

@@ -370,3 +370,45 @@ test("T11 两侧同一 toolchain 原文、构建参数与负载记录写入批�
   assert.ok(parameters.buildArgs.native.includes("--release"));
   assert.ok(parameters.buildArgs.browser.includes("--release"));
 });
+
+test("T12 validateLibosReceipt 与 runCli 拒绝 tickNs.length !== 240 或 lastCommittedTick === 248", { timeout: 10_000 }, async (t) => {
+  const c = await makeCtx(t);
+  assert.equal(await runCli(argvOf(c), harness().deps), 0);
+  const validNative = await readJson(path.join(c.output, "native.json"));
+
+  const badTickLen = structuredClone(validNative);
+  badTickLen.samples[0].tickNs = badTickLen.samples[0].tickNs.slice(0, 239);
+  assert.throws(() => validateLibosReceipt(badTickLen, "native"), /测量窗相符/u);
+
+  const badLastTick = structuredClone(validNative);
+  badLastTick.samples[0].authority.lastCommittedTick = 248;
+  assert.throws(() => validateLibosReceipt(badLastTick, "native"), /测量窗相符/u);
+
+  // runCli 在样本 tickNs.length !== 240 时必须拒绝写收据并返回退出码 2
+  const cBadTicks = await makeCtx(t);
+  const badTickRunner = {
+    async runExperiment(options) {
+      const base = await fakeRunner().runExperiment(options);
+      base.witness.metrics.tickNs = Array(239).fill(100_000);
+      return base;
+    },
+  };
+  const hBadTicks = harness(badTickRunner);
+  assert.equal(await runCli(argvOf(cBadTicks), hBadTicks.deps), 2);
+  assert.match(hBadTicks.err.join(""), /tickNs|测量窗/u);
+  await assertNoReceipts(cBadTicks.output);
+
+  // runCli 在权威 trace 截断至 tick=248（lastCommittedTick !== 300）时必须拒绝写收据并返回退出码 2
+  const cBadCommit = await makeCtx(t);
+  const badCommitRunner = {
+    async runExperiment(options) {
+      const base = await fakeRunner().runExperiment(options);
+      base.witness.trace = base.witness.trace.filter((entry) => entry.tick <= 248);
+      return base;
+    },
+  };
+  const hBadCommit = harness(badCommitRunner);
+  assert.equal(await runCli(argvOf(cBadCommit), hBadCommit.deps), 2);
+  assert.match(hBadCommit.err.join(""), /测量窗|日结/u);
+  await assertNoReceipts(cBadCommit.output);
+});

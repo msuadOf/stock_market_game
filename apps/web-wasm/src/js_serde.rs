@@ -733,16 +733,54 @@ mod wasm_tests {
     #[wasm_bindgen_test]
     fn js_serde_deep_struct_vec_tuple_and_enum_maps_are_intercepted() {
         assert_eq!(to_js(&DeepEnum::Unit).unwrap(), JsValue::from_str("Unit"));
-        for value in [
-            DeepEnum::Newtype(BTreeMap::from([(StockId(1), Money::ZERO)])),
-            DeepEnum::Tuple(BTreeMap::from([(StockId(2), Money::ZERO)]), 3),
-            DeepEnum::Struct {
-                values: BTreeMap::from([(StockId(3), Money::ZERO)]),
-            },
-        ] {
-            let js = to_js(&value).unwrap();
-            assert_plain_object(&js);
-        }
+        let newtype = to_js(&DeepEnum::Newtype(BTreeMap::from([(
+            StockId(1),
+            Money::ZERO,
+        )])))
+        .unwrap();
+        assert_plain_object(&newtype);
+        let newtype_map = Reflect::get(&newtype, &JsValue::from_str("Newtype")).unwrap();
+        assert_plain_object(&newtype_map);
+        assert_eq!(
+            Reflect::get(&newtype_map, &JsValue::from_str("1")).unwrap(),
+            JsValue::from_str("0")
+        );
+
+        let enum_tuple = to_js(&DeepEnum::Tuple(
+            BTreeMap::from([(StockId(2), Money::ZERO)]),
+            3,
+        ))
+        .unwrap();
+        assert_plain_object(&enum_tuple);
+        let tuple_arr = Reflect::get(&enum_tuple, &JsValue::from_str("Tuple")).unwrap();
+        assert!(tuple_arr.is_array());
+        let tuple_map = Reflect::get(&tuple_arr, &JsValue::from(0)).unwrap();
+        assert_plain_object(&tuple_map);
+        assert_eq!(
+            Reflect::get(&tuple_map, &JsValue::from_str("2")).unwrap(),
+            JsValue::from_str("0")
+        );
+        assert_eq!(
+            Reflect::get(&tuple_arr, &JsValue::from(1))
+                .unwrap()
+                .as_f64(),
+            Some(3.0)
+        );
+
+        let enum_struct = to_js(&DeepEnum::Struct {
+            values: BTreeMap::from([(StockId(3), Money::ZERO)]),
+        })
+        .unwrap();
+        assert_plain_object(&enum_struct);
+        let struct_inner = Reflect::get(&enum_struct, &JsValue::from_str("Struct")).unwrap();
+        assert_plain_object(&struct_inner);
+        let struct_map = Reflect::get(&struct_inner, &JsValue::from_str("values")).unwrap();
+        assert_plain_object(&struct_map);
+        assert_eq!(
+            Reflect::get(&struct_map, &JsValue::from_str("3")).unwrap(),
+            JsValue::from_str("0")
+        );
+
         let tuple = (
             BTreeMap::<StockId, Money>::new(),
             BTreeMap::<StockId, Money>::new(),
@@ -763,5 +801,107 @@ mod wasm_tests {
             Reflect::get(&value, &JsValue::from(2)).unwrap(),
             JsValue::from_str("18446744073709551615")
         );
+    }
+
+    #[wasm_bindgen_test]
+    fn js_serde_bare_u64_i64_and_struct_option_none_match_js_contract() {
+        const MAX_SAFE: u64 = (1u64 << 53) - 1;
+        const OVER_SAFE: u64 = 1u64 << 53;
+
+        let u_safe = to_js(&MAX_SAFE).unwrap();
+        assert_eq!(u_safe.js_typeof(), JsValue::from_str("number"));
+        assert_eq!(u_safe.as_f64(), Some(MAX_SAFE as f64));
+
+        let u_over = to_js(&OVER_SAFE).unwrap();
+        assert_eq!(u_over.js_typeof(), JsValue::from_str("bigint"));
+
+        let i_safe_pos = to_js(&(MAX_SAFE as i64)).unwrap();
+        assert_eq!(i_safe_pos.js_typeof(), JsValue::from_str("number"));
+        assert_eq!(i_safe_pos.as_f64(), Some(MAX_SAFE as f64));
+
+        let i_safe_neg = to_js(&(-(MAX_SAFE as i64))).unwrap();
+        assert_eq!(i_safe_neg.js_typeof(), JsValue::from_str("number"));
+        assert_eq!(i_safe_neg.as_f64(), Some(-(MAX_SAFE as f64)));
+
+        let i_over_pos = to_js(&(OVER_SAFE as i64)).unwrap();
+        assert_eq!(i_over_pos.js_typeof(), JsValue::from_str("bigint"));
+
+        let i_over_neg = to_js(&(-(OVER_SAFE as i64))).unwrap();
+        assert_eq!(i_over_neg.js_typeof(), JsValue::from_str("bigint"));
+
+        #[derive(Serialize)]
+        struct WithOptional {
+            present: Option<u32>,
+            absent: Option<u32>,
+        }
+        let opt_js = to_js(&WithOptional {
+            present: Some(42),
+            absent: None,
+        })
+        .unwrap();
+        assert_plain_object(&opt_js);
+        assert!(Reflect::has(&opt_js, &JsValue::from_str("present")).unwrap());
+        assert_eq!(
+            Reflect::get(&opt_js, &JsValue::from_str("present"))
+                .unwrap()
+                .as_f64(),
+            Some(42.0)
+        );
+        assert!(Reflect::has(&opt_js, &JsValue::from_str("absent")).unwrap());
+        assert!(Reflect::get(&opt_js, &JsValue::from_str("absent"))
+            .unwrap()
+            .is_null());
+    }
+
+    #[wasm_bindgen_test]
+    fn js_serde_real_snapshot_tick_batch_and_save_slot_match_json_contract() {
+        let setup = crate::fixture::civil_setup(engine::CivilDate::from_iso("2030-01-02").unwrap());
+        let mut registry = crate::SessionRegistry::default();
+        let handle = registry.create(setup, 7).unwrap();
+
+        let snap = registry
+            .with_session(handle, |session| session.snapshot())
+            .unwrap();
+        let snap_js = to_js(&snap).unwrap();
+        assert_plain_object(&snap_js);
+        assert_plain_object(&Reflect::get(&snap_js, &JsValue::from_str("markets")).unwrap());
+        assert_plain_object(&Reflect::get(&snap_js, &JsValue::from_str("accounts")).unwrap());
+        let snap_json: serde_json::Value = serde_json::from_str(
+            &js_sys::JSON::stringify(&snap_js)
+                .unwrap()
+                .as_string()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(snap_json, serde_json::to_value(&snap).unwrap());
+
+        let update = registry.step_update(handle).unwrap();
+        let update_js = to_js(&update).unwrap();
+        assert_plain_object(&update_js);
+        let batch_js = Reflect::get(&update_js, &JsValue::from_str("TickBatch")).unwrap();
+        assert_plain_object(&batch_js);
+        let update_json: serde_json::Value = serde_json::from_str(
+            &js_sys::JSON::stringify(&update_js)
+                .unwrap()
+                .as_string()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(update_json, serde_json::to_value(&update).unwrap());
+
+        let save = registry
+            .with_session(handle, |session| session.game().save().unwrap())
+            .unwrap();
+        let save_js = to_js(&save).unwrap();
+        assert_plain_object(&save_js);
+        assert_plain_object(&Reflect::get(&save_js, &JsValue::from_str("resting_orders")).unwrap());
+        let save_json: serde_json::Value = serde_json::from_str(
+            &js_sys::JSON::stringify(&save_js)
+                .unwrap()
+                .as_string()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(save_json, serde_json::to_value(&save).unwrap());
     }
 }
