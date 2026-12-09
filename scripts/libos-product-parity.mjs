@@ -131,6 +131,58 @@ export function createPublicationQueue({
   return { publish, take, fail };
 }
 
+export function createPublishedScenarioState({ createProtocolState, parseBaselineWorkingOrders, reduceEngineUpdate }) {
+  let current = null;
+  let civilDate = null;
+  let refreshNeeded = true;
+  const installBaseline = (value) => {
+    if (value === null || typeof value !== "object" || value.type !== "baseline") {
+      throw new Error("published scenario baseline 形状无效");
+    }
+    if (typeof value.generation !== "string" || !/^(0|[1-9][0-9]*)$/.test(value.generation)) {
+      throw new Error("published scenario baseline generation 无效");
+    }
+    // 先完成外部解析，再创建完整候选状态；任何失败都不触碰现有投影。
+    const playerWorkingOrders = parseBaselineWorkingOrders(value.workingOrders, value.snapshot.markets);
+    const next = {
+      ...createProtocolState(value.snapshot, value.generation, value.catalogResolver),
+      securities: value.securities,
+      publicPublicationIds: value.publicPublicationIds,
+      playerWorkingOrders,
+      playerOrdersReady: true,
+    };
+    current = next;
+    civilDate = value.civilDate;
+    refreshNeeded = false;
+  };
+  const applyUpdate = (generation, update) => {
+    if (current === null) throw new Error("published scenario 没有已安装的 baseline，不能应用协议更新");
+    if (current.cursor.generation !== generation) {
+      throw new Error(`published scenario generation 不匹配：当前 ${current.cursor.generation}，更新 ${generation}`);
+    }
+    const reduction = reduceEngineUpdate(current, generation, update);
+    if (reduction.kind === "exact-retry") return;
+    if (reduction.kind !== "applied") throw new Error(`published scenario reducer 返回未知结果：${reduction.kind}`);
+    current = reduction.state;
+    // CivilUpdate 的 refresh.snapshot 不含权威自然日；下一次 state() 必须取同游标 baseline。
+    if (update !== null && typeof update === "object" && Object.hasOwn(update, "CivilUpdate")) refreshNeeded = true;
+  };
+  return {
+    installBaseline,
+    applyUpdate,
+    invalidate() { refreshNeeded = true; },
+    refreshNeeded: () => refreshNeeded,
+    currentState: () => current,
+    async state(refreshBaseline) {
+      if (current === null || refreshNeeded) {
+        await refreshBaseline();
+        if (current === null) throw new Error("published scenario refresh 后仍没有已安装的 baseline");
+      }
+      return { ...current.snapshot, civilDate };
+    },
+  };
+}
+
 let linuxClockTick;
 async function nativeResources(serverPid) {
   linuxClockTick ??= Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }).trim());
@@ -342,14 +394,19 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
         return summarizeChromiumProcessCpu(start, end);
       });
     }
-    return await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, warmupTicks, expectedGroups, publicationQueueSource, diagnosticSource }) => {
+    return await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, warmupTicks, expectedGroups, publicationQueueSource, diagnosticSource, publishedScenarioStateSource }) => {
       if (!crossOriginIsolated || location.search !== "") throw new Error("真实 Worker 必须启用隔离且不携带 runtime override");
       const createPublicationQueue = (0, eval)("(" + publicationQueueSource + ")");
       const measureScenarioDiagnostic = (0, eval)("(" + diagnosticSource + ")");
+      const createPublishedScenarioState = (0, eval)("(" + publishedScenarioStateSource + ")");
       const { demand, executeScenario, fixtureFacts, SCENARIO } = await import(fixtureModule);
       const { observeAuthorityPort } = await import(fixtureModule.replace("libos-product-scenario.mjs", "session-authority-happy-scenario.mjs"));
       const { createWorkerHost } = await import("/src/host/worker-host.ts");
       const { normalizeSerdeValue } = await import("/src/host/protocol/guards.ts");
+      const { createProtocolState } = await import("/src/host/protocol/types.ts");
+      const { reduceEngineUpdate } = await import("/src/host/protocol/reduce.ts");
+      const { parseBaselineWorkingOrders } = await import("/src/host/protocol/runtime-delta.ts");
+      const publishedScenario = createPublishedScenarioState({ createProtocolState, parseBaselineWorkingOrders, reduceEngineUpdate });
       let failure;
       let baseline;
       const spawnNames = new Set();
@@ -381,17 +438,22 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
       let result, metrics, groups, desks, scenarioError, authorityLifecycle;
       try {
         await host.start((update) => {
-          if (update.type === "baseline") baseline = update;
-          else publications.publish(normalizeSerdeValue(update.update, "product-parity.WASM"));
+          if (update.type === "baseline") {
+            publishedScenario.installBaseline(update);
+            baseline = update;
+          } else {
+            // 先提交投影再发布，step()/civil() 从 queue 取到更新时 state() 已同步。
+            const normalized = normalizeSerdeValue(update.update, "product-parity.WASM");
+            publishedScenario.applyUpdate(update.generation, normalized);
+            publications.publish(normalized);
+          }
         }, (value) => { failure = value; publications.fail(); });
         await host.stop();
+        publishedScenario.invalidate();
         const take = () => publications.take();
         const scenarioHost = {
-          state: () => measureScenarioDiagnostic(now, publicationDiagnostics, "stateNs", async () => {
-            await host.refreshBaseline();
-            demand(baseline, "Browser Worker 未安装权威快照");
-            return { ...baseline.snapshot, civilDate: baseline.civilDate };
-          }),
+          state: () => measureScenarioDiagnostic(now, publicationDiagnostics, "stateNs",
+            () => publishedScenario.state(() => host.refreshBaseline())),
           submit: (intent) => measureScenarioDiagnostic(now, publicationDiagnostics, "submitNs", () => host.submitIntent(intent)),
           async step() {
             const requestedAt = now();
@@ -415,6 +477,7 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
             const previous = baseline?.generation;
             await host.load(slot);
             demand(baseline && baseline.generation !== previous, "Browser 读档没有切换世代");
+            publishedScenario.invalidate();
           },
         };
         let measurement;
@@ -460,6 +523,7 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
       measurementModule: "/@fs" + measurementModule, warmupTicks, expectedGroups,
       publicationQueueSource: createPublicationQueue.toString(),
       diagnosticSource: measureScenarioDiagnostic.toString(),
+      publishedScenarioStateSource: createPublishedScenarioState.toString(),
     });
   } finally {
     await cdp?.detach();
