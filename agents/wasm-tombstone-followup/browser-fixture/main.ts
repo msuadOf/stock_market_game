@@ -41,6 +41,34 @@ engine.addEventListener('message', event => {
     void waiting.value.then(value => results.events.push({type:'death-wake', value, word:Atomics.load(word, 0)}));
     results.events.push({type:'ready',waitDeath});
     engine.postMessage({type:'go'});
+  } else if (fixture === 'watchdog-contract' && (mode === 12 || mode === 13) && event.data.type === 'watchdog-wait-prepared') {
+    const {memory} = supervisor.getSubstrate();
+    const words = new Uint32Array(memory.buffer, event.data.address, 32);
+    const waiterCount = new Function('view','index','return %AtomicsNumWaitersForTesting(view,index)') as (view:Int32Array,index:number)=>number;
+    void (async () => {
+      try {
+        const deadline = performance.now() + 2000;
+        while (Atomics.load(words, 1) !== 50) {
+          if (performance.now() >= deadline) throw new Error('等待 coordinator epoch stage50 超时');
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        const epochWords = new Int32Array(memory.buffer, Atomics.load(words, 16), 1);
+        while (waiterCount(epochWords, 0) === 0) {
+          if (performance.now() >= deadline) {
+            console.error('watchdog epoch waiter 缺失', JSON.stringify({mode,address:event.data.address,epochAddress:Atomics.load(words,16),stage:Atomics.load(words,1),waiter:waiterCount(epochWords,0)}));
+            throw new Error('CoordinatorReceiver 未在共享 epoch 上 park');
+          }
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        Atomics.store(words, 23, waiterCount(epochWords, 0));
+        Atomics.store(words, 24, Atomics.load(epochWords, 0));
+        Atomics.store(words, 17, 1);
+      } catch (error) {
+        Atomics.store(words, 23, 0);
+        Atomics.store(words, 17, 2);
+        results.events.push({type:'verification-error',message:String(error)});
+      }
+    })();
   } else if (fixture === 'deferred-lifecycle' && mode === 3 && event.data.type === 'deferred-fault-armed') {
     results.events.push(event.data, {type:'deferred-fault-trigger'});
     engine.postMessage({type:'deferred-fault-go'});
@@ -55,7 +83,7 @@ engine.addEventListener('message', event => {
           results.events.push({...event.data, children, protocolEntries, pendingRecovery});
         } else {
           const {memory} = supervisor.getSubstrate();
-          const length = fixture === 'world-stop' ? 16 : 4;
+          const length = fixture === 'world-stop' ? 16 : fixture === 'watchdog-contract' ? 32 : 4;
           const words = new Uint32Array(memory.buffer, event.data.address, length);
           const observation = Array.from(words, (_, index) => Atomics.load(words, index));
           results.events.push({...event.data, observation, children, protocolEntries, pendingRecovery});
@@ -64,6 +92,12 @@ engine.addEventListener('message', event => {
         results.events.push({type:'verification-error',message:String(error)});
       }
     })();
-  } else results.events.push(event.data);
+  } else {
+    if (fixture === 'watchdog-contract' && event.data.type === 'verification-error' && typeof event.data.address === 'number') {
+      const {memory} = supervisor.getSubstrate();
+      const words = new Uint32Array(memory.buffer, event.data.address, 32);
+      results.events.push({...event.data, observation:Array.from(words, (_, index) => Atomics.load(words, index))});
+    } else results.events.push(event.data);
+  }
 });
 supervisor.bootstrapPrimary({type:'start',mode,fixture});

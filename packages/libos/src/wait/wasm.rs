@@ -1,4 +1,5 @@
 //! wasm 三收件入口的实际装配；显式 settings 与同 memory 的单向宿主 abort 分离于 tick Abort。
+use super::coordinator::CoordinatorReceiver;
 use super::wasm_mechanism::{self, WaitConfig, WaitFailure as PollFailure, WaitRuntime};
 #[cfg(feature = "verification-harness")]
 use super::WaitObserver;
@@ -121,6 +122,10 @@ impl WaitRuntime for Runtime<'_> {
         // 外层已限制本分片的时长，醒后会按原截止时间重算。
         Platform::wait_while_healthy(Some(duration)).expect("当前宿主线程禁止阻塞等待");
     }
+    fn wait32(&self, atom: &std::sync::atomic::AtomicU32, expected: u32, timeout: Duration) {
+        use crate::pal::{Platform, RawFutex};
+        Platform::wait32(atom, expected, Some(timeout)).expect("当前宿主线程禁止阻塞等待");
+    }
     fn spin(&self) {
         #[cfg(feature = "verification-harness")]
         if let Some(probe) = self.probe {
@@ -165,6 +170,20 @@ fn coordinator_recv<T>(
     })
 }
 
+fn coordinator_notified_recv<T>(
+    rx: &CoordinatorReceiver<T>,
+    limit: Duration,
+    coarse: bool,
+    runtime: &Runtime<'_>,
+) -> Result<T, WaitFailure> {
+    let settings = settings().map_err(WaitFailure::Uninitialized)?;
+    wasm_mechanism::recv_coordinator_notified(rx, &rx.epoch.0, limit, settings, coarse, runtime)
+        .map_err(|error| match error {
+            PollFailure::Deadline { .. } => WaitFailure::Deadline { waited: limit },
+            other => failure(other),
+        })
+}
+
 #[inline]
 fn worker_stopped(shutdown: &AtomicBool) -> Result<bool, WaitFailure> {
     if GLOBAL_ABORT.load(Ordering::SeqCst) {
@@ -205,9 +224,18 @@ fn configured_worker_recv<T>(
     wasm_mechanism::recv_worker(rx, shutdown, settings, spin, runtime).map_err(failure)
 }
 
-/// 协调者使用细片或粗片轮询，绝不落入裸 recv。
+/// 协调者旧入口使用细片或粗片轮询，绝不落入裸 recv。
 pub fn recv_deadline<T>(rx: &Receiver<T>, limit: Duration, coarse: bool) -> Result<T, WaitFailure> {
     coordinator_recv(rx, limit, coarse, &Runtime::new())
+}
+
+/// 协调者通过共享 epoch 原子等待，超时映射为调用方给定的预算。
+pub fn recv_coordinator_deadline<T>(
+    rx: &CoordinatorReceiver<T>,
+    limit: Duration,
+    coarse: bool,
+) -> Result<T, WaitFailure> {
+    coordinator_notified_recv(rx, limit, coarse, &Runtime::new())
 }
 
 /// worker 没有相位自杀限；永久关停哨兵负责唤醒裸 recv。

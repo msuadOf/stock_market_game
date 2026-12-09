@@ -93,7 +93,7 @@ fn snapshot(tick: u64, empty_stocks: bool) -> Arc<TickSnapshot> {
 
 struct Harness {
     tx: Sender<GroupIn>,
-    up: Receiver<UpMsg>,
+    up: libos::wait::coordinator::CoordinatorReceiver<UpMsg>,
     handle: std::thread::JoinHandle<Result<(), RuntimeError>>,
     _desk: Receiver<super::super::protocol::DeskMsg>,
 }
@@ -125,7 +125,7 @@ fn spawn(snapshot: Option<Arc<TickSnapshot>>) -> Harness {
     );
     state.snapshot = snapshot;
     let (tx, rx) = std::sync::mpsc::channel();
-    let (up_tx, up) = std::sync::mpsc::channel();
+    let (up_tx, up) = libos::wait::coordinator::coordinator_channel();
     let (desk_tx, _desk) = std::sync::mpsc::channel();
     let handle = std::thread::spawn(move || {
         group_main(
@@ -315,7 +315,7 @@ fn rejected_start_does_not_capture_observation_override() {
         actions: Vec::new(),
         touched: Vec::new(),
     });
-    let (up_tx, _up) = std::sync::mpsc::channel();
+    let (up_tx, _up) = libos::wait::coordinator::coordinator_channel();
     let error = state
         .handle_start(1, &[], &up_tx)
         .expect_err("Start 防御检查必须失败");

@@ -11,9 +11,9 @@
 //! 批 5 日结接线接入。
 
 use super::protocol::{RuntimeError, TickSnapshot, UpMsg, WorkerId};
-use super::watchdog::{recv_deadline, Phase, WatchdogConfig};
+use super::watchdog::{recv_deadline, DeadlineRx, Phase, WatchdogConfig};
 use super::{GroupIdx, StockIdx};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::Sender;
 use std::sync::Arc;
 
 /// 协调者全局域（已收敛态；失败路径只触碰 candidate，不触碰本结构）。
@@ -141,8 +141,8 @@ pub(super) fn in_stock_order<T>(mut fragments: Vec<(StockIdx, T)>) -> impl Itera
 }
 
 /// 收束一轮：收齐 G 个 `GroupReport` + N 个 `DeskReport`。
-pub(crate) fn converge_round(
-    up_rx: &Receiver<UpMsg>,
+pub(crate) fn converge_round<R: DeadlineRx<UpMsg>>(
+    up_rx: &R,
     n_groups: usize,
     n_stocks: usize,
     tick: u64,
@@ -153,8 +153,8 @@ pub(crate) fn converge_round(
 }
 
 #[cfg(test)]
-pub(crate) fn converge_round_with_pending_for_test(
-    up_rx: &Receiver<UpMsg>,
+pub(crate) fn converge_round_with_pending_for_test<R: DeadlineRx<UpMsg>>(
+    up_rx: &R,
     n_groups: usize,
     n_stocks: usize,
     tick: u64,
@@ -173,8 +173,8 @@ pub(crate) fn converge_round_with_pending_for_test(
     )
 }
 
-fn converge_round_inner(
-    up_rx: &Receiver<UpMsg>,
+fn converge_round_inner<R: DeadlineRx<UpMsg>>(
+    up_rx: &R,
     n_groups: usize,
     n_stocks: usize,
     tick: u64,

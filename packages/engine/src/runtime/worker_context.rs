@@ -3,12 +3,12 @@
 use super::protocol::UpMsg;
 use super::watchdog::WatchdogConfig;
 use crate::verification_evidence::PhaseTimingBinding;
+use libos::wait::coordinator::CoordinatorSender;
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 pub(crate) struct WorkerContext {
-    pub(crate) up_tx: Sender<UpMsg>,
+    pub(crate) up_tx: CoordinatorSender<UpMsg>,
     pub(crate) abort: Arc<AtomicBool>,
     pub(crate) shutdown: Arc<AtomicBool>,
     pub(crate) watchdog: WatchdogConfig,

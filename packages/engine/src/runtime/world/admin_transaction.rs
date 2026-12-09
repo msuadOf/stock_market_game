@@ -2329,7 +2329,7 @@ mod tests {
                     .expect("显式 raw Calendar 政策合法"),
             )
             .unwrap();
-            let (tx, rx) = channel();
+            let (tx, rx) = coordinator_channel();
             tx.send(UpMsg::AdminReceipt {
                 id: AdminTransactionId(1),
                 group: 0,

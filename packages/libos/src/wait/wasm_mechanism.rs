@@ -3,7 +3,7 @@
 //! 仅供 wasm adapter 使用；两个后端的裸 recv 均只能由消息、
 //! 断连或永久关停哨兵唤醒，宿主 abort 字不唤醒 mpsc 私有 futex。
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
     mpsc::{Receiver, TryRecvError},
 };
 use std::time::Duration;
@@ -56,6 +56,8 @@ pub trait WaitRuntime {
         Ok(self.now())
     }
     fn sleep(&self, duration: Duration);
+    /// 仅当共享字仍等于 expected 时等待；真实 adapter 禁止静默退化为轮询。
+    fn wait32(&self, atom: &AtomicU32, expected: u32, timeout: Duration);
     fn spin(&self);
     fn host_aborted(&self) -> bool;
     /// 仅验证 feature 观测已选择裸 recv 分支；不能据此宣称已在私有 futex park。
@@ -74,6 +76,66 @@ pub enum WaitFailure {
         observed: Duration,
     },
 }
+/// 共享 epoch 唤醒协调者等待；旧轮询入口保持独立兼容路径。
+pub fn recv_coordinator_notified<T, R: WaitRuntime>(
+    rx: &Receiver<T>,
+    epoch: &AtomicU32,
+    limit: Duration,
+    config: &WaitConfig,
+    coarse: bool,
+    runtime: &R,
+) -> Result<T, WaitFailure> {
+    let mut clock = Samples::new(runtime)?;
+    let started = clock.previous;
+    let slice = if coarse {
+        config.coarse()
+    } else {
+        config.fine()
+    };
+    loop {
+        check_host(runtime)?;
+        match rx.try_recv() {
+            Ok(message) => {
+                check_host(runtime)?;
+                return Ok(message);
+            }
+            Err(TryRecvError::Disconnected) => {
+                check_host(runtime)?;
+                return Err(WaitFailure::Disconnected);
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+        let waited = clock.sample(runtime)? - started;
+        if waited >= limit {
+            return ready_at_deadline(rx, runtime, waited);
+        }
+
+        let observed = epoch.load(Ordering::Acquire);
+        // 发送先入队再推进 epoch；快照后必须复查队列，关闭检查与等待之间的丢唤醒窗口。
+        match rx.try_recv() {
+            Ok(message) => {
+                check_host(runtime)?;
+                return Ok(message);
+            }
+            Err(TryRecvError::Disconnected) => {
+                check_host(runtime)?;
+                return Err(WaitFailure::Disconnected);
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+        let waited = clock.sample(runtime)? - started;
+        if waited >= limit {
+            return ready_at_deadline(rx, runtime, waited);
+        }
+        runtime.wait32(epoch, observed, slice.min(limit - waited));
+        check_host(runtime)?;
+        let woke = clock.sample(runtime)? - started;
+        if woke >= limit {
+            return ready_at_deadline(rx, runtime, woke);
+        }
+    }
+}
+
 pub fn recv_coordinator<T, R: WaitRuntime>(
     rx: &Receiver<T>,
     limit: Duration,

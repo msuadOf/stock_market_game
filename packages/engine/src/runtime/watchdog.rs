@@ -23,6 +23,41 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+pub(crate) trait DeadlineRx<T> {
+    fn recv_with_deadline(
+        &self,
+        limit: Duration,
+        coarse: bool,
+    ) -> Result<T, libos::wait::WaitFailure>;
+}
+
+impl<T> DeadlineRx<T> for Receiver<T> {
+    fn recv_with_deadline(
+        &self,
+        limit: Duration,
+        coarse: bool,
+    ) -> Result<T, libos::wait::WaitFailure> {
+        wait::recv_deadline(self, limit, coarse)
+    }
+}
+
+impl<T> DeadlineRx<T> for libos::wait::coordinator::CoordinatorReceiver<T> {
+    fn recv_with_deadline(
+        &self,
+        limit: Duration,
+        coarse: bool,
+    ) -> Result<T, libos::wait::WaitFailure> {
+        #[cfg(target_family = "wasm")]
+        {
+            wait::recv_coordinator_deadline(self, limit, coarse)
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            wait::recv_deadline(self, limit, coarse)
+        }
+    }
+}
+
 pub use wait::SpinConfig;
 
 #[cfg(feature = "verification-harness")]
@@ -118,12 +153,12 @@ fn failure(
 }
 
 /// 协调者相位限与断连都显式上报。
-pub fn recv_deadline<T>(
-    rx: &Receiver<T>,
+pub(crate) fn recv_deadline<T, R: DeadlineRx<T>>(
+    rx: &R,
     phase: Phase,
     cfg: &WatchdogConfig,
 ) -> Result<T, RuntimeError> {
-    wait::recv_deadline(rx, cfg.limit_for(phase), coarse_wait(phase))
+    rx.recv_with_deadline(cfg.limit_for(phase), coarse_wait(phase))
         .map_err(|error| failure(error, phase, cfg, None))
 }
 

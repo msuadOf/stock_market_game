@@ -1,18 +1,64 @@
 //! W2 wasm 收件纯机制合同；独立运行不代表 engine 或浏览器整链通过。
 
+#[path = "../../libos/src/wait/coordinator.rs"]
+mod coordinator;
 #[path = "../../libos/src/wait/wasm_mechanism.rs"]
 mod wasm_wait;
 
+use coordinator::{coordinator_channel, CoordinatorEpoch};
+
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
-use wasm_wait::{recv_coordinator, WaitConfig, WaitFailure, WaitRuntime};
+use wasm_wait::{
+    recv_coordinator, recv_coordinator_notified, WaitConfig, WaitFailure, WaitRuntime,
+};
 
 type SleepHook<'a> = Box<dyn FnMut(Duration) + 'a>;
 type DuringSleep<'a> = (Duration, SleepHook<'a>);
 type HostCheck<'a> = Box<dyn FnMut(usize) -> bool + 'a>;
+
+const COORDINATOR_SOURCE: &str = include_str!("../../libos/src/wait/coordinator.rs");
+
+fn coordinator_sender_drop_body() -> String {
+    let impl_start = COORDINATOR_SOURCE
+        .find("impl<T> Drop for CoordinatorSender<T>")
+        .expect("CoordinatorSender 必须实现 Drop");
+    let fn_start = COORDINATOR_SOURCE[impl_start..]
+        .find("fn drop(&mut self)")
+        .expect("CoordinatorSender Drop 必须包含 drop 方法");
+    let body_start = impl_start + fn_start + "fn drop(&mut self)".len();
+    let open = COORDINATOR_SOURCE[body_start..]
+        .find('{')
+        .expect("CoordinatorSender::drop 必须包含函数体");
+    let open = body_start + open;
+    let mut depth = 0usize;
+    for (offset, ch) in COORDINATOR_SOURCE[open..].char_indices() {
+        match ch {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return COORDINATOR_SOURCE[open + 1..open + offset].to_owned();
+                }
+            }
+            _ => {}
+        }
+    }
+    panic!("CoordinatorSender::drop 函数体缺少结束大括号");
+}
+
+fn drop_releases_inner_before_notify(body: &str) -> bool {
+    let (Some(inner), Some(notify)) = (
+        body.find("drop(self.inner.take())"),
+        body.find("self.epoch.notify()"),
+    ) else {
+        return false;
+    };
+    inner < notify
+}
 
 fn recv_worker<T, R: WaitRuntime>(
     rx: &Receiver<T>,
@@ -43,6 +89,10 @@ struct FakeRuntime<'a> {
     overshoot: Duration,
     abort_after_sleep: bool,
     rewind_after_sleep: Option<Duration>,
+    abort_after_wait32: bool,
+    rewind_after_wait32: Option<Duration>,
+    waits32: RefCell<Vec<(u32, Duration)>>,
+    on_wait32: RefCell<Option<Box<dyn FnOnce() + 'a>>>,
 }
 
 impl Default for FakeRuntime<'_> {
@@ -60,6 +110,10 @@ impl Default for FakeRuntime<'_> {
             overshoot: Duration::ZERO,
             abort_after_sleep: false,
             rewind_after_sleep: None,
+            abort_after_wait32: false,
+            rewind_after_wait32: None,
+            waits32: RefCell::new(Vec::new()),
+            on_wait32: RefCell::new(None),
         }
     }
 }
@@ -87,6 +141,23 @@ impl WaitRuntime for FakeRuntime<'_> {
         }
         if let Some(action) = self.after_sleep.borrow_mut().as_mut() {
             action();
+        }
+    }
+    fn wait32(&self, atom: &AtomicU32, expected: u32, timeout: Duration) {
+        self.waits32.borrow_mut().push((expected, timeout));
+        if atom.load(Ordering::Acquire) != expected {
+            return;
+        }
+        if let Some(action) = self.on_wait32.borrow_mut().take() {
+            action();
+        }
+        atom.fetch_add(1, Ordering::SeqCst);
+        self.now.set(self.now.get() + timeout);
+        if self.abort_after_wait32 {
+            self.abort.set(true);
+        }
+        if let Some(now) = self.rewind_after_wait32 {
+            self.now.set(now);
         }
     }
     fn spin(&self) {
@@ -332,6 +403,220 @@ fn coordinator_host_abort_still_wins_when_message_is_observable_at_deadline() {
         Err(WaitFailure::HostAborted)
     );
     assert_eq!(rx.try_recv(), Ok(47));
+}
+
+#[test]
+fn fake_runtime_wait32_expected_mismatch_returns_without_hook_or_clock_advance() {
+    let atom = AtomicU32::new(1);
+    let hook_called = AtomicBool::new(false);
+    let runtime = FakeRuntime::default();
+    *runtime.on_wait32.borrow_mut() = Some(Box::new(|| {
+        hook_called.store(true, Ordering::SeqCst);
+    }));
+
+    runtime.wait32(&atom, 0, us(9));
+
+    assert_eq!(*runtime.waits32.borrow(), [(0, us(9))]);
+    assert!(!hook_called.load(Ordering::SeqCst));
+    assert_eq!(runtime.now.get(), Duration::ZERO);
+    assert_eq!(atom.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn coordinator_empty_channel_uses_wait32_once() {
+    let (_tx, rx) = channel::<()>();
+    let epoch = CoordinatorEpoch::default();
+    let runtime = FakeRuntime::default();
+    assert_eq!(
+        recv_coordinator_notified(&rx, &epoch.0, us(1), &config(), false, &runtime),
+        Err(WaitFailure::Deadline { waited: us(1) })
+    );
+    assert_eq!(*runtime.waits32.borrow(), [(0, us(1))]);
+    assert!(runtime.sleeps.borrow().is_empty());
+}
+
+#[test]
+fn coordinator_wait32_uses_min_slice_and_remaining_deadline() {
+    for (coarse, expected) in [
+        (false, vec![us(1), us(1), us(1), us(1), us(1)]),
+        // 首个 coarse 等待推进到 3µs 后只剩 2µs，不能再等待完整 3µs。
+        (true, vec![us(3), us(2)]),
+    ] {
+        let (_tx, rx) = channel::<()>();
+        let epoch = CoordinatorEpoch::default();
+        let runtime = FakeRuntime::default();
+        assert_eq!(
+            recv_coordinator_notified(&rx, &epoch.0, us(5), &config(), coarse, &runtime),
+            Err(WaitFailure::Deadline { waited: us(5) })
+        );
+        let waits = runtime.waits32.borrow();
+        let durations: Vec<_> = waits.iter().map(|(_, duration)| *duration).collect();
+        assert_eq!(durations, expected);
+        assert!(runtime.sleeps.borrow().is_empty());
+    }
+}
+
+#[test]
+fn coordinator_wait32_publication_ends_receive_before_timeout() {
+    let (tx, rx) = coordinator_channel();
+    let runtime = FakeRuntime::default();
+    *runtime.on_wait32.borrow_mut() = Some(Box::new(move || tx.send(52).unwrap()));
+    assert_eq!(
+        recv_coordinator_notified(&rx, &rx.epoch.0, us(9), &config(), false, &runtime),
+        Ok(52)
+    );
+    assert_eq!(runtime.now.get(), us(1), "发送须发生在等待推进时钟之前");
+    assert_eq!(*runtime.waits32.borrow(), [(0, us(1))]);
+}
+
+#[test]
+fn coordinator_notified_observes_abort_during_wait32() {
+    let (_tx, rx) = channel::<()>();
+    let epoch = CoordinatorEpoch::default();
+    let runtime = FakeRuntime {
+        abort_after_wait32: true,
+        ..FakeRuntime::default()
+    };
+    assert_eq!(
+        recv_coordinator_notified(&rx, &epoch.0, us(9), &config(), false, &runtime),
+        Err(WaitFailure::HostAborted)
+    );
+    assert_eq!(*runtime.waits32.borrow(), [(0, us(1))]);
+}
+
+#[test]
+fn coordinator_notified_rejects_clock_regression_after_wait32() {
+    let (_tx, rx) = channel::<()>();
+    let epoch = CoordinatorEpoch::default();
+    let runtime = FakeRuntime {
+        rewind_after_wait32: Some(us(0)),
+        ..FakeRuntime::default()
+    };
+    runtime.now.set(us(8));
+    assert_eq!(
+        recv_coordinator_notified(&rx, &epoch.0, us(9), &config(), false, &runtime),
+        Err(WaitFailure::ClockRegressed {
+            previous: us(8),
+            observed: us(0)
+        })
+    );
+}
+
+#[test]
+fn coordinator_notified_reports_disconnect_during_wait32() {
+    let (tx, rx) = channel::<()>();
+    let epoch = CoordinatorEpoch::default();
+    let mut sender = Some(tx);
+    let runtime = FakeRuntime::default();
+    *runtime.on_wait32.borrow_mut() = Some(Box::new(move || drop(sender.take())));
+    assert_eq!(
+        recv_coordinator_notified(&rx, &epoch.0, us(9), &config(), false, &runtime),
+        Err(WaitFailure::Disconnected)
+    );
+}
+
+#[test]
+fn coordinator_notified_delivers_message_observable_at_deadline() {
+    let (tx, rx) = channel();
+    let epoch = CoordinatorEpoch::default();
+    let runtime = FakeRuntime::default();
+    *runtime.on_wait32.borrow_mut() = Some(Box::new(move || tx.send(53).unwrap()));
+    assert_eq!(
+        recv_coordinator_notified(&rx, &epoch.0, us(1), &config(), false, &runtime),
+        Ok(53)
+    );
+    assert_eq!(*runtime.waits32.borrow(), [(0, us(1))]);
+}
+
+#[test]
+fn coordinator_sender_send_advances_epoch() {
+    let (tx, _rx) = coordinator_channel();
+    assert_eq!(tx.epoch.0.load(Ordering::SeqCst), 0);
+    tx.send(1).unwrap();
+    assert_eq!(tx.epoch.0.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn coordinator_sender_drop_releases_inner_before_notifying_epoch() {
+    assert!(drop_releases_inner_before_notify(
+        &coordinator_sender_drop_body()
+    ));
+}
+
+#[test]
+fn coordinator_sender_drop_source_guard_rejects_legacy_notify_first_order() {
+    let legacy = r#"
+        fn drop(&mut self) {
+            self.epoch.notify();
+        }
+    "#;
+    assert!(!drop_releases_inner_before_notify(legacy));
+    let legacy_explicit = r#"
+        fn drop(&mut self) {
+            self.epoch.notify();
+            drop(self.inner.take());
+        }
+    "#;
+    assert!(!drop_releases_inner_before_notify(legacy_explicit));
+}
+
+#[test]
+fn coordinator_sender_drop_advances_epoch_and_immediately_disconnects_receiver() {
+    let (tx, rx) = coordinator_channel::<()>();
+    drop(tx);
+    assert_eq!(rx.epoch(), 1);
+    assert_eq!(
+        rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Disconnected)
+    );
+}
+
+#[test]
+fn coordinator_drop_preserves_buffered_fifo_before_disconnection() {
+    let (tx, rx) = coordinator_channel();
+    tx.send(11).unwrap();
+    tx.send(22).unwrap();
+    drop(tx);
+    assert_eq!(rx.epoch(), 3);
+    let runtime = FakeRuntime::default();
+    assert_eq!(
+        recv_coordinator_notified(&rx, &rx.epoch.0, us(5), &config(), false, &runtime),
+        Ok(11)
+    );
+    assert_eq!(
+        recv_coordinator_notified(&rx, &rx.epoch.0, us(5), &config(), false, &runtime),
+        Ok(22)
+    );
+    assert_eq!(
+        recv_coordinator_notified(&rx, &rx.epoch.0, us(5), &config(), false, &runtime),
+        Err(WaitFailure::Disconnected)
+    );
+    assert!(runtime.waits32.borrow().is_empty());
+}
+
+#[test]
+fn coordinator_sender_send_error_advances_epoch() {
+    let (tx, rx) = coordinator_channel();
+    drop(rx);
+    assert!(tx.send(1).is_err());
+    assert_eq!(tx.epoch.0.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn coordinator_receiver_exposes_shared_epoch_and_cloned_sender_notifies_on_drop() {
+    let (tx, rx) = coordinator_channel::<()>();
+    assert_eq!(rx.epoch(), 0);
+    assert_eq!(tx.epoch.load(), 0);
+    assert_eq!(rx.shared_memory_offset(), tx.epoch.shared_memory_offset());
+    let cloned = tx.clone();
+    drop(tx);
+    assert_eq!(rx.epoch(), 1);
+    drop(cloned);
+    assert_eq!(rx.epoch(), 2);
+    assert_eq!(
+        rx.try_recv(),
+        Err(std::sync::mpsc::TryRecvError::Disconnected)
+    );
 }
 
 fn regressing_runtime(samples: &[u64]) -> FakeRuntime<'static> {

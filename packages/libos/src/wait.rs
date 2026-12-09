@@ -8,6 +8,8 @@
 
 use std::time::Duration;
 
+pub mod coordinator;
+
 /// 热态自旋窗口；关闭时不采用窗口值。
 #[derive(Clone, Copy, Debug)]
 pub struct SpinConfig {
@@ -63,8 +65,8 @@ mod wasm_mechanism;
 pub(crate) use wasm::abort_receivers;
 #[cfg(target_family = "wasm")]
 pub use wasm::{
-    init_wasm_wait, recv_deadline, require_wait_initialized, spin_config, wasm_wait_abort_layout,
-    wasm_wait_death_layout, worker_recv, worker_recv_spin,
+    init_wasm_wait, recv_coordinator_deadline, recv_deadline, require_wait_initialized,
+    spin_config, wasm_wait_abort_layout, wasm_wait_death_layout, worker_recv, worker_recv_spin,
 };
 #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
 pub use wasm::{

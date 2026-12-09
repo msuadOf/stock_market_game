@@ -92,10 +92,13 @@ use crate::money::Money;
 use crate::StockExchange;
 use libos::lifecycle::ShutdownWake;
 use libos::thread_facade::{JoinFailure, WorkerHandle};
+use libos::wait::coordinator::{coordinator_channel, CoordinatorReceiver};
 #[cfg(feature = "simulation-diagnostics")]
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+#[cfg(test)]
+use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 #[cfg(any(test, feature = "verification-harness"))]
 use std::time::Duration;
@@ -526,7 +529,7 @@ pub struct World {
     pub report_log: Vec<TickRecord>,
     group_txs: Vec<Sender<GroupIn>>,
     desk_txs: Vec<Sender<DeskMsg>>,
-    up_rx: Receiver<UpMsg>,
+    up_rx: CoordinatorReceiver<UpMsg>,
     handles: Vec<(WorkerId, WorkerHandle<Result<(), RuntimeError>>)>,
     #[cfg(test)]
     worker_exits: Arc<std::sync::atomic::AtomicUsize>,
@@ -646,7 +649,7 @@ pub struct World {
 
 #[cfg(test)]
 fn wait_partial_start_echo_for_test(
-    up_rx: &Receiver<UpMsg>,
+    up_rx: &CoordinatorReceiver<UpMsg>,
     barrier: &mut Option<PartialStartBarrierForTest>,
     who: WorkerId,
     tick: u64,
@@ -717,6 +720,11 @@ fn wait_partial_start_echo_for_test(
 }
 
 impl World {
+    #[cfg(test)]
+    pub(crate) fn up_epoch_for_test(&self) -> u32 {
+        self.up_rx.epoch()
+    }
+
     pub(crate) fn mirror_source(&self) -> super::source::WorldMirrorSource {
         let published = self.publication.load();
         super::source::WorldMirrorSource {
@@ -1164,7 +1172,7 @@ impl World {
         // 发布）逃逸外包宿主，锁序图见 §10.1.3（capture_slot 只进 (l)
         // 锁叶，临界区 lock→clone→释放——由 wait_ledger_tests 静态钉住
         // 「持锁不 send」）。
-        let (up_tx, up_rx) = channel::<UpMsg>();
+        let (up_tx, up_rx) = coordinator_channel::<UpMsg>();
         let mut belief_seeds_clone = belief_seeds;
         let mut group_rxs = Vec::with_capacity(n_groups);
         let mut group_txs = Vec::with_capacity(n_groups);
@@ -5007,7 +5015,7 @@ mod failed_cleanup_tests {
         );
         // 只置换真实上行的交错：先交付交易部 Failed，再交付同轮真实 GroupReport。
         // 不合成错误或报告，避免依赖 OS 调度偶然命中历史撤退窗口。
-        let (relay_tx, relay_rx) = channel();
+        let (relay_tx, relay_rx) = coordinator_channel();
         let original_rx = std::mem::replace(&mut world.up_rx, relay_rx);
         let relay = std::thread::spawn(move || {
             let mut pending = Vec::new();

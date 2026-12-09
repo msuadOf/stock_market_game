@@ -21,6 +21,7 @@ use super::{Entity, FillFact, GroupIdx, LocalIdx, OrderRef, StockIdx};
 use crate::config::GameConfig;
 use crate::money::Money;
 use crate::orderbook::Side;
+use libos::wait::coordinator::CoordinatorSender;
 #[cfg(test)]
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
@@ -2613,7 +2614,7 @@ impl GroupState {
         &mut self,
         tick: u64,
         desk_txs: &[Sender<super::protocol::DeskMsg>],
-        up_tx: &Sender<UpMsg>,
+        up_tx: &CoordinatorSender<UpMsg>,
     ) -> Result<(), RuntimeError> {
         if tick != self.cur_tick + 1 {
             return Err(RuntimeError::ProtocolInvariant {
@@ -2984,7 +2985,7 @@ impl GroupState {
         tick: u64,
         round: u32,
         desk_txs: &[Sender<super::protocol::DeskMsg>],
-        up_tx: &Sender<UpMsg>,
+        up_tx: &CoordinatorSender<UpMsg>,
     ) -> Result<(), RuntimeError> {
         if tick != self.cur_tick || round != self.cur_round + 1 {
             return Err(RuntimeError::ProtocolInvariant {
@@ -4606,7 +4607,7 @@ impl GroupState {
         tick: u64,
         round: u32,
         desk_txs: &[Sender<super::protocol::DeskMsg>],
-        up_tx: &Sender<UpMsg>,
+        up_tx: &CoordinatorSender<UpMsg>,
     ) -> Result<(), RuntimeError> {
         #[cfg(feature = "simulation-diagnostics")]
         self.round_decision_traces.clear();
@@ -7710,7 +7711,7 @@ mod v5_shutdown_idle_window_tests {
     fn v5_shutdown_over_50ms_idle_window_applies_staged_refunds() {
         let (group_tx, group_rx) = std::sync::mpsc::channel::<GroupIn>();
         let (desk_tx, _desk_rx) = std::sync::mpsc::channel::<crate::runtime::protocol::DeskMsg>();
-        let (up_tx, up_rx) = std::sync::mpsc::channel::<UpMsg>();
+        let (up_tx, up_rx) = libos::wait::coordinator::coordinator_channel::<UpMsg>();
         let abort = Arc::new(AtomicBool::new(false));
         let shutdown_flag = Arc::new(AtomicBool::new(false));
         let capture = Arc::new(std::sync::Mutex::new(
@@ -9484,7 +9485,7 @@ mod seal_failed_injection_tests {
         use std::sync::{Arc, Mutex};
         let (group_tx, group_rx) = std::sync::mpsc::channel::<GroupIn>();
         let (_desk_tx, _desk_rx) = std::sync::mpsc::channel::<crate::runtime::protocol::DeskMsg>();
-        let (up_tx, up_rx) = std::sync::mpsc::channel::<UpMsg>();
+        let (up_tx, up_rx) = libos::wait::coordinator::coordinator_channel::<UpMsg>();
         let abort = Arc::new(AtomicBool::new(false));
         let shutdown_flag = Arc::new(AtomicBool::new(false));
         let capture = Arc::new(Mutex::new(
@@ -9564,7 +9565,7 @@ mod seal_failed_injection_tests {
         use std::sync::{Arc, Mutex};
         let (group_tx, group_rx) = std::sync::mpsc::channel::<GroupIn>();
         let (_desk_tx, _desk_rx) = std::sync::mpsc::channel::<crate::runtime::protocol::DeskMsg>();
-        let (up_tx, up_rx) = std::sync::mpsc::channel::<UpMsg>();
+        let (up_tx, up_rx) = libos::wait::coordinator::coordinator_channel::<UpMsg>();
         let abort = Arc::new(AtomicBool::new(false));
         let shutdown_flag = Arc::new(AtomicBool::new(false));
         let capture = Arc::new(Mutex::new(

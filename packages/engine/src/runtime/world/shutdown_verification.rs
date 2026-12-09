@@ -60,7 +60,7 @@ pub(super) fn inject_calendar_binding_failure(
     probe: &WorldStopProbe,
     groups: &[Sender<GroupIn>],
     desks: &mut [Sender<DeskMsg>],
-    up: &Receiver<UpMsg>,
+    up: &libos::wait::coordinator::CoordinatorReceiver<UpMsg>,
     watchdog: &WatchdogConfig,
 ) {
     assert_eq!(probe.mode(), 4);

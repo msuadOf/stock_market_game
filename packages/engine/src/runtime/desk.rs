@@ -30,6 +30,7 @@ use crate::observation::completed_market_minute_count;
 use crate::orderbook::auction_clearing::{select_clearing, ClearingOrder};
 use crate::orderbook::Side;
 use crate::StockExchange;
+use libos::wait::coordinator::CoordinatorSender;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
@@ -3773,7 +3774,7 @@ pub(crate) fn desk_main(
 fn process_msg(
     state: &mut DeskState,
     group_txs: &[Sender<super::protocol::GroupIn>],
-    up_tx: &Sender<UpMsg>,
+    up_tx: &CoordinatorSender<UpMsg>,
     msg: DeskMsg,
 ) -> Result<(), RuntimeError> {
     // typed 市场日终在任何 undo 隔离、清簿、roll 或 flush 之前验证完整日界。

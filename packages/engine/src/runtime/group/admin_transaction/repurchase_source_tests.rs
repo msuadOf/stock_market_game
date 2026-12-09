@@ -935,7 +935,7 @@ fn repurchase_x_group_15_real_start_commits_tail_and_next_tick_abort_keeps_compl
     }));
     let channels: Vec<_> = (0..4).map(|_| std::sync::mpsc::channel()).collect();
     let desk_txs: Vec<_> = channels.iter().map(|(sender, _)| sender.clone()).collect();
-    let (up_tx, up_rx) = std::sync::mpsc::channel();
+    let (up_tx, up_rx) = libos::wait::coordinator::coordinator_channel();
     state.handle_start(2, &desk_txs, &up_tx).unwrap();
     assert_eq!((state.cur_tick, state.committed_tick), (2, 1));
     assert!(state.undo.is_empty(), "真实 Start 应退役前拍 Undo");
