@@ -225,6 +225,8 @@ mod envelope_projection_hydration_tests;
 mod envelope_projection_tests;
 #[cfg(test)]
 mod failure_tests;
+#[cfg(all(test, libos_native))]
+mod minute_mirror_identity_tests;
 #[cfg(test)]
 mod restore_runtime_topology_tests;
 mod runtime_handover;
