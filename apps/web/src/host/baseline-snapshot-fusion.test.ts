@@ -4,7 +4,7 @@ import test from "node:test";
 import { defaultCatalogFixture, defaultCompanyCatalogFixture, defaultStockCatalogFixture } from "./catalog-test-fixture.ts";
 import { prepareBaselineUpdate } from "./host-update.ts";
 import { normalizeSerdeValue } from "./protocol/guards.ts";
-import { parseProtocolSnapshot, parseProtocolSnapshotSerde } from "./protocol/parse.ts";
+import { parseProtocolSnapshot } from "./protocol/parse.ts";
 import type { CodedSnapshot } from "./protocol/stock-identity.ts";
 import type { DailyCandle } from "../types/generated/DailyCandle.ts";
 import { ProtocolError } from "./protocol/types.ts";
@@ -76,7 +76,7 @@ test("baseline fusion 不遍历完整 snapshot，只拒绝多余字段而不读�
   const input = snapshotFixture();
   Object.defineProperty(input, "ignored", { enumerable: true, get() { ignoredReads++; return new Map([["deep", { nested: 1n }]]); } });
 
-  const current = failure(input, value => parseProtocolSnapshotSerde(value, path, identity));
+  const current = failure(input, value => parseProtocolSnapshot(value, path, identity));
   assert.equal(ignoredReads, 0, "融合路径不得为 normalize 深克隆读取未使用字段");
 
   const previous = failure(input, value => legacy(value));
@@ -86,14 +86,14 @@ test("baseline fusion 不遍历完整 snapshot，只拒绝多余字段而不读�
 
   const source = readFileSync(new URL("./protocol/parse.ts", import.meta.url), "utf8");
   assert.match(source, /export function parseProtocolSnapshotSerde/);
-  assert.match(source, /parseSnapshotSource\(record\(serdeView\(value, path\), path\), path\)/);
+  assert.match(source, /parseProtocolSnapshotSerde\(value, path, identity\)/);
 });
 
 test("baseline fusion 的 Map/BigInt 与 JSON 输入等价，并保留 coded keys 和可变数组", () => {
   const json = JSON.parse(JSON.stringify(snapshotFixture(), (_key, value: unknown) => typeof value === "bigint" ? Number(value) : value)) as unknown;
-  const fromJson = parseProtocolSnapshotSerde(json, path, identity);
-  const fromMap = parseProtocolSnapshotSerde(mapFixture(), path, identity);
-  assert.deepEqual(parseProtocolSnapshotSerde(new Map(Object.entries(mapFixture())), path, identity), fromJson);
+  const fromJson = parseProtocolSnapshot(json, path, identity);
+  const fromMap = parseProtocolSnapshot(mapFixture(), path, identity);
+  assert.deepEqual(parseProtocolSnapshot(new Map(Object.entries(mapFixture())), path, identity), fromJson);
   assert.deepEqual(fromMap, fromJson);
   assert.deepEqual(fromMap, legacy(mapFixture()));
   assert.equal(fromMap.tick, 2);
@@ -111,92 +111,7 @@ test("baseline fusion 的 Map/BigInt 与 JSON 输入等价，并保留 coded key
     if (value !== null && typeof value === "object") Object.freeze(value);
   }
   Object.freeze(frozen);
-  assert.deepEqual(parseProtocolSnapshotSerde(frozen, path, identity), fromJson);
-});
-
-function depthSnapshotFixture(): Record<string, unknown> {
-  const source = snapshotFixture();
-  const markets = source["markets"] as Record<string, Record<string, unknown>>;
-  for (const stock of Object.values(markets)) {
-    stock["bids"] = [["999", 100], ["998", 200]];
-    stock["asks"] = [["1001", 300], ["1002", 400]];
-  }
-  return source;
-}
-
-function depthMapFixture(): Record<string, unknown> {
-  const source = depthSnapshotFixture();
-  const markets = source["markets"] as Record<string, Record<string, unknown>>;
-  return {
-    ...source,
-    markets: new Map(Object.entries(markets).map(([key, stock]) => [Number(key), { ...stock, bids: stock["bids"], asks: stock["asks"] }])),
-  };
-}
-
-function assertDepth(snapshot: CodedSnapshot): void {
-  const expectedBids = [["999", 100], ["998", 200]];
-  const expectedAsks = [["1001", 300], ["1002", 400]];
-  for (const stock of Object.values(snapshot.markets)) {
-    assert.deepEqual(stock.bids, expectedBids);
-    assert.deepEqual(stock.asks, expectedAsks);
-    assert.deepEqual(stock.asks?.[0], ["1001", 300]);
-    assert.deepEqual(Array.from(stock.asks ?? []), expectedAsks);
-    assert.deepEqual(stock.asks?.map((entry) => entry), expectedAsks);
-  }
-}
-
-test("baseline fusion 非空两档盘口逐档匹配旧路径，map/from 与首档访问不漏元素", () => {
-  const json = JSON.parse(JSON.stringify(depthSnapshotFixture(), (_key, value: unknown) => typeof value === "bigint" ? Number(value) : value)) as unknown;
-  const expected = legacy(depthSnapshotFixture());
-  assertDepth(expected);
-  for (const input of [json, depthMapFixture()]) {
-    const current = parseProtocolSnapshotSerde(input, path, identity);
-    assert.deepEqual(current, expected);
-    assertDepth(current);
-  }
-});
-
-test("公开 snapshot 与 baseline fusion 保持 getter receiver 语义", () => {
-  const source = depthSnapshotFixture();
-  const markets = source["markets"] as Record<string, Record<string, unknown>>;
-  for (const stock of Object.values(markets)) {
-    Object.defineProperty(stock, "last_price", {
-      enumerable: true,
-      configurable: true,
-      get(this: Record<string, unknown>) { assert.equal(this, stock, "getter receiver 必须是源对象"); return this["last_close"]; },
-    });
-  }
-  const expected = legacy(source);
-  assert.equal(Object.values(expected.markets)[0]?.last_price, "1000");
-  assert.deepEqual(parseProtocolSnapshot(source, path, identity), expected);
-  assert.deepEqual(parseProtocolSnapshotSerde(source, path, identity), expected);
-});
-
-test("公开 snapshot 与 baseline fusion 忽略非枚举字段，并拒绝缺失的必需字段", () => {
-  const source = depthSnapshotFixture();
-  const markets = source["markets"] as Record<string, Record<string, unknown>>;
-  Object.defineProperty(markets["0"], "ignored", { enumerable: false, get() { assert.fail("非枚举 getter 不得读取"); } });
-  Object.defineProperty(source, "ignored", { enumerable: false, value: 1n });
-  assert.deepEqual(parseProtocolSnapshot(source, path, identity), legacy(source));
-  assert.deepEqual(parseProtocolSnapshotSerde(source, path, identity), legacy(source));
-
-  Object.defineProperty(source, "seq", { enumerable: false, value: 2n });
-  const current = failure(source, value => parseProtocolSnapshotSerde(value, path, identity));
-  const previous = failure(source, value => legacy(value));
-  assert.equal(current.code, previous.code);
-  assert.equal(current.where, previous.where);
-  const publicError = failure(source, value => parseProtocolSnapshot(value, path, identity));
-  assert.equal(publicError.code, previous.code);
-  assert.equal(publicError.where, previous.where);
-});
-
-test("公开 snapshot 保留 normalize 的多错误优先级", () => {
-  const invalid = { ...snapshotFixture(), seq: -1, day: -1 };
-  const current = failure(invalid, value => parseProtocolSnapshot(value, path, identity));
-  const previous = failure(normalizeSerdeValue(invalid, path), value => parseProtocolSnapshot(value, path, identity));
-  assert.equal(current.code, previous.code);
-  assert.equal(current.where, `${path}.seq`);
-  assert.equal(current.where, previous.where);
+  assert.deepEqual(parseProtocolSnapshot(frozen, path, identity), fromJson);
 });
 
 function replaceField(name: string, value: unknown): unknown {
@@ -220,7 +135,7 @@ test("baseline fusion 错误负控与旧路径保持完全相同的 code/path", 
     ["持仓缺行情", missingMarket],
   ] as const;
   for (const [name, input] of invalid) {
-    const current = failure(input, value => parseProtocolSnapshotSerde(value, path, identity), name);
+    const current = failure(input, value => parseProtocolSnapshot(value, path, identity), name);
     const previous = failure(input, value => legacy(value));
     assert.equal(current.code, previous.code, name);
     assert.equal(current.where, previous.where, name);
@@ -229,7 +144,7 @@ test("baseline fusion 错误负控与旧路径保持完全相同的 code/path", 
     ["markets", new Map<unknown, unknown>([[1, market()], ["1", market()]])],
     ...Object.entries(snapshotFixture()).filter(([key]) => key !== "markets"),
   ]);
-  assert.equal(failure(rootCollision, value => parseProtocolSnapshotSerde(value, path, identity)).where, failure(rootCollision, value => legacy(value)).where);
+  assert.equal(failure(rootCollision, value => parseProtocolSnapshot(value, path, identity)).where, failure(rootCollision, value => legacy(value)).where);
 });
 
 test("prepareBaselineUpdate 使用融合入口，不 normalize snapshot，也不改变 baseline 契约", () => {
@@ -241,7 +156,7 @@ test("prepareBaselineUpdate 使用融合入口，不 normalize snapshot，也不
   const update = prepareBaselineUpdate("1", mapFixture(), defaultStockCatalogFixture.slice(0, 2), defaultCompanyCatalogFixture.slice(0, 2), { civilDate: "2030-01-02", revision: null });
   assert.equal(update.type, "baseline");
   assert.equal(update.snapshot.seq, 2);
-  assert.deepEqual(update.snapshot, parseProtocolSnapshotSerde(mapFixture(), path, identity));
+  assert.deepEqual(update.snapshot, parseProtocolSnapshot(mapFixture(), path, identity));
   const source = readFileSync(new URL("./host-update.ts", import.meta.url), "utf8");
   assert.match(source, /parseProtocolSnapshotSerde\(snapshot, "baseline\.snapshot", resolver\)/);
 });

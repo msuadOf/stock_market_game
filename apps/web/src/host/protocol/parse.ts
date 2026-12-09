@@ -189,11 +189,10 @@ function serdeView(value: unknown, path: string): unknown {
         const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
         return descriptor === undefined ? undefined : { ...descriptor, configurable: true };
       },
-      has: (_target, key) => Reflect.has(value, key),
-      get: (_target, key) => {
+      get: (_target, key, receiver) => {
         if (key === "length") return target.length;
-        if (typeof key !== "string" || !/^(0|[1-9]\d*)$/.test(key)) return Reflect.get(target, key);
-        return serdeView(Reflect.get(value, key, value), `${path}[${key}]`);
+        if (typeof key !== "string" || !/^(0|[1-9]\d*)$/.test(key)) return Reflect.get(target, key, receiver);
+        return serdeView(Reflect.get(value, key, receiver), `${path}[${key}]`);
       },
     });
   }
@@ -220,26 +219,20 @@ function serdeView(value: unknown, path: string): unknown {
     const target = Object.create(null) as ProtocolRecord;
     return new Proxy(target, {
       ownKeys() {
-        const keys: string[] = [];
         for (const key of Reflect.ownKeys(value)) {
-          if (typeof key !== "string" || !Reflect.getOwnPropertyDescriptor(value, key)?.enumerable) continue;
-          if (key.length === 0 || key === "__proto__" || key === "prototype" || key === "constructor") {
+          if (typeof key === "string" && (key.length === 0 || key === "__proto__" || key === "prototype" || key === "constructor")) {
             malformed(path, `${path} 包含非法 Map 键`);
           }
-          keys.push(key);
         }
-        return keys;
+        return Reflect.ownKeys(value);
       },
       getOwnPropertyDescriptor: (_target, key) => {
-        if (typeof key !== "string") return undefined;
         const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
-        return descriptor === undefined || !descriptor.enumerable ? undefined : { ...descriptor, configurable: true };
+        return descriptor === undefined ? undefined : { ...descriptor, configurable: true };
       },
-      get: (_target, key) => {
-        if (typeof key !== "string") return undefined;
-        const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
-        if (descriptor === undefined || !descriptor.enumerable) return undefined;
-        return serdeView(Reflect.get(value, key, value), `${path}.${key}`);
+      get: (_target, key, receiver) => {
+        if (typeof key !== "string" || !Object.hasOwn(value, key)) return Reflect.get(value, key, receiver);
+        return serdeView(Reflect.get(value, key, receiver), `${path}.${key}`);
       },
       getPrototypeOf: () => Reflect.getPrototypeOf(value),
     });
@@ -269,17 +262,9 @@ function parseSnapshotSource(source: ProtocolRecord, path: string): WireSnapshot
   return snapshot;
 }
 
-/** 基线快照摄入：保留 normalize 与完整校验路径，避免改变公开 API 语义。 */
+/** 基线快照摄入：直接解析 serde 原始值后立即翻译为代码串键（ADR 0041）。 */
 export function parseProtocolSnapshot(value: unknown, path: string, identity: CatalogResolver): CodedSnapshot {
-  const snapshot = translateSnapshot(parseSnapshotRaw(value, path), path, identity);
-  for (const [accountId, account] of Object.entries(snapshot.accounts)) {
-    for (const code of Object.keys(account.positions)) {
-      if (!Object.hasOwn(snapshot.markets, code)) {
-        malformed(`${path}.accounts.${accountId}.positions.${code}`, `持仓 ${code} 缺少行情，不能估值`);
-      }
-    }
-  }
-  return snapshot;
+  return parseProtocolSnapshotSerde(value, path, identity);
 }
 
 /** 宿主 baseline 融合入口：复用原始快照校验与翻译，不生成 normalize 中间树。 */
