@@ -62,13 +62,13 @@ test("Given a structured-cloned WASM Snapshot, Map-backed markets and accounts s
     reserved_cash: "110000",
     reserved_sell_qty: new Map(),
   };
-  const withMaps = new Map(Object.entries({
+  const withMaps = {
     ...raw,
-    markets: new Map([[0, market()]]),
+    markets: new Map([["0", market()]]),
     accounts: new Map([[0n, player]]),
     daily_candles: new Map(),
     active_daily_candles: new Map(),
-  }));
+  };
 
   const parsed = parseProtocolSnapshot(withMaps, "test.fixture", defaultCatalogFixture);
 

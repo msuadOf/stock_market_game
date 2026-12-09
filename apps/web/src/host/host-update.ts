@@ -1,6 +1,6 @@
 import { prepareCatalogResolver } from "./catalog-resolver.ts";
 import { normalizeSerdeValue } from "./protocol/guards.ts";
-import { parseProtocolSnapshotSerde } from "./protocol/parse.ts";
+import { parseProtocolSnapshot } from "./protocol/parse.ts";
 import type { CatalogResolver } from "./catalog-resolver.ts";
 import { normalizePlayerWorkingOrders } from "./player-working-orders.ts";
 import type { DayEndSaveReference } from "../save/day-end-candidate.ts";
@@ -80,7 +80,7 @@ export function prepareBaselineUpdate(
   latestCheckpoint?: unknown,
 ): Extract<HostUpdate, { type: "baseline" }> {
   const resolver = prepareCatalogResolver(normalizeSerdeValue(stockCatalog, "stockCatalog"), normalizeSerdeValue(companyCatalog, "companyCatalog"));
-  const parsed = parseProtocolSnapshotSerde(snapshot, "baseline.snapshot", resolver);
+  const parsed = parseProtocolSnapshot(snapshot, "baseline.snapshot", resolver);
   const orders = workingOrders === undefined ? undefined
     : normalizePlayerWorkingOrders(normalizeSerdeValue(workingOrders, "baseline.workingOrders"), resolver);
   let checkpoint: DayEndSaveReference | undefined;
