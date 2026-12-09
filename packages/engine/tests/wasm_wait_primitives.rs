@@ -742,8 +742,7 @@ fn coordinator_notified_closes_lost_wakeup_window_when_send_races_before_wait32(
         }
         fn wait32(&self, atom: &AtomicU32, expected: u32, timeout: Duration) {
             assert_eq!(
-                atom as *const AtomicU32,
-                self.epoch_ref as *const AtomicU32,
+                atom as *const AtomicU32, self.epoch_ref as *const AtomicU32,
                 "wait32 必须等待共享 epoch"
             );
             if atom.load(Ordering::Acquire) != expected {

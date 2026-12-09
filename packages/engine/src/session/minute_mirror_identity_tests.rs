@@ -857,7 +857,10 @@ fn minute_mirror_cross_day_clear_then_next_day_append_and_save_restore_append() 
     let day2_bars = record_bar_identities(&game.state.market_minute_bars);
     assert!(!day2_closes[&TEST_STOCK].content.is_empty());
     assert!(!day2_bars[&TEST_STOCK].content.is_empty());
-    assert_eq!(day2_closes[&TEST_STOCK].ptr, cleared_closes[&TEST_STOCK].ptr);
+    assert_eq!(
+        day2_closes[&TEST_STOCK].ptr,
+        cleared_closes[&TEST_STOCK].ptr
+    );
     assert_eq!(
         day2_closes[&TEST_STOCK].capacity,
         cleared_closes[&TEST_STOCK].capacity
@@ -1038,11 +1041,7 @@ fn minute_mirror_multi_stock_second_stock_error_rolls_back_atomically() {
         .get_mut(&TEST_STOCK)
         .unwrap()
         .clear();
-    game.state
-        .market_minute_closes
-        .get_mut(&second)
-        .unwrap()[0]
-        .close = Money::from_cents(1234);
+    game.state.market_minute_closes.get_mut(&second).unwrap()[0].close = Money::from_cents(1234);
 
     let mut driver = game.runtime_driver.take().unwrap().into_inner().unwrap();
     let before_closes = record_minute_identities(&game.state.market_minute_closes);
