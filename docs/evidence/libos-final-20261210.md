@@ -7,7 +7,7 @@
 | 项目 | 值 |
 | --- | --- |
 | 文档仓库分支 | `main` |
-| 文档生成时仓库 HEAD | `64a62dc790a75e13669cf7128c39f30ae004bccc` |
+| 文档生成时仓库 HEAD | `759403dd4bca95f9a08fdcb0f0217e7cf3b15c0d` |
 | 最终 Action headSha | `c62a635049dce955b4fa6711d9d5735fae438a94` |
 | WS2 验收 headSha | `dd1f16799ed2a716b064714068ff8435015c5533` |
 | Action 结论 | `success` |
@@ -15,7 +15,7 @@
 | Action 触发方式 | `workflow_dispatch` |
 | Action 时间 | `2026-12-10T17:42:18Z` 创建，`2026-12-10T17:53:19Z` 完成 |
 
-三个 HEAD 不同是证据快照身份，不应混用：本文件位于 `64a62dc7`，Action 产物来自 `c62a6350`，WS2 本地验收来自 `dd1f1679`。
+三个 HEAD 不同是证据快照身份，不应混用：本文件由 `759403dd` 引入；Action 产物来自 `c62a6350`，WS2 本地验收来自 `dd1f1679`。
 
 ## 2. 持久引用与访问方式
 
@@ -64,6 +64,8 @@ Action artifact 可通过 GitHub URL 访问：
 | tick p95（ns） | 13404449 | 4415000 |
 | CPU/tick（ns） | 3041666.666667 | 10291666.666667 |
 | throughput CV | 4.030481% | 7.521479% |
+
+CPU/tick 口径：Native 为 server 进程 CPU，Browser 为 Chromium 整组进程 CPU，均非 WASM engine-only CPU。跨宿主 rise 仅用于诊断，`asserted=false`。
 
 正式回归门槛中位数：`throughputLossPct=-199.576095`、`p50RisePct=-38.681256`、`p95RisePct=-66.388581`；Native 与 Browser CPU/tick 最大值均低于各自上限。跨端性能汇总仍保留 artifact 的“仅供观察”banner。
 
