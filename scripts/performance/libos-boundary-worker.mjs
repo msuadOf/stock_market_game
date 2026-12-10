@@ -83,6 +83,12 @@ try {
       slotsPerBlock: 4,
       order: Object.freeze(["direct-facade", "facade-direct", "facade-direct", "direct-facade"]),
     });
+    const BROWSER_BUFFERED_RECV_BOUNDARY_PLAN = Object.freeze({
+      pairCount: 512,
+      blockCount: 128,
+      slotsPerBlock: 4,
+      order: Object.freeze(["direct-facade", "facade-direct", "facade-direct", "direct-facade"]),
+    });
     function sampleCase(caseId, name, operations, plan, samples) {
       if (plan === STANDARD_BOUNDARY_PLAN) {
         // 其他 case 保持原校准与 31 对 alternating AB 正式采样。
@@ -148,7 +154,7 @@ try {
     }
     const samples = [];
     sampleCase(0, "clock-now", 4096, BROWSER_CLOCK_NOW_BOUNDARY_PLAN, samples);
-    sampleCase(1, "buffered-recv", 4096, STANDARD_BOUNDARY_PLAN, samples);
+    sampleCase(1, "buffered-recv", 4096, BROWSER_BUFFERED_RECV_BOUNDARY_PLAN, samples);
     // 冷等待真实休眠，不能沿用热循环的 4096 次初值。
     sampleCase(3, "idle-deadline", 16, STANDARD_BOUNDARY_PLAN, samples);
     postMessage({ samples, clockWitness, memoryPages: memory.buffer.byteLength / 65536 });

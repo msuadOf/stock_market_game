@@ -46,6 +46,13 @@ export const BROWSER_CLOCK_NOW_BOUNDARY_PLAN = Object.freeze({
   order: Object.freeze(["direct-facade", "facade-direct", "facade-direct", "direct-facade"]),
 });
 
+export const BROWSER_BUFFERED_RECV_BOUNDARY_PLAN = Object.freeze({
+  pairCount: 512,
+  blockCount: 128,
+  slotsPerBlock: 4,
+  order: Object.freeze(["direct-facade", "facade-direct", "facade-direct", "direct-facade"]),
+});
+
 export function validateBrowserBoundaryImports(imports) {
   const entries = imports.map(({ module, name, kind }) => [module, name, kind].join(":"));
   if (imports.length !== BROWSER_BOUNDARY_IMPORTS.length ||
@@ -123,6 +130,10 @@ export function validateShutdownWakeSamples(samples) {
 
 export function validateBrowserClockNowSamples(samples) {
   return validateAbbaSamples(samples, "clock-now", BROWSER_CLOCK_NOW_BOUNDARY_PLAN, 4096);
+}
+
+export function validateBrowserBufferedRecvSamples(samples) {
+  return validateAbbaSamples(samples, "buffered-recv", BROWSER_BUFFERED_RECV_BOUNDARY_PLAN, 4096);
 }
 
 export function summarizeBoundarySamples(pairs, resolutionNs, plan = STANDARD_BOUNDARY_PLAN) {
@@ -297,7 +308,8 @@ async function main(args) {
     const plan = target === "native" && (name === "spawn-join" || name === "shutdown-wake")
       ? name === "spawn-join" ? SPAWN_JOIN_BOUNDARY_PLAN : SHUTDOWN_WAKE_BOUNDARY_PLAN
       : target === "browser" && name === "clock-now" ? BROWSER_CLOCK_NOW_BOUNDARY_PLAN
-        : STANDARD_BOUNDARY_PLAN;
+        : target === "browser" && name === "buffered-recv" ? BROWSER_BUFFERED_RECV_BOUNDARY_PLAN
+          : STANDARD_BOUNDARY_PLAN;
     return count + plan.pairCount;
   }, 0);
   assert.equal(selectedSamples.length, expectedSamples, "缺少规定操作的完整分组");
@@ -324,6 +336,13 @@ async function main(args) {
       const { calibration } = validateBrowserClockNowSamples(rows);
       return [name, {
         ...summarizeBoundarySamples(rows, resolution, BROWSER_CLOCK_NOW_BOUNDARY_PLAN),
+        calibrationWitness: calibration,
+      }];
+    }
+    if (target === "browser" && name === "buffered-recv") {
+      const { calibration } = validateBrowserBufferedRecvSamples(rows);
+      return [name, {
+        ...summarizeBoundarySamples(rows, resolution, BROWSER_BUFFERED_RECV_BOUNDARY_PLAN),
         calibrationWitness: calibration,
       }];
     }
