@@ -2,10 +2,16 @@
 
 当前任务记录的核销与推进条件见 [work-status.md](work-status.md)。Stage 状态不是完整发布验收承诺。
 
-2026-12-08 当前边界：LibOS 的 WS2 combo/reuse 与规范完整回归均已通过；当前仅剩性能
-30% 正式 Action 未重跑、5% boundary 为 `not-asserted` 两个外部红门，整体仍为
-**BLOCKED / 不可收口**。Stage 进度不等于发布验收，详见
-[最终门禁台账](work-status.md#2026-12-08-libos-最终门禁状态blocked--不可收口)。
+2026-12-10 当前边界：LibOS 收尾分支已合并到本地 `main`；WS2 combo/reuse 已通过，
+CPU v2 分宿主绝对预算与 5% boundary 已正式通过。最终正式性能
+[Action `48607394677`](https://github.com/msuadOf/stock_market_game/actions/runs/48607394677)
+状态为 `success`。Stage 进度不等于完整发布验收，当前结论见
+[work-status.md 最终章节](work-status.md#2026-12-10-libos-收尾合并与最终门禁状态cpu-v2-与-5-boundary-正式通过)。
+
+2026-12-08 历史快照：当时 LibOS 的 WS2 combo/reuse 与规范完整回归均已通过；性能
+30% 正式 Action 未重跑、5% boundary 为 `not-asserted` 两个外部红门尚未关闭，整体仍为
+**BLOCKED / 不可收口**。该快照保留当时的验证边界，不代表当前状态，详见
+[2026-12-08 最终门禁台账](work-status.md#2026-12-08-libos-最终门禁状态blocked--不可收口)。
 
 ## Stage 1 — 本地可玩（已实现）
 

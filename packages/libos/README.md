@@ -105,11 +105,18 @@ TypeScript 侧对应实现在本仓库 `packages/libos/browser/`（Worker 装配
 
 ## 验证边界
 
-2026-12-08，本仓库的 LibOS 最终验收尚未收口：WS2 combo/reuse 与规范完整回归均已
-通过；当前仅剩性能 30% 正式 Action 未重跑、5% boundary 为 `not-asserted` 两个外部
-红门。Stage 进度不代表发布验收；当前证据与红门见
+2026-12-10，本仓库的 LibOS 收尾分支已合并到本地 `main`，WS2 combo/reuse 已通过；
+CPU v2 分宿主绝对预算与 5% boundary 已正式通过。最终正式性能
+[Action `48607394677`](https://github.com/msuadOf/stock_market_game/actions/runs/48607394677)
+状态为 `success`。Native CPU 指 server 进程 CPU，Browser CPU 指 Chromium 进程组 CPU，
+两者都不是 WASM engine-only CPU。当前证据见
 [testing.md §9](../../docs/testing.md#9-libos-跨宿主验收的证据边界)
-和 [work-status.md 最终门禁台账](../../docs/work-status.md#2026-12-08-libos-最终门禁状态blocked--不可收口)。
+和 [work-status.md 最终章节](../../docs/work-status.md#2026-12-10-libos-收尾合并与最终门禁状态cpu-v2-与-5-boundary-正式通过)。
+
+2026-12-08 历史快照：当时 WS2 combo/reuse 与规范完整回归均已通过，但性能 30% 正式
+Action 未重跑、5% boundary 为 `not-asserted`，最终验收尚未收口。该快照保留当时的
+失败与未验收记录，不代表当前状态，见
+[2026-12-08 最终门禁台账](../../docs/work-status.md#2026-12-08-libos-最终门禁状态blocked--不可收口)。
 这些是本仓库的验证状态，不改变本文描述的公开 API 或执行契约。
 
 ## 相关文档

@@ -25,7 +25,7 @@
 
 - **一致性与测量口径**：最终运行的 authority facts 与 ready receipt 逐项一致。Native CPU 指 server 进程 CPU，Browser CPU 指 Chromium 进程组 CPU；两者都不是 WASM engine-only CPU。`cpuRiseDiagnostic.asserted=false`，跨宿主 CPU 百分比继续仅作诊断，不作为 CPU v2 的 pass/fail 门禁。
 - **历史失败保留**：`47638427299`、`48533716466` 以及后续 boundary 采样修复期间的正式失败或 `inconclusive` 记录均保留原样；最终 `48607394677` 不追溯改写这些历史结果。
-- **证据**：`agents/libos-closure-202adt08/final-closure-20261210/formal-action-run-48607394677/libos-performance-48607394677-1/_temp/libos-performance/`，包括 `comparison.json`、`boundary-native.json`、`boundary-browser.json`、`boundary-browser-contracts.json` 与 `summary.txt`。
+- **证据**：可跟踪清单 `docs/evidence/libos-final-20261210.md`；GitHub Action run `48607394677`（<https://github.com/msuadOf/stock_market_game/actions/runs/48607394677>）的 artifact `libos-performance-48607394677-1`（<https://api.github.com/repos/msuadOf/stock_market_game/actions/artifacts/16434717602/zip>），包括 `comparison.json`、`boundary-native.json`、`boundary-browser.json`、`boundary-browser-contracts.json` 与 `summary.txt`。原始 `agents/` 目录未纳入 Git，清单记录关键文件 SHA256 以供完整性核验。
 
 ## 2026-12-08 LIBOS 最终门禁状态（BLOCKED / 不可收口）
 

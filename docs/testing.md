@@ -309,7 +309,21 @@ NPC 策略的现金/股份估算只用于减少无效候选，不能替代 T 时
 - 关停与恢复：`verify-wasm-thread-combo.mjs --browser` 将正式包运行和独立 `verification-harness` 证据分开。后者包含部分构造、提前停止、重复释放及私有候选回收检查；通用协议测试与诊断单测不能替代两端逐阶段的端到端关停证明。对每项验收分别记录已提交市场事实与确已回收的资源；离开调用不代表一定已 join，也不代表所有应发布事实均已发布。
 - 性能：见 [`scripts/performance/README.md`](../scripts/performance/README.md)。采集器在同一平台交错运行前后两份制品；比较器只读取已采集记录，不拿 Native 与 Browser 的绝对速度互相比。采集与比较脚本的单测通过，不代表性能达标。
 
-### 2026-12-08 当前证据状态（BLOCKED / 不可收口）
+### 2026-12-10 当前证据状态（最终门禁通过）
+
+2026-12-10，LibOS 收尾分支已合并到本地 `main`，WS2 combo/reuse 已通过；CPU v2 分宿主
+绝对预算与 5% boundary 已正式通过。最终正式性能
+[Action `48607394677`](https://github.com/msuadOf/stock_market_game/actions/runs/48607394677)
+状态为 `success`，`pass=true`、`failures=[]`。Native CPU/tick `3.04166667ms ≤ 5ms`，
+Browser CPU/tick `10.29166667ms ≤ 20ms`。Native CPU 指 server 进程 CPU，Browser CPU 指
+Chromium 进程组 CPU，两者都不是 WASM engine-only CPU；跨宿主 CPU 百分比仅作诊断。
+历史失败、`not-asserted` 与 `inconclusive` 记录保留原样，不由最终成功追溯改写。详见
+[work-status.md 最终章节](work-status.md#2026-12-10-libos-收尾合并与最终门禁状态cpu-v2-与-5-boundary-正式通过)。
+
+### 2026-12-08 历史证据快照（BLOCKED / 不可收口）
+
+> 历史快照：以下内容截至 2026-12-08，保留当时的失败与未验收记录；当前结论以
+> 2026-12-10 最终正式 Action `48607394677` 及 CPU v2 / 5% boundary 通过结果为准。
 
 当前文档基准为 `main` / `4251fa5c`，另加**尚未提交的 WS2 工作树改动**。WS2、
 规范完整回归与聚合 lint 均已通过 2026-12-08 最终当前树验证；仅剩性能 30% 正式

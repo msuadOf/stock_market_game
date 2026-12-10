@@ -7,9 +7,15 @@
 > AI 协作铁律：**未敲定前，AI 不得擅自为这些问题定方向。** 触及时须上报人类讨论。
 
 Escrow 的阶段安排和九条分歧以 ADR-0017 为已决契约，不因验证工具重构重新开放。
-验证收尾仍须补齐密封旧语料与新路径的真实比较。2026-12-10 收尾分支
-`fix/libos-closure-20261208-final`（`b8cd5ff9`）已合并到本地 `main`，WS2 故障收尾顺序
-（`10f67b75`）与性能/语义边界测试（`667410e9`、`b8cd5ff9`）已落库。
+**范围外历史要求：** Task 9 旧引擎密封语料比较为 **9/10 INCOMPLETE**；旧适配栈已批准
+退役，该比较不是本轮 LIBOS 收尾门禁。缺失的
+`equivalence:normal-multi-leg-terminal` 旧侧零现金且正常多段终态被接受的见证仍未找到，
+不得补造旧见证或把其他场景改名为通过。历史结论见
+[corpus-diff.md](../.omo/evidence/escrow-parallel-engine/task-9/corpus-diff.md)
+与 [historical-witness-audit.md](../.omo/evidence/escrow-parallel-engine/task-9/historical-witness-audit.md)。
+2026-12-10 收尾分支 `fix/libos-closure-20261208-final`（`b8cd5ff9`）已合并到本地
+`main`，WS2 故障收尾顺序（`10f67b75`）与性能/语义边界测试（`667410e9`、`b8cd5ff9`）
+已落库。
 
 **✅ 已解决（2026-12-10）：LIBOS CPU v2 与 5% boundary 正式验收。** 最终正式性能
 Action [`48607394677`](https://github.com/msuadOf/stock_market_game/actions/runs/48607394677)
