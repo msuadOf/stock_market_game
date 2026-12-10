@@ -383,45 +383,42 @@ fn run_case(
 }
 
 #[cfg(not(target_family = "wasm"))]
-const SHUTDOWN_WAKE_PAIRS: usize = 512;
+const ABBA_PAIRS: usize = 512;
 #[cfg(not(target_family = "wasm"))]
-const SHUTDOWN_WAKE_BLOCK_PAIRS: usize = 4;
+const ABBA_BLOCK_PAIRS: usize = 4;
 #[cfg(not(target_family = "wasm"))]
-const SHUTDOWN_WAKE_ORDER: [&str; SHUTDOWN_WAKE_BLOCK_PAIRS] = [
+const ABBA_ORDER: [&str; ABBA_BLOCK_PAIRS] = [
     "direct-facade",
     "facade-direct",
     "facade-direct",
     "direct-facade",
 ];
 #[cfg(not(target_family = "wasm"))]
-const SHUTDOWN_WAKE_PLAN_JSON: &str = r#"{"pairCount":512,"blockCount":128,"slotsPerBlock":4,"order":["direct-facade","facade-direct","facade-direct","direct-facade"]}"#;
+const ABBA_PLAN_JSON: &str = r#"{"pairCount":512,"blockCount":128,"slotsPerBlock":4,"order":["direct-facade","facade-direct","facade-direct","direct-facade"]}"#;
 
 #[cfg(not(target_family = "wasm"))]
-struct ShutdownWakeWarmupSample {
+struct AbbaWarmupSample {
     order: &'static str,
     direct_ns: f64,
     facade_ns: f64,
 }
 
 #[cfg(not(target_family = "wasm"))]
-struct ShutdownWakeCalibrationCandidate {
+struct AbbaCalibrationCandidate {
     operations: u32,
     segments: u32,
     minimum_batch_ns: f64,
     minimum_arm_ns: f64,
-    samples: Vec<ShutdownWakeWarmupSample>,
+    samples: Vec<AbbaWarmupSample>,
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn shutdown_wake_slot(pair: usize) -> usize {
-    pair % SHUTDOWN_WAKE_BLOCK_PAIRS
+fn abba_slot(pair: usize) -> usize {
+    pair % ABBA_BLOCK_PAIRS
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn shutdown_wake_calibration_witness(
-    candidates: &[ShutdownWakeCalibrationCandidate],
-    resolution: f64,
-) -> String {
+fn abba_calibration_witness(candidates: &[AbbaCalibrationCandidate], resolution: f64) -> String {
     let rows = candidates
         .iter()
         .map(|candidate| {
@@ -456,21 +453,26 @@ fn shutdown_wake_calibration_witness(
 }
 
 #[cfg(not(target_family = "wasm"))]
-fn run_shutdown_wake_case(mut batch: impl FnMut(bool, u32) -> f64, resolution: f64) {
+fn run_abba_case(
+    name: &str,
+    mut batch: impl FnMut(bool, u32) -> f64,
+    resolution: f64,
+    segmented: bool,
+) {
     let mut operations = 16_u32;
     let mut candidates = Vec::new();
     loop {
-        let segments = operations;
+        let segments = if segmented { operations } else { 1 };
         let minimum_batch_ns = 2_000_000.0_f64.max(200.0 * resolution * f64::from(segments));
-        let mut samples = Vec::with_capacity(SHUTDOWN_WAKE_BLOCK_PAIRS);
-        for order in SHUTDOWN_WAKE_ORDER {
+        let mut samples = Vec::with_capacity(ABBA_BLOCK_PAIRS);
+        for order in ABBA_ORDER {
             let (direct_ns, facade_ns) = if order == "direct-facade" {
                 (batch(false, operations), batch(true, operations))
             } else {
                 let facade_ns = batch(true, operations);
                 (batch(false, operations), facade_ns)
             };
-            samples.push(ShutdownWakeWarmupSample {
+            samples.push(AbbaWarmupSample {
                 order,
                 direct_ns,
                 facade_ns,
@@ -480,7 +482,7 @@ fn run_shutdown_wake_case(mut batch: impl FnMut(bool, u32) -> f64, resolution: f
             .iter()
             .flat_map(|sample| [sample.direct_ns, sample.facade_ns])
             .fold(f64::INFINITY, f64::min);
-        candidates.push(ShutdownWakeCalibrationCandidate {
+        candidates.push(AbbaCalibrationCandidate {
             operations,
             segments,
             minimum_batch_ns,
@@ -492,16 +494,16 @@ fn run_shutdown_wake_case(mut batch: impl FnMut(bool, u32) -> f64, resolution: f
         }
         assert!(
             operations < MAX_BATCH,
-            "shutdown-wake 无法在有界 batch 中超出计时分辨率"
+            "{name} 无法在有界 batch 中超出计时分辨率"
         );
         operations *= 2;
     }
-    let segments = operations;
-    let calibration = shutdown_wake_calibration_witness(&candidates, resolution);
+    let segments = if segmented { operations } else { 1 };
+    let calibration = abba_calibration_witness(&candidates, resolution);
     // 校准候选已独立完成；正式 512 对只执行固定 plan，不再根据样本调整操作数。
-    for pair in 0..SHUTDOWN_WAKE_PAIRS {
-        let slot = shutdown_wake_slot(pair);
-        let order = SHUTDOWN_WAKE_ORDER[slot];
+    for pair in 0..ABBA_PAIRS {
+        let slot = abba_slot(pair);
+        let order = ABBA_ORDER[slot];
         let (direct_ns, facade_ns) = if order == "direct-facade" {
             (batch(false, operations), batch(true, operations))
         } else {
@@ -514,11 +516,16 @@ fn run_shutdown_wake_case(mut batch: impl FnMut(bool, u32) -> f64, resolution: f
             "null"
         };
         println!(
-            "{{\"case\":\"shutdown-wake\",\"pairId\":\"pair-{}\",\"blockId\":\"block-{}\",\"slot\":{slot},\"plan\":{SHUTDOWN_WAKE_PLAN_JSON},\"calibration\":{calibration_field},\"order\":\"{order}\",\"operations\":{operations},\"segments\":{segments},\"directNs\":{direct_ns},\"facadeNs\":{facade_ns},\"observedResolutionNs\":{resolution}}}",
+            "{{\"case\":\"{name}\",\"pairId\":\"pair-{}\",\"blockId\":\"block-{}\",\"slot\":{slot},\"plan\":{ABBA_PLAN_JSON},\"calibration\":{calibration_field},\"order\":\"{order}\",\"operations\":{operations},\"segments\":{segments},\"directNs\":{direct_ns},\"facadeNs\":{facade_ns},\"observedResolutionNs\":{resolution}}}",
             pair + 1,
-            pair / SHUTDOWN_WAKE_BLOCK_PAIRS + 1
+            pair / ABBA_BLOCK_PAIRS + 1
         );
     }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn run_shutdown_wake_case(batch: impl FnMut(bool, u32) -> f64, resolution: f64) {
+    run_abba_case("shutdown-wake", batch, resolution, true);
 }
 
 #[cfg(all(not(target_family = "wasm"), feature = "verification-harness"))]
@@ -591,7 +598,12 @@ fn main() {
         resolution,
         None,
     );
-    run_case("spawn-join", native_lifecycle::spawn_join, resolution, None);
+    run_abba_case(
+        "spawn-join",
+        native_lifecycle::spawn_join,
+        resolution,
+        false,
+    );
     run_case(
         "message-handoff",
         native_lifecycle::message_handoff,
@@ -620,11 +632,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shutdown_wake_plan_has_128_complete_abba_blocks() {
-        for pair in 0..SHUTDOWN_WAKE_PAIRS {
-            assert_eq!(shutdown_wake_slot(pair), pair % 4);
+    fn spawn_join_and_shutdown_wake_plan_has_128_complete_abba_blocks() {
+        for pair in 0..ABBA_PAIRS {
+            assert_eq!(abba_slot(pair), pair % 4);
             assert_eq!(
-                SHUTDOWN_WAKE_ORDER[shutdown_wake_slot(pair)],
+                ABBA_ORDER[abba_slot(pair)],
                 [
                     "direct-facade",
                     "facade-direct",
@@ -633,10 +645,10 @@ mod tests {
                 ][pair % 4]
             );
         }
-        let direct_first = (0..SHUTDOWN_WAKE_PAIRS)
-            .filter(|pair| SHUTDOWN_WAKE_ORDER[shutdown_wake_slot(*pair)] == "direct-facade")
+        let direct_first = (0..ABBA_PAIRS)
+            .filter(|pair| ABBA_ORDER[abba_slot(*pair)] == "direct-facade")
             .count();
-        let facade_first = SHUTDOWN_WAKE_PAIRS - direct_first;
+        let facade_first = ABBA_PAIRS - direct_first;
         assert_eq!(direct_first, 256);
         assert_eq!(facade_first, 256);
     }
@@ -656,7 +668,27 @@ mod tests {
             },
             1.0,
         );
-        assert_eq!(calls, 8 + 8 + SHUTDOWN_WAKE_PAIRS * 2);
+        assert_eq!(calls, 8 + 8 + ABBA_PAIRS * 2);
+    }
+
+    #[test]
+    fn spawn_join_formal_samples_never_recalibrate_and_use_one_segment() {
+        let mut calls = 0_usize;
+        run_abba_case(
+            "spawn-join",
+            |_facade, operations| {
+                calls += 1;
+                assert_eq!(operations, if calls <= 8 { 16 } else { 32 });
+                if calls <= 8 {
+                    100.0
+                } else {
+                    2_000_000.0
+                }
+            },
+            1.0,
+            false,
+        );
+        assert_eq!(calls, 8 + 8 + ABBA_PAIRS * 2);
     }
 
     #[test]

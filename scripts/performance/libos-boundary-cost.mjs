@@ -27,6 +27,12 @@ export const STANDARD_BOUNDARY_PLAN = Object.freeze({
   slotsPerBlock: null,
   order: Object.freeze(["direct-facade", "facade-direct"]),
 });
+export const SPAWN_JOIN_BOUNDARY_PLAN = Object.freeze({
+  pairCount: 512,
+  blockCount: 128,
+  slotsPerBlock: 4,
+  order: Object.freeze(["direct-facade", "facade-direct", "facade-direct", "direct-facade"]),
+});
 export const SHUTDOWN_WAKE_BOUNDARY_PLAN = Object.freeze({
   pairCount: 512,
   blockCount: 128,
@@ -105,6 +111,10 @@ function validateAbbaSamples(samples, caseName, plan, initialOperations, segment
   assert.equal(calibration.finalOperations, finalCandidate.operations, `${caseName} 最终校准操作数漂移`);
   assert.equal(calibration.finalSegments, finalCandidate.segments, `${caseName} 最终校准计时段数漂移`);
   return { plan, calibration };
+}
+
+export function validateSpawnJoinSamples(samples) {
+  return validateAbbaSamples(samples, "spawn-join", SPAWN_JOIN_BOUNDARY_PLAN, 16);
 }
 
 export function validateShutdownWakeSamples(samples) {
@@ -284,7 +294,8 @@ async function main(args) {
   assert.ok(Array.isArray(samples) && samples.every(({ case: name }) => ALL_CASES.has(name)), "未知探针操作");
   const selectedSamples = samples.filter(({ case: name }) => cases.includes(name));
   const expectedSamples = cases.reduce((count, name) => {
-    const plan = target === "native" && name === "shutdown-wake" ? SHUTDOWN_WAKE_BOUNDARY_PLAN
+    const plan = target === "native" && (name === "spawn-join" || name === "shutdown-wake")
+      ? name === "spawn-join" ? SPAWN_JOIN_BOUNDARY_PLAN : SHUTDOWN_WAKE_BOUNDARY_PLAN
       : target === "browser" && name === "clock-now" ? BROWSER_CLOCK_NOW_BOUNDARY_PLAN
         : STANDARD_BOUNDARY_PLAN;
     return count + plan.pairCount;
@@ -295,6 +306,13 @@ async function main(args) {
     const resolution = rows[0]?.observedResolutionNs;
     assert.ok(rows.every(({ observedResolutionNs }) => Object.is(observedResolutionNs, resolution)),
       "同一操作应在同一计时分辨率下执行");
+    if (target === "native" && name === "spawn-join") {
+      const { calibration } = validateSpawnJoinSamples(rows);
+      return [name, {
+        ...summarizeBoundarySamples(rows, resolution, SPAWN_JOIN_BOUNDARY_PLAN),
+        calibrationWitness: calibration,
+      }];
+    }
     if (target === "native" && name === "shutdown-wake") {
       const { calibration } = validateShutdownWakeSamples(rows);
       return [name, {

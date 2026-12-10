@@ -164,6 +164,85 @@ test("shutdown-wake 校准 witness 独立于正式样本且不可缺失或漂移
   assert.throws(() => boundary.validateShutdownWakeSamples(wrongFinal), /calibration|witness/);
 });
 
+const spawnJoinPlan = {
+  pairCount: 512,
+  blockCount: 128,
+  slotsPerBlock: 4,
+  order: ["direct-facade", "facade-direct", "facade-direct", "direct-facade"],
+};
+const spawnJoinSamples = () => Array.from({ length: 512 }, (_, index) => ({
+  case: "spawn-join",
+  pairId: `pair-${index + 1}`,
+  blockId: `block-${Math.floor(index / 4) + 1}`,
+  slot: index % 4,
+  plan: spawnJoinPlan,
+  calibration: index === 0 ? {
+    mode: "independent-abba-warmup",
+    order: spawnJoinPlan.order,
+    observedResolutionNs: 1,
+    selection: "first-candidate-meeting-minimum-batch",
+    candidates: [16, 32, 64, 128, 256].map((operations) => ({
+      operations, segments: 1, minimumBatchNs: 2_000_000, minimumArmNs: operations * 10_000,
+      samples: spawnJoinPlan.order.map((order) => ({
+        order, directNs: operations * 10_000, facadeNs: operations * 10_002,
+      })),
+    })),
+    finalOperations: 256,
+    finalSegments: 1,
+  } : null,
+  order: spawnJoinPlan.order[index % 4],
+  operations: 256,
+  segments: 1,
+  directNs: 5_120_000,
+  facadeNs: 5_120_512,
+  observedResolutionNs: 1,
+}));
+
+test("Native spawn-join 固定为 512 对、128 块、两侧各 256 第一臂，其他 case 不变", () => {
+  assert.deepEqual(boundary.SPAWN_JOIN_BOUNDARY_PLAN, spawnJoinPlan);
+  assert.deepEqual(boundary.STANDARD_BOUNDARY_PLAN, {
+    pairCount: 31, blockCount: null, slotsPerBlock: null,
+    order: ["direct-facade", "facade-direct"],
+  });
+  const rows = spawnJoinSamples();
+  assert.equal(rows.length, 512);
+  assert.equal(new Set(rows.map((row) => row.blockId)).size, 128);
+  assert.equal(rows.filter((row) => row.order === "direct-facade").length, 256);
+  assert.equal(rows.filter((row) => row.order === "facade-direct").length, 256);
+  assert.deepEqual(rows.slice(0, 4).map((row) => row.order), spawnJoinPlan.order);
+  const report = summarizeBoundarySamples(rows, 1, spawnJoinPlan);
+  assert.equal(report.pairs, 512);
+  assert.deepEqual(report.samplingPlan, spawnJoinPlan);
+  assert.deepEqual(report.resolutionAdjustedIntervalNsPerOperation, [1.9921875, 2.0078125]);
+});
+
+test("spawn-join collector 严格校验独立校准 witness 与全部样本元数据", () => {
+  const rows = spawnJoinSamples();
+  const validated = boundary.validateSpawnJoinSamples(rows);
+  assert.equal(validated.calibration.finalOperations, 256);
+  assert.equal(validated.calibration.finalSegments, 1);
+  const changedFormal = spawnJoinSamples();
+  changedFormal[511].directNs += 1;
+  assert.deepEqual(boundary.validateSpawnJoinSamples(changedFormal).calibration, validated.calibration);
+  assert.throws(() => boundary.validateSpawnJoinSamples(rows.slice(1)), /512/);
+  for (const [mutate, pattern] of [
+    [(invalid) => { invalid[1].pairId = invalid[0].pairId; }, /pairId/],
+    [(invalid) => { invalid[4].blockId = "block-1"; }, /blockId/],
+    [(invalid) => { invalid[3].slot = 0; }, /slot/],
+    [(invalid) => { invalid[0].plan = { ...spawnJoinPlan, pairCount: 511 }; }, /plan/],
+    [(invalid) => { invalid[1].order = "direct-facade"; }, /顺序/],
+    [(invalid) => { invalid[0].calibration = null; }, /witness/],
+    [(invalid) => { invalid[1].calibration = invalid[0].calibration; }, /witness/],
+    [(invalid) => { invalid[0].calibration.finalOperations = 128; }, /spawn-join/],
+    [(invalid) => { invalid[0].calibration.candidates[1].samples[1].order = "direct-facade"; }, /witness/],
+    [(invalid) => { invalid[0].calibration.finalSegments = 16; }, /spawn-join/],
+  ]) {
+    const invalid = spawnJoinSamples();
+    mutate(invalid);
+    assert.throws(() => boundary.validateSpawnJoinSamples(invalid), pattern);
+  }
+});
+
 const browserClockPlan = {
   pairCount: 512,
   blockCount: 128,
