@@ -9,23 +9,25 @@
 Escrow 的阶段安排和九条分歧以 ADR-0017 为已决契约，不因验证工具重构重新开放。
 验证收尾仍须补齐密封旧语料与新路径的真实比较。2026-12-10 收尾分支
 `fix/libos-closure-20261208-final`（`b8cd5ff9`）已合并到本地 `main`，WS2 故障收尾顺序
-（`10f67b75`）与性能/语义边界测试（`667410e9`、`b8cd5ff9`）已落库。正式性能 Action
-`48533716466`（240 ticks）中吞吐、`p50`、`p95` 均已达标，`cpuPerTickRisePct` 从
-`1583.33%` 降至 `298.1132%`（仍为唯一未过 `30%` 门禁项，登记为 Chromium 整组进程 vs
-Native 单 server 进程口径与 WASM32 倍率导致的已知开放项，不篡改或伪称达标）；
-CPU v2 分宿主绝对预算已由人类于 2026-12-10 批准，正式文件为
+（`10f67b75`）与性能/语义边界测试（`667410e9`、`b8cd5ff9`）已落库。
+
+**✅ 已解决（2026-12-10）：LIBOS CPU v2 与 5% boundary 正式验收。** 最终正式性能
+Action [`48603102373`](https://github.com/msuadOf/stock_market_game/actions/runs/48603102373)
+状态为 `success`，源码 `a4a772df`，`pass=true`、`failures=[]`。CPU v2 正式文件
 `scripts/performance/libos-end-to-end-budget-v2.json`（SHA256
-`b05370350a96426f06d747e505b8ba79d367ac765b3d240b3a64f1e5141d842e`）；性能 workflow
-已接入该文件，但**正式 Action 尚未运行接入版本、尚未判定，不能宣称 CPU v2 已达标**。
-`48533716466` 的跨宿主 CPU 百分比结果仅是 v1 历史基线，不是 v2 通过证据。
-`5% boundary` 预算与六项绝对护栏也已由人类于 2026-12-10 明确批准（原草案 `52f87381`），
-已迁移为 `scripts/performance/libos-boundary-budget-v1-native.json` 与
-`scripts/performance/libos-boundary-budget-v1-browser.json`（`status=approved`、`approved=true`、
-`notAsserted=false`），不再等待批准；性能 workflow 源码已为两条采集命令显式接入对应预算。
-**正式 Action 尚未运行接入版本、尚未判定，不能宣称 5% 已达标**；配对区间跨阈值仍按
-`inconclusive` 保留为证据不足，须补样或调查，不得静默改判。
-未来是否通过 ADR 调整 Browser CPU 统计口径仍留待人类决策。
-详见 [work-status.md](work-status.md#2026-12-10-libos-收尾合并与最新门禁状态局部外部红门仍待决)。
+`c667f117d22b6805ea3a97b28d6e6ab95a5b4b9ba2b69168c70968cd4927b66e`）分宿主绝对预算通过：
+Native CPU/tick `3.083333ms ≤ 5ms`，Browser CPU/tick `11.125ms ≤ 20ms`。吞吐、`p50`、`p95`
+分别观测到 `-166.332459%`、`-31.186454%`、`-61.442683%`，均低于 `30%` 上限。
+`5% boundary` 的 Native/Browser 全部用例正式通过；Native `shutdown-wake`、`spawn-join`
+与 Browser `clock-now`、`buffered-recv` 均为 512 对，Browser contracts 全部通过；authority
+facts 与 ready receipt 一致。配对区间跨阈值仍按 `inconclusive` 保留为证据不足，不得静默改判。
+
+CPU v2 已由人类批准并替代跨宿主 CPU 百分比门禁，本轮收口不再等待 Browser CPU 统计口径
+ADR。Native CPU 是 server 进程 CPU，Browser CPU 是 Chromium 进程组 CPU，均不是 WASM
+engine-only CPU；`cpuRiseDiagnostic.asserted=false`，跨宿主百分比只作诊断。历史
+`48533716466` 的 v1 失败与其他历史失败或 `inconclusive` 记录原样保留，不作为 v2 通过证据，
+也不由最终成功追溯改写。详见
+[work-status.md](work-status.md#2026-12-10-libos-收尾合并与最终门禁状态cpu-v2-与-5-boundary-正式通过)。
 缺失历史见证应列为证据缺口，不得补写旧输出、重命名为通过或伪造零现金接受经历。
 
 ---
@@ -171,5 +173,7 @@ Q11 的机构个人成本、风险压力与不利选择补充方向已于 2026-1
 | Q11 NPC AI 行为 | 独立策略模块 + Strategy trait + 每实例参数 + 可插拔 | [ADR-0006](decisions/0006-npc-strategy-module.md) |
 | Q12 长期投资者资金 | 不要求循环，允许资金池减少，不新增补钱或外部现金流 | [ADR-0024](decisions/0024-shrinking-investor-cash-pool.md) |
 | 三宿主通信抽象 | 统一 HostUpdate 语义，保留 Worker/WS/Tauri 传输差异 | [ADR-0010](decisions/0010-unified-host-protocol-and-local-refresh.md) |
+| LIBOS CPU v2 分宿主绝对预算 | Native 5ms、Browser 20ms CPU/tick 上限；正式 Action `48603102373` 通过 | 2026-12-10 人类批准；见 [work-status.md](work-status.md#2026-12-10-libos-收尾合并与最终门禁状态cpu-v2-与-5-boundary-正式通过) |
+| LIBOS 5% boundary | Native/Browser 全部用例正式通过；配对区间跨阈值仍为 `inconclusive` | 2026-12-10 人类批准；见 [work-status.md](work-status.md#2026-12-10-libos-收尾合并与最终门禁状态cpu-v2-与-5-boundary-正式通过) |
 
 （其余问题解决时，继续在此登记。）

@@ -3,21 +3,33 @@
 核对日期：2026-12-10。本页区分已实现、未验收、已撤销的历史要求和需要新决策的工作；
 不以计划复选框或协调器的 `completed` 状态代替运行证据。旧日志与密封证据不改写。
 
-## 2026-12-10 LIBOS 收尾合并与最新门禁状态（局部外部红门仍待决）
+## 2026-12-10 LIBOS 收尾合并与最终门禁状态（CPU v2 与 5% boundary 正式通过）
 
 - **合并状态**：收尾分支 `fix/libos-closure-20261208-final`（`b8cd5ff9`）已通过 `--no-ff` 合并到本地 `main`。
 - **WS2 与语义/边界测试补充**：
   - `10f67b75` 校验并固化 `full-host` 故障收尾顺序；
   - `667410e9` 补充性能测量窗、采集端到端、已发布场景状态与协议/WASM 等待原语语义边界测试；
   - `b8cd5ff9` 加强分钟历史前缀负控测试（`t4_market_data_owner_tests`）。
-- **正式性能 Action `48533716466`（240 ticks）**：
-  - 吞吐、`p50`、`p95` 均已达标；
-  - `cpuPerTickRisePct` 从历史 `1583.33%` 降至 `298.1132%`，仍高于 `30%` 门禁上限，是当前唯一未通过 `30%` 门禁的指标。
-  - **已知开放项说明**：该超标项源于 Browser 侧统计 Chromium 整组进程 CPU vs Native 侧统计单 server 进程 CPU 的口径差异以及 WASM32 运行倍率；如实登记为已知开放项，不篡改阈值或伪称达标，后续是否通过 ADR 调整 Browser CPU 统计口径留待人类决策。
-- **CPU v2 分宿主绝对预算**：人类已于 2026-12-10 批准 `scripts/performance/libos-end-to-end-budget-v2.json`（SHA256 `c667f117d22b6805ea3a97b28d6e6ab95a5b4b9ba2b69168c70968cd4927b66e`），以 Native 与 Browser 各自的 `cpuPerTickMaxNs` 绝对上限（Native 5ms、Browser 20ms）取代跨宿主 CPU 百分比门禁，吞吐与延迟百分比门禁保持不变。CPU 预算基于三次正式运行观测的最坏值（Native 3.708ms、Browser 14.583ms）加约 35% 余量制定。性能 workflow 已将该文件冻结为外部 `budget.json` 并交给既有 Judge；**正式 Action 尚未运行接入版本、尚未产生 v2 判定，不能宣称 CPU v2 已达标**。上述 `48533716466` 是 v1 门禁下的历史结果，不作为 v2 通过证据。
-- **5% boundary 预算**：人类已于 2026-12-10 明确批准 `52f87381` 的 5% 预算与六项绝对护栏；草案已迁移为正式文件 `scripts/performance/libos-boundary-budget-v1-native.json` 与 `scripts/performance/libos-boundary-budget-v1-browser.json`（`status=approved`、`approved=true`、`notAsserted=false`）。性能 workflow 源码已为两条 boundary 采集命令显式接入对应正式预算；**正式 Action 尚未运行接入版本、尚未产生正式判定，不能宣称 5% 已达标**。配对区间跨阈值仍须保留 `inconclusive`，按证据不足补样或调查，不得改判为通过。
+- **历史 v1 正式性能 Action `48533716466`（240 ticks）**：吞吐、`p50`、`p95` 通过，`cpuPerTickRisePct=298.1132%` 未通过当时的 `30%` 跨宿主 CPU 门禁。该失败原样保留为历史基线；后续人类批准的 CPU v2 已改为分宿主绝对预算，因此不回写该历史判定。
+- **CPU v2 分宿主绝对预算已正式通过**：正式文件 `scripts/performance/libos-end-to-end-budget-v2.json`（SHA256 `c667f117d22b6805ea3a97b28d6e6ab95a5b4b9ba2b69168c70968cd4927b66e`）以 Native 与 Browser 各自的 `cpuPerTickMaxNs` 绝对上限（Native 5ms、Browser 20ms）取代跨宿主 CPU 百分比门禁，吞吐与延迟百分比门禁保持不变。预算基于三次正式运行观测的最坏值（Native 3.708ms、Browser 14.583ms）加约 35% 余量制定。
+- **5% boundary 预算已正式通过**：正式文件 `scripts/performance/libos-boundary-budget-v1-native.json` 与 `scripts/performance/libos-boundary-budget-v1-browser.json` 保持 `status=approved`、`approved=true`、`notAsserted=false`。Native/Browser boundary 全部用例正式判定为 `pass`；Native `shutdown-wake`、`spawn-join` 与 Browser `clock-now`、`buffered-recv` 均为 512 对，Browser contracts 的 `clock-duration`、`worker-delivery`、`coordinator-delivery` 全部通过。配对区间跨阈值仍按 `inconclusive` 处理，不得静默改判。
+- **最终正式性能 Action [`48603102373`](https://github.com/msuadOf/stock_market_game/actions/runs/48603102373)**：状态 `success`，源码 `a4a772df`，240 ticks，`pass=true`、`failures=[]`。
+
+  | 门禁 | 最终观测值 | 上限 | 结果 |
+  | --- | ---: | ---: | --- |
+  | `throughputLossPct` | `-166.332459%` | `30%` | 通过 |
+  | `p50RisePct` | `-31.186454%` | `30%` | 通过 |
+  | `p95RisePct` | `-61.442683%` | `30%` | 通过 |
+  | Native CPU/tick | `3.083333ms` | `5ms` | 通过 |
+  | Browser CPU/tick | `11.125ms` | `20ms` | 通过 |
+
+- **一致性与测量口径**：最终运行的 authority facts 与 ready receipt 逐项一致。Native CPU 指 server 进程 CPU，Browser CPU 指 Chromium 进程组 CPU；两者都不是 WASM engine-only CPU。`cpuRiseDiagnostic.asserted=false`，跨宿主 CPU 百分比继续仅作诊断，不作为 CPU v2 的 pass/fail 门禁。
+- **历史失败保留**：`47638427299`、`48533716466` 以及后续 boundary 采样修复期间的正式失败或 `inconclusive` 记录均保留原样；最终 `48603102373` 不追溯改写这些历史结果。
+- **证据**：`agents/libos-closure-202adt08/final-closure-20261210/formal-action-run-48603102373/libos-performance-48603102373-1/_temp/libos-performance/`，包括 `comparison.json`、`boundary-native.json`、`boundary-browser.json`、`boundary-browser-contracts.json` 与 `summary.txt`。
 
 ## 2026-12-08 LIBOS 最终门禁状态（BLOCKED / 不可收口）
+
+> 历史快照：以下状态截至 2026-12-08，保留当时的失败与未验收记录；当前结论以 2026-12-10 最终正式 Action `48603102373` 及本节上方的 CPU v2 / 5% boundary 通过结果为准。
 
 当前文档基准为 `main` / `4251fa5c`，另加**尚未提交的 WS2 工作树改动**；不得将这些
 改动伪称已进入 `main` 或已提交。2026-12-08 最终当前树的 WS2、规范完整回归与聚合 lint
