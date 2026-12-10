@@ -350,11 +350,7 @@ fn assert_minute_history_prefix_preserved(
         minutes.len() >= expected_prefix.len(),
         "分钟历史长度不得回退"
     );
-    for (index, (actual, expected)) in minutes
-        .iter()
-        .zip(expected_prefix.iter())
-        .enumerate()
-    {
+    for (index, (actual, expected)) in minutes.iter().zip(expected_prefix.iter()).enumerate() {
         assert_eq!(actual, expected, "先验前缀第 {index} 项逐字节保留");
     }
 }
@@ -395,11 +391,20 @@ fn minute_history_prefix_is_preserved_when_owner_appends() {
     assert_minute_history_prefix_preserved(minutes, &prefix);
     assert_eq!(minutes[0], prefix[0], "先验前缀首项逐字节保留");
     let source_close = game.state.markets[&code].last_price();
-    assert_eq!(source_close, Money::from_cents(990), "真实成交把当前价推离历史先验");
-    assert_ne!(historical_close, source_close, "历史先验必须区别于本 tick 当前 source_close");
+    assert_eq!(
+        source_close,
+        Money::from_cents(990),
+        "真实成交把当前价推离历史先验"
+    );
+    assert_ne!(
+        historical_close, source_close,
+        "历史先验必须区别于本 tick 当前 source_close"
+    );
     assert!(minutes.len() > prefix.len(), "本 tick 至少追加一条分钟历史");
     assert!(
-        minutes[prefix.len()..].iter().all(|close| close.close == source_close),
+        minutes[prefix.len()..]
+            .iter()
+            .all(|close| close.close == source_close),
         "追加段全部=本 tick 收盘价"
     );
 }
