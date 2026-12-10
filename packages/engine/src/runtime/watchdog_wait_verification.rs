@@ -412,7 +412,7 @@ pub fn verify_wait_boundary(mode: u32, probe: std::sync::Arc<WaitProbe>) -> Resu
         probe.stage(60);
         return Ok(result);
     }
-    if matches!(mode, 12 | 13 | 14 | 15) {
+    if matches!(mode, 12..=15) {
         let result = verify_coordinator_epoch_wait(mode, &probe)?;
         probe.stage(60);
         return Ok(result);
