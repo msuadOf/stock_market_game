@@ -20,6 +20,8 @@ const METRICS = {
   throughput: ["吞吐", "tick/s"],
   elapsedNs: ["elapsedNs", "ns"],
   startupNs: ["startupNs", "ns"],
+  cpuNs: ["cpuNs", "ns"],
+  cpuPerTickNs: ["CPU/tick", "ns"],
 };
 
 function readPairs(receipt, side, measurementIds) {
@@ -67,8 +69,9 @@ function validateSharedFields(native, browser, keys, prefix) {
 
 function summarizeSide(pairs) {
   const runs = [...pairs].map(([pairId, sample]) => {
-    const { p50Ns, p95Ns, throughput, elapsedNs, startupNs } = libosReceiptMetrics(sample);
-    return { pairId, p50Ns, p95Ns, throughput, elapsedNs, startupNs };
+    const { p50Ns, p95Ns, throughput, elapsedNs, startupNs, cpuNs, cpuByProcess, cpuPerTickNs } =
+      libosReceiptMetrics(sample);
+    return { pairId, p50Ns, p95Ns, throughput, elapsedNs, startupNs, cpuNs, cpuByProcess, cpuPerTickNs };
   });
   const median = Object.fromEntries(Object.keys(METRICS).map((key) => [
     key, runs.map((run) => run[key]).sort((a, b) => a - b)[1],
@@ -111,9 +114,11 @@ export function summarizeEndToEnd(nativeReceipt, browserReceipt) {
   }
   const native = summarizeSide(nativePairs);
   const browser = summarizeSide(browserPairs);
-  const browserRelativePct = Object.fromEntries(Object.keys(METRICS).map((key) => [
-    key, (browser.median[key] / native.median[key] - 1) * 100,
-  ]));
+  const browserRelativePct = Object.fromEntries(Object.keys(METRICS).map((key) => {
+    const pct = (browser.median[key] / native.median[key] - 1) * 100;
+    // CPU/tick 跨宿主 rise 只作诊断，不参与通过或失败判定。
+    return [key, key === "cpuPerTickNs" ? { pct, asserted: false } : pct];
+  }));
   return { banner: BANNER, native, browser, browserRelativePct };
 }
 
@@ -125,8 +130,12 @@ function formatText(summary) {
     for (const run of side.runs) lines.push(`${label} ${run.pairId}  ${formatMetrics(run)}`);
     lines.push(`${label} 三对中位数  ${formatMetrics(side.median)}，吞吐 CV ${side.throughputCvPct.toFixed(2)}%`);
   }
-  const relative = Object.entries(METRICS).map(([key, [label]]) =>
-    `${label} ${summary.browserRelativePct[key].toFixed(2)}%`).join("，");
+  const relative = Object.entries(METRICS).map(([key, [label]]) => {
+    const value = summary.browserRelativePct[key];
+    return key === "cpuPerTickNs"
+      ? `${label} ${value.pct.toFixed(2)}%（诊断，asserted=false）`
+      : `${label} ${value.toFixed(2)}%`;
+  }).join("，");
   lines.push(`Browser 相对 Native  ${relative}`);
   return lines.join("\n") + "\n";
 }

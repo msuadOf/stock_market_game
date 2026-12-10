@@ -7,13 +7,14 @@ import { fileURLToPath } from "node:url";
 import { compareLibosEndToEndPerformance } from "./libos-end-to-end-performance.mjs";
 
 const H = "a".repeat(64);
-const GATES = ["throughputLossPct", "p50RisePct", "p95RisePct", "cpuPerTickRisePct"];
+const GATES = ["throughputLossPct", "p50RisePct", "p95RisePct", "nativeCpuPerTickMaxNs", "browserCpuPerTickMaxNs"];
 const BATCH = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
 const measurementId = (target, variant, index) =>
   `${BATCH}/${target === "native" ? "11111111" : "22222222"}-1111-4111-8111-${String(index + 1).padStart(12, "0")}`;
 
 function budget(overrides = {}) {
-  return { schema: "libos-end-to-end-budget-v1", gates: { throughputLossPct: 30, p50RisePct: 30, p95RisePct: 30, cpuPerTickRisePct: 30, ...overrides } };
+  return { schema: "libos-end-to-end-budget-v2", gates: { throughputLossPct: 30, p50RisePct: 30, p95RisePct: 30,
+    nativeCpuPerTickMaxNs: 3_000_000, browserCpuPerTickMaxNs: 12_000_000, ...overrides } };
 }
 
 function receipt(target, variant, overrides = {}) {
@@ -45,8 +46,11 @@ function receipt(target, variant, overrides = {}) {
     samples: Array.from({ length: 3 }, (_, i) => ({
       pairId: `pair-${i}`,
       measurementId: measurementId(target, variant, i),
-      elapsedNs: 80_000_000,
-      cpuNs: 100_000_000,
+      elapsedNs: 100_000_000,
+      cpuNs: browser ? 348_000_000 : 88_000_000,
+      cpuByProcess: browser
+        ? [{ id: 2, type: "renderer", deltaNs: 348_000_000 }]
+        : [{ id: 1, type: "server", deltaNs: 88_000_000 }],
       memoryPeak: browser ? 360 : 16_777_216,
       startupNs: 30_000_000,
       shutdownNs: 20_000_000,
@@ -76,21 +80,89 @@ test("缺少预算时拒绝给出任何通过结论", () => {
 
 test("同源码树两端按 30% 线判定，等价实现全部门通过", () => {
   const report = compareLibosEndToEndPerformance(receipt("native", "native"), receipt("browser", "browser"), budget());
-  assert.equal(report.schema, "libos-end-to-end-comparison-v1");
+  assert.equal(report.schema, "libos-end-to-end-comparison-v2");
   assert.equal(report.pass, true);
   assert.deepEqual(report.failures, []);
-  for (const gate of GATES) assert.equal(report.medianRegressionPct[gate], 0);
+  for (const gate of GATES.slice(0, 3)) assert.equal(report.medianRegressionPct[gate], 0);
+  assert.equal(report.medianRegressionPct.nativeCpuPerTickMaxNs, 2_200_000);
+  assert.equal(report.medianRegressionPct.browserCpuPerTickMaxNs, 8_700_000);
   assert.deepEqual(report.memoryUnits, { native: "rss-bytes", browser: "wasm-pages" });
+  assert.equal(report.cpuRiseDiagnostic.asserted, false);
+  assert.ok(Math.abs(report.cpuRiseDiagnostic.medianPct - 295.4545454545455) < 1e-10);
+  assert.deepEqual(report.pairs[0].native.cpuByProcess,
+    [{ id: 1, type: "server", deltaNs: 88_000_000 }]);
+  assert.deepEqual(report.pairs[0].browser.cpuByProcess,
+    [{ id: 2, type: "renderer", deltaNs: 348_000_000 }]);
+  assert.equal(report.pairs[0].native.cpuNs, 88_000_000);
+  assert.equal(report.pairs[0].browser.cpuNs, 348_000_000);
+  assert.equal(report.pairs[0].native.cpuPerTickNs, 2_200_000);
+  assert.equal(report.pairs[0].browser.cpuPerTickNs, 8_700_000);
+  assert.equal(report.pairs[0].cpuRiseDiagnostic.asserted, false);
+  assert.ok(Math.abs(report.pairs[0].cpuRiseDiagnostic.pct - 295.4545454545455) < 1e-10);
+});
+
+test("CPU/tick 按各宿主绝对门槛的中位数判定，旧 rise 不再导致失败", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  for (const sample of native.samples) {
+    sample.cpuNs = 120_000_001;
+    sample.cpuByProcess[0].deltaNs = sample.cpuNs;
+  }
+  const nativeFailure = compareLibosEndToEndPerformance(native, browser, budget());
+  assert.equal(nativeFailure.pass, false);
+  assert.deepEqual(nativeFailure.failures.map(({ gate }) => gate), ["nativeCpuPerTickMaxNs"]);
+  const browserFailure = compareLibosEndToEndPerformance(receipt("native", "native"),
+    (() => { const value = receipt("browser", "browser");
+      for (const sample of value.samples) {
+        sample.elapsedNs = 111_000_000; sample.cpuNs = 444_000_000; sample.cpuByProcess[0].deltaNs = sample.cpuNs;
+      }
+      return value;
+    })(), budget({ browserCpuPerTickMaxNs: 11_000_000 }));
+  assert.equal(browserFailure.pass, false);
+  assert.deepEqual(browserFailure.failures.map(({ gate }) => gate), ["browserCpuPerTickMaxNs"]);
+  assert.ok(browserFailure.cpuRiseDiagnostic.medianPct > 30);
+  assert.equal(browserFailure.cpuRiseDiagnostic.asserted, false);
+});
+
+test("百分数门允许 0%，等价实现可以零回退通过", () => {
+  const zeroPctBudget = budget({ throughputLossPct: 0, p50RisePct: 0, p95RisePct: 0 });
+  const report = compareLibosEndToEndPerformance(receipt("native", "native"),
+    receipt("browser", "browser"), zeroPctBudget);
+  assert.equal(report.pass, true);
+  assert.deepEqual(report.failures, []);
+  assert.equal(report.budget.gates.throughputLossPct, 0);
+});
+
+test("百分数门拒绝负数和非有限值", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  for (const gate of GATES.slice(0, 3)) {
+    for (const value of [-1, -0.01, NaN, Infinity, -Infinity]) {
+      assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget({ [gate]: value })),
+        (error) => error.message.includes(gate) && error.message.includes("0 到 100"));
+    }
+  }
+});
+
+test("拒绝旧 CPU rise 预算和零值/非有限绝对 CPU 门槛", () => {
+  const native = receipt("native", "native");
+  const browser = receipt("browser", "browser");
+  assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget({ cpuPerTickRisePct: 30 })), /门槛/);
+  for (const gate of ["nativeCpuPerTickMaxNs", "browserCpuPerTickMaxNs"]) {
+    for (const value of [0, -1, NaN, Infinity]) {
+      assert.throws(() => compareLibosEndToEndPerformance(native, browser, budget({ [gate]: value })), /门槛/);
+    }
+  }
 });
 
 test("任一门越线即失败，并按中位数逐门报告", () => {
   const browser = receipt("browser", "browser");
-  for (const sample of browser.samples) sample.tickNs.fill(1_400_000);
+  for (const sample of browser.samples) { sample.tickNs.fill(1_400_000); sample.elapsedNs = 150_000_000; }
   const report = compareLibosEndToEndPerformance(receipt("native", "native"), browser, budget());
   assert.equal(report.pass, false);
-  assert.deepEqual(report.failures.map(({ gate }) => gate), ["p50RisePct", "p95RisePct"]);
+  assert.deepEqual(report.failures.map(({ gate }) => gate), ["throughputLossPct", "p50RisePct", "p95RisePct"]);
   assert.equal(report.medianRegressionPct.p50RisePct, 40);
-  assert.equal(report.medianRegressionPct.throughputLossPct, 0);
+  assert.ok(Math.abs(report.medianRegressionPct.throughputLossPct - 100 / 3) < 1e-10);
 });
 
 test("拒绝把内存、启动或收尾门槛混入端到端预算", () => {

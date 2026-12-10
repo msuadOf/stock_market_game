@@ -43,6 +43,8 @@ function receipt(target, variant) {
       measurementId: `${variant}-${i}`,
       elapsedNs: 80_000_000,
       cpuNs: 100_000_000,
+      cpuByProcess: browser ? [{ id: 2, type: "renderer", deltaNs: 100_000_000 }]
+        : [{ id: 1, type: "server", deltaNs: 100_000_000 }],
       memoryPeak: browser ? 360 : 16_777_216,
       startupNs: 30_000_000,
       shutdownNs: 20_000_000,
@@ -65,6 +67,33 @@ test("按同目标配对并分别计算真实 tick、CPU 与内存口径", () =>
     assert.equal(report.pairs[0].baseline.throughput, 500);
     assert.equal(report.pairs[0].baseline.cpuPerTickNs, 2_500_000);
     assert.equal(report.pairs[0].baseline.p95Ns, 1_000_000);
+    assert.equal(report.pairs[0].baseline.cpuNs, 100_000_000);
+    assert.deepEqual(report.pairs[0].baseline.cpuByProcess,
+      target === "browser" ? [{ id: 2, type: "renderer", deltaNs: 100_000_000 }]
+        : [{ id: 1, type: "server", deltaNs: 100_000_000 }]);
+  }
+});
+
+test("cpuByProcess 保留原始进程明细且拒绝无效结构或重复进程", () => {
+  const baseline = receipt("browser", "baseline");
+  const invalid = receipt("browser", "candidate");
+  invalid.samples[0].cpuByProcess = [{ id: 2, type: "renderer", deltaNs: -1 }];
+  assert.throws(() => compareLibosPerformance(baseline, invalid, thresholds), /cpuByProcess/);
+  invalid.samples[0].cpuByProcess = [
+    { id: 2, type: "renderer", deltaNs: 50_000_000 },
+    { id: 2, type: "renderer", deltaNs: 50_000_000 },
+  ];
+  assert.throws(() => compareLibosPerformance(baseline, invalid, thresholds), /cpuByProcess/);
+});
+
+test("cpuByProcess 允许合法的零增量并原样保留", () => {
+  const baseline = receipt("browser", "baseline");
+  const candidate = receipt("browser", "candidate");
+  for (const sample of candidate.samples) sample.cpuByProcess[0].deltaNs = 0;
+  const report = compareLibosPerformance(baseline, candidate, thresholds);
+  assert.equal(report.pass, true);
+  for (const pair of report.pairs) {
+    assert.deepEqual(pair.candidate.cpuByProcess, [{ id: 2, type: "renderer", deltaNs: 0 }]);
   }
 });
 

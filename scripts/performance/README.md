@@ -68,18 +68,22 @@ Native 端超过预算"。同平台配对明确不比较两端绝对速度，本
 
 ```bash
 node scripts/run-long-validation.mjs 300000 -- taskset -c "$CPU_SET" node scripts/performance/libos-end-to-end-performance.mjs \
-  native.json browser.json libos-end-to-end-budget-v1.json > comparison.json
+  native.json browser.json libos-end-to-end-budget-v2.json > comparison.json
 ```
 
-预算 schema 为 `libos-end-to-end-budget-v1`，**必须显式提供**；没有预算时判定器拒绝给出
-任何通过结论（退出码 2，不输出 `"pass": true`）。判定门只有 4 个：`throughputLossPct`、
-`p50RisePct`、`p95RisePct`、`cpuPerTickRisePct`。内存单位（RSS 字节 vs 共享 WASM 页）与
+预算 schema 为 `libos-end-to-end-budget-v2`，**必须显式提供**；没有预算时判定器拒绝给出
+任何通过结论（退出码 2，不输出 `"pass": true`）。判定门为 `throughputLossPct`、
+`p50RisePct`、`p95RisePct`、`nativeCpuPerTickMaxNs`、`browserCpuPerTickMaxNs`；前三个
+仍按 30% 线，后两个分别约束 Native 与 Browser 的 CPU/tick 中位数。原始 `cpuNs` 和
+`cpuByProcess` 保留在每对明细中；旧 `cpuPerTickRisePct` 仅作诊断且 `asserted: false`，
+不再触发失败。CPU 口径与依据见 [ADR-0047](../../docs/decisions/0047-host-cpu-budget.md)。
+内存单位（RSS 字节 vs 共享 WASM 页）与
 启动/收尾的结构性差异不可比，预算里出现这些门一律拒绝。两端必须同源码树、同锁文件、同
 机器、同 CPU 亲和集、同线程数、同工作负载与同一执行版本；两端显式 features 分别锁定为
 Native `["host-parity"]` 与 Browser `[]`，不能伪造为同一集合；`hostVersion` 记录但可不同
 （Node 版本 vs Chromium 版本）；两侧制品摘要必须不同且分别记录。逐对配对并要求
 `authority` 深等，按最近秩取每门中位数判定；退出码 0 通过、1 越线、2 不可比较。仓库内的
-`libos-end-to-end-budget-v1.json` 是按需求方口径预写的 30% 默认值，不从样本倒推；正式
+`libos-end-to-end-budget-v2.json` 是按 4 vCPU runner 预写的初始预算，不从单次样本倒推；正式
 采样仍须把阈值文件保存在源码目录之外。采集前提、绑核与交错规则见
 [`agents/libos-generic-refactor-20261118/ws5-end-to-end-criteria.md`](../../agents/libos-generic-refactor-20261118/ws5-end-to-end-criteria.md)。
 WS5 文档中的 16 核绑核是历史 self-hosted 口径，本 GitHub-hosted workflow 以下文当前 4 vCPU 合同为准；
@@ -131,7 +135,7 @@ node scripts/performance/libos-summarize-end-to-end.mjs \
 node scripts/run-with-deadline.mjs 10000 -- \
   node scripts/performance/libos-end-to-end-performance.mjs \
   "$NEW_REPORT_DIR/native.json" "$NEW_REPORT_DIR/browser.json" \
-  scripts/performance/libos-end-to-end-budget-v1.json > "$NEW_REPORT_DIR/comparison.json"
+  scripts/performance/libos-end-to-end-budget-v2.json > "$NEW_REPORT_DIR/comparison.json"
 ```
 
 手动 workflow 为 `.github/workflows/libos-performance.yml`，只接受 `workflow_dispatch`，运行在 GitHub-hosted

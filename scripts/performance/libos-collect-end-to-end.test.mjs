@@ -42,6 +42,11 @@ const TOOLCHAIN_NORMALIZED = {
 };
 const NATIVE_FEATURES = ["host-parity"];
 const BROWSER_FEATURES = [];
+// Browser 明细故意不等于 cpuNs 的分项合计，确保采集与下游只透传原始值、不重算 cpuNs。
+const BROWSER_CPU_BY_PROCESS = Object.freeze([
+  Object.freeze({ id: 12, type: "browser", deltaNs: 7_000_000 }),
+  Object.freeze({ id: 34, type: "renderer", deltaNs: 13_000_000 }),
+]);
 
 // 假 witness 必须通过真实 measuredAuthority：300 个 tick、四个测量日结，测量窗内有玩家/NPC 受理和双 Desk 玩家成交。
 function witnessFor(elapsedNs) {
@@ -85,12 +90,16 @@ function fakeRunner({ elapsedNs = { native: 80_000_000, browser: 80_000_000 }, f
     const artifact = options.mode === "native"
       ? { nativeSha256: sha256(await readFile(options.serverBin, "utf8")) }
       : { wasmSha256: WASM_SHA, glueSha256: GLUE_SHA };
+    const witness = witnessFor(elapsedNs[options.mode]);
+    // Native 旧探针不提供进程明细；不伪造明细，也不把 undefined 改写成空数组。
+    witness.metrics.cpuByProcess = options.mode === "browser"
+      ? structuredClone(BROWSER_CPU_BY_PROCESS) : undefined;
     return {
       artifact,
       fixtureSha256: FIXTURE_SHA,
       contract: options.contract,
       fixedAcceptedFacts: { state: "unsupported" },
-      witness: witnessFor(elapsedNs[options.mode]),
+      witness,
       hostVersion: options.mode === "native" ? "node-test" : "chromium-test",
     };
   };
@@ -231,8 +240,15 @@ test("T4 假运行器注入下完整走 3 对并写出两份通过校验的收�
   assert.equal(browser.context.measuredTicks, MEASURED);
   assert.equal(native.samples.length, 3);
   assert.deepEqual(native.samples.map((s) => s.pairId), ["pair-1", "pair-2", "pair-3"]);
+  for (const sample of native.samples) {
+    assert.equal(sample.cpuByProcess, undefined, "Native 无明细时必须保持 undefined，不伪造进程数据");
+  }
+  for (const sample of browser.samples) {
+    assert.deepEqual(sample.cpuByProcess, BROWSER_CPU_BY_PROCESS, "Browser 必须保留完整原始进程明细");
+  }
   for (const sample of [...native.samples, ...browser.samples]) {
-    assert.deepEqual(Object.keys(sample).sort(), ["authority", "cpuNs", "elapsedNs", "measurementId",
+    assert.deepEqual(Object.keys(sample).sort(), ["authority",
+      ...(Object.hasOwn(sample, "cpuByProcess") ? ["cpuByProcess"] : []), "cpuNs", "elapsedNs", "measurementId",
       "memoryPeak", "pairId", "shutdownNs", "startupNs", "tickNs"]);
     assert.equal(sample.tickNs.length, MEASURED);
     assert.equal(sample.authority.firstCommittedTick, 61);
@@ -252,6 +268,8 @@ test("T4 假运行器注入下完整走 3 对并写出两份通过校验的收�
       assert.equal(evidence.parameters.measurementStartTick, 60);
       assert.equal(evidence.parameters.measurementEndTick, 300);
       assert.equal(evidence.sample.tickNs.length, MEASURED);
+      assert.deepEqual(evidence.sample.cpuByProcess, side === "browser" ? BROWSER_CPU_BY_PROCESS : undefined);
+      assert.equal(evidence.sample.cpuNs, 100_000_000, "进程明细不得覆盖原始 cpuNs");
     }
   }
   const parameters = await readJson(path.join(c.output, "parameters.json"));
@@ -264,7 +282,7 @@ test("T4 假运行器注入下完整走 3 对并写出两份通过校验的收�
 });
 
 test("T5 同一假数据经判定器通过；浏览器耗时放大 1.5 倍则吞吐门失败", { timeout: 10_000 }, async (t) => {
-  const budget = await readJson(path.join(here, "libos-end-to-end-budget-v1.json"));
+  const budget = await readJson(path.join(here, "libos-end-to-end-budget-v2.json"));
   const collectWith = async (browserElapsedNs) => {
     const c = await makeCtx(t);
     const runner = fakeRunner({ elapsedNs: { native: 80_000_000, browser: browserElapsedNs } });
@@ -277,6 +295,12 @@ test("T5 同一假数据经判定器通过；浏览器耗时放大 1.5 倍则吞
   const passing = compareLibosEndToEndPerformance(same.native, same.browser, budget);
   assert.equal(passing.pass, true);
   assert.deepEqual(passing.failures, []);
+  for (const pair of passing.pairs) {
+    assert.equal(pair.native.cpuByProcess, undefined);
+    assert.deepEqual(pair.browser.cpuByProcess, BROWSER_CPU_BY_PROCESS, "comparison 必须原样透传 Browser 明细");
+    assert.equal(pair.native.cpuNs, 100_000_000);
+    assert.equal(pair.browser.cpuNs, 100_000_000, "comparison 不得用进程明细重算 cpuNs");
+  }
   const slow = await collectWith(120_000_000);
   const failing = compareLibosEndToEndPerformance(slow.native, slow.browser, budget);
   assert.equal(failing.pass, false);

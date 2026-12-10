@@ -13,8 +13,18 @@ Escrow 的阶段安排和九条分歧以 ADR-0017 为已决契约，不因验证
 `48533716466`（240 ticks）中吞吐、`p50`、`p95` 均已达标，`cpuPerTickRisePct` 从
 `1583.33%` 降至 `298.1132%`（仍为唯一未过 `30%` 门禁项，登记为 Chromium 整组进程 vs
 Native 单 server 进程口径与 WASM32 倍率导致的已知开放项，不篡改或伪称达标）；
-`5% boundary` 已有待确认草案（`52f87381`），正式判定仍维持 `not-asserted`。
-未来是否通过 ADR 调整 Browser CPU 统计口径以及是否批准 `5% boundary` 草案均留待人类决策。
+CPU v2 分宿主绝对预算已由人类于 2026-12-10 批准，正式文件为
+`scripts/performance/libos-end-to-end-budget-v2.json`（SHA256
+`b05370350a96426f06d747e505b8ba79d367ac765b3d240b3a64f1e5141d842e`）；性能 workflow
+已接入该文件，但**正式 Action 尚未运行接入版本、尚未判定，不能宣称 CPU v2 已达标**。
+`48533716466` 的跨宿主 CPU 百分比结果仅是 v1 历史基线，不是 v2 通过证据。
+`5% boundary` 预算与六项绝对护栏也已由人类于 2026-12-10 明确批准（原草案 `52f87381`），
+已迁移为 `scripts/performance/libos-boundary-budget-v1-native.json` 与
+`scripts/performance/libos-boundary-budget-v1-browser.json`（`status=approved`、`approved=true`、
+`notAsserted=false`），不再等待批准；性能 workflow 源码已为两条采集命令显式接入对应预算。
+**正式 Action 尚未运行接入版本、尚未判定，不能宣称 5% 已达标**；配对区间跨阈值仍按
+`inconclusive` 保留为证据不足，须补样或调查，不得静默改判。
+未来是否通过 ADR 调整 Browser CPU 统计口径仍留待人类决策。
 详见 [work-status.md](work-status.md#2026-12-10-libos-收尾合并与最新门禁状态局部外部红门仍待决)。
 缺失历史见证应列为证据缺口，不得补写旧输出、重命名为通过或伪造零现金接受经历。
 

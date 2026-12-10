@@ -1,10 +1,16 @@
 {
   "schema": "libos-boundary-budget-v1",
   "target": "native",
-  "status": "pending-final-confirmation",
-  "statusLabel": "待最终确认草案",
-  "approved": false,
-  "notAsserted": true,
+  "status": "approved",
+  "statusLabel": "已批准",
+  "approved": true,
+  "notAsserted": false,
+  "approval": {
+    "approvedBy": "human",
+    "approvedOn": "2026-12-10",
+    "sourceCommit": "52f87381",
+    "scope": "仅批准 5% boundary 预算与六项绝对护栏；不代表正式 Action 已接入或已达标"
+  },
   "unit": "ns/operation",
   "basis": {
     "fraction": "facade 相对 direct 的配对差中位数上限 5%；绝对值为宽松的异常量级护栏，正式参考数据上由 5% 主导",

@@ -23,11 +23,27 @@ function fail(field, reason) {
   throw new Error(`${field}: ${reason}`);
 }
 
-function exact(value, keys, label) {
+function exact(value, keys, label, optionalKeys = []) {
   if (value === null || typeof value !== "object" || Array.isArray(value) ||
-    Object.keys(value).length !== keys.length || !keys.every((key) => Object.hasOwn(value, key))) {
-    fail(label, `需要且只接受字段 ${keys.join(", ")}`);
+    Object.keys(value).some((key) => !keys.includes(key) && !optionalKeys.includes(key)) ||
+    !keys.every((key) => Object.hasOwn(value, key))) {
+    fail(label, `需要且只接受字段 ${[...keys, ...optionalKeys.map((key) => `${key}（可选）`)].join(", ")}`);
   }
+}
+
+function validateCpuByProcess(value, label) {
+  // 旧同平台收据可能没有进程明细；提供时必须保留原样并校验，不据此重算 cpuNs。
+  if (value === undefined) return;
+  if (!Array.isArray(value) || value.length === 0) fail(label, "必须是非空进程数组");
+  const ids = new Set();
+  value.forEach((entry, index) => {
+    exact(entry, ["id", "type", "deltaNs"], `${label}[${index}]`);
+    integer(entry.id, `${label}[${index}].id`);
+    str(entry.type, `${label}[${index}].type`);
+    integer(entry.deltaNs, `${label}[${index}].deltaNs`, 0);
+    if (ids.has(entry.id)) fail(label, `进程 ${entry.id} 重复`);
+    ids.add(entry.id);
+  });
 }
 
 function str(value, label, pattern = /^\S(?:.{0,198}\S)?(?![\s\S])/u) {
@@ -110,7 +126,8 @@ function validateReceipt(value, version, measurementIds) {
   for (const [index, sample] of value.samples.entries()) {
     const label = `${version}.samples[${index}]`;
     exact(sample, ["pairId", "measurementId", "elapsedNs", "cpuNs", "memoryPeak", "startupNs",
-      "shutdownNs", "tickNs", "authority"], label);
+      "shutdownNs", "tickNs", "authority"], label, ["cpuByProcess"]);
+    validateCpuByProcess(sample.cpuByProcess, `${label}.cpuByProcess`);
     str(sample.pairId, `${label}.pairId`);
     if (pairs.has(sample.pairId)) fail(`${label}.pairId`, "同侧重复配对 ID");
     pairs.set(sample.pairId, sample);
@@ -148,6 +165,7 @@ function metrics(sample) {
     p95Ns: nearestRank(sorted, 0.95),
     cpuPerTickNs: sample.cpuNs / sorted.length,
     cpuNs: sample.cpuNs,
+    cpuByProcess: sample.cpuByProcess,
     elapsedNs: sample.elapsedNs,
     memoryPeak: sample.memoryPeak,
     startupNs: sample.startupNs,

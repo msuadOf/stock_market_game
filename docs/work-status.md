@@ -14,7 +14,8 @@
   - 吞吐、`p50`、`p95` 均已达标；
   - `cpuPerTickRisePct` 从历史 `1583.33%` 降至 `298.1132%`，仍高于 `30%` 门禁上限，是当前唯一未通过 `30%` 门禁的指标。
   - **已知开放项说明**：该超标项源于 Browser 侧统计 Chromium 整组进程 CPU vs Native 侧统计单 server 进程 CPU 的口径差异以及 WASM32 运行倍率；如实登记为已知开放项，不篡改阈值或伪称达标，后续是否通过 ADR 调整 Browser CPU 统计口径留待人类决策。
-- **5% boundary 预算**：已补充待确认草案（`52f87381`，见 `scripts/performance/libos-boundary-budget-v1-browser-draft.json` 与 `scripts/performance/libos-boundary-budget-v1-native-draft.json`），在正式批准前正式判定仍维持 `not-asserted`。
+- **CPU v2 分宿主绝对预算**：人类已于 2026-12-10 批准 `scripts/performance/libos-end-to-end-budget-v2.json`（SHA256 `b05370350a96426f06d747e505b8ba79d367ac765b3d240b3a64f1e5141d842e`），以 Native 与 Browser 各自的 `cpuPerTickMaxNs` 绝对上限取代跨宿主 CPU 百分比门禁，吞吐与延迟百分比门禁保持不变。性能 workflow 已将该文件冻结为外部 `budget.json` 并交给既有 Judge；**正式 Action 尚未运行接入版本、尚未产生 v2 判定，不能宣称 CPU v2 已达标**。上述 `48533716466` 是 v1 门禁下的历史结果，不作为 v2 通过证据。
+- **5% boundary 预算**：人类已于 2026-12-10 明确批准 `52f87381` 的 5% 预算与六项绝对护栏；草案已迁移为正式文件 `scripts/performance/libos-boundary-budget-v1-native.json` 与 `scripts/performance/libos-boundary-budget-v1-browser.json`（`status=approved`、`approved=true`、`notAsserted=false`）。性能 workflow 源码已为两条 boundary 采集命令显式接入对应正式预算；**正式 Action 尚未运行接入版本、尚未产生正式判定，不能宣称 5% 已达标**。配对区间跨阈值仍须保留 `inconclusive`，按证据不足补样或调查，不得改判为通过。
 
 ## 2026-12-08 LIBOS 最终门禁状态（BLOCKED / 不可收口）
 
@@ -112,9 +113,10 @@ partial-Start 同步修复记录（`agents/libos-closure-20261204/engine-paralle
 | `p95RisePct` | `-23.4987%` | `30%` | 通过 |
 | `cpuPerTickRisePct` | `1606.2500%` | `30%` | 失败 |
 
-Native 与 Browser boundary 均已采集，但两者
-`budgetEvaluation.verdict=not-asserted`；仓库尚无经批准的
-`libos-boundary-budget-v1`，不能宣称 5% 达标。性能证据见
+Native 与 Browser boundary 均已采集，但该历史 Actions 中两者
+`budgetEvaluation.verdict=not-asserted`；当时仓库尚无经批准的
+`libos-boundary-budget-v1`，不能宣称 5% 达标。2026-12-10 预算批准不等于该历史运行已判定通过，
+当前性能 workflow 源码已接入正式 boundary 预算，但正式 Action 运行与判定仍待完成。性能证据见
 性能归档摘要（`agents/libos-closure-20261204/perf-action-47638427299/summary.md`）。
 该 Actions 的 30% 失败继续作为**历史基线**保留；当前工作树的诊断结果不覆盖、不重写这次失败。
 

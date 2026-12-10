@@ -218,6 +218,7 @@ async function main(argv, deps) {
           measurementId: `${batchId}/${randomUUID()}`,
           elapsedNs: metrics.elapsedNs,
           cpuNs: metrics.cpuNs,
+          cpuByProcess: metrics.cpuByProcess,
           memoryPeak: metrics.memoryPeak,
           startupNs: metrics.startupNs,
           shutdownNs: metrics.shutdownNs,

@@ -1,8 +1,8 @@
 // 端到端口径判定器：同一份源码树下，Native Server API/WS 与浏览器 shared-memory
-// WASM Worker 的真实产品实验收据（libos-performance-receipt-v1）按 30% 线比较。
+// WASM Worker 的真实产品实验收据（libos-performance-receipt-v1）按各宿主绝对 CPU/tick
+// 与跨端吞吐/延迟线判定。CPU/tick 跨宿主 rise 仅作诊断，不参与 pass/fail。
 // 与 libos-paired-performance.mjs 的分工：那个工具只做**同目标**回归配对
-// （baseline vs candidate），明确不比较两端绝对速度；本工具只回答
-// 「WASM 端是否落后 Native 端超过预算」，两个问题互不替代。
+// （baseline vs candidate）；本工具只回答「两端是否满足端到端预算」，互不替代。
 // 预算必须先于采样写好，且必须显式提供；没有预算时拒绝给出任何通过结论。
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { resolve } from "node:path";
@@ -14,8 +14,8 @@ import {
   libosReceiptMetrics, validateLibosMeasurementBatch, validateLibosReceipt,
 } from "./libos-paired-performance.mjs";
 
-const BUDGET_SCHEMA = "libos-end-to-end-budget-v1";
-const COMPARISON_SCHEMA = "libos-end-to-end-comparison-v1";
+const BUDGET_SCHEMA = "libos-end-to-end-budget-v2";
+const COMPARISON_SCHEMA = "libos-end-to-end-comparison-v2";
 const HOSTS = new Map([["native", "native-server-api-ws"], ["browser", "browser-worker-shared-wasm"]]);
 const MEMORY_UNITS = new Map([["native", "rss-bytes"], ["browser", "wasm-pages"]]);
 // 端到端只判定游戏循环口径：吞吐、每 tick 延迟中位数与 p95、每 tick CPU。
@@ -25,7 +25,8 @@ const GATES = {
   throughputLossPct: ["throughput", -1],
   p50RisePct: ["p50Ns", 1],
   p95RisePct: ["p95Ns", 1],
-  cpuPerTickRisePct: ["cpuPerTickNs", 1],
+  nativeCpuPerTickMaxNs: ["cpuPerTickNs", "native"],
+  browserCpuPerTickMaxNs: ["cpuPerTickNs", "browser"],
 };
 const SHARED_CONTEXT_KEYS = ["platform", "machineId", "toolchain", "profile",
   "cpuSet", "workerCount", "workloadSha256", "warmupTicks", "measuredTicks", "executionVersion"];
@@ -57,8 +58,9 @@ export function validateEndToEndBudget(budget) {
   if (budget.schema !== BUDGET_SCHEMA) fail("budget.schema", `预算 schema 必须是 ${BUDGET_SCHEMA}`);
   exactKeys(budget.gates, Object.keys(GATES), "budget.gates");
   for (const [gate, value] of Object.entries(budget.gates)) {
-    if (!Number.isFinite(value) || value < 0 || value > 100) {
-      fail(`budget.gates.${gate}`, "门槛必须是 0 到 100 之间的有限百分数");
+    const absoluteCpu = gate.endsWith("CpuPerTickMaxNs");
+    if (!Number.isFinite(value) || (absoluteCpu ? !Number.isSafeInteger(value) || value <= 0 : value < 0 || value > 100)) {
+      fail(`budget.gates.${gate}`, absoluteCpu ? "门槛必须是正整数纳秒/tick" : "门槛必须是 0 到 100 之间的有限百分数");
     }
   }
   return budget;
@@ -109,18 +111,27 @@ export function compareLibosEndToEndPerformance(nativeReceipt, browserReceipt, b
     }
     const base = libosReceiptMetrics(a);
     const next = libosReceiptMetrics(b);
-    const regressionPct = Object.fromEntries(Object.entries(GATES).map(([gate, [metric, sign]]) => {
-      const change = 100 * sign * (next[metric] - base[metric]) / base[metric];
+    const regressionPct = Object.fromEntries(Object.entries(GATES).filter(([, [, side]]) =>
+      typeof side === "number").map(([gate, [metric, side]]) => {
+      const change = 100 * side * (next[metric] - base[metric]) / base[metric];
       // 归一化 -0：等价实现必须报 0，不能把负零当成"有方向的变化"。
       return [gate, change === 0 ? 0 : change];
     }));
-    return { pairId, native: base, browser: next, authority: a.authority, regressionPct };
+    const cpuPerTickNs = { native: base.cpuPerTickNs, browser: next.cpuPerTickNs };
+    const cpuRiseDiagnostic = { asserted: false,
+      pct: 100 * (next.cpuPerTickNs - base.cpuPerTickNs) / base.cpuPerTickNs };
+    return { pairId, native: base, browser: next, authority: a.authority, regressionPct,
+      cpuPerTickNs, cpuRiseDiagnostic };
   });
-  const medianRegressionPct = Object.fromEntries(Object.keys(GATES).map((gate) =>
-    [gate, nearestRank(pairs.map((pair) => pair.regressionPct[gate]).sort((x, y) => x - y), 0.50)]));
+  const medianRegressionPct = Object.fromEntries(Object.entries(GATES).map(([gate, [metric, side]]) => [
+    gate, nearestRank(pairs.map((pair) => typeof side === "number" ? pair.regressionPct[gate]
+      : pair[side][metric]).sort((x, y) => x - y), 0.50),
+  ]));
   const failures = Object.entries(medianRegressionPct)
     .filter(([gate, observed]) => observed > limits.gates[gate])
     .map(([gate, observed]) => ({ gate, observed, limit: limits.gates[gate] }));
+  const cpuRiseDiagnostic = { asserted: false,
+    medianPct: nearestRank(pairs.map((pair) => pair.cpuRiseDiagnostic.pct).sort((x, y) => x - y), 0.50) };
   return {
     schema: COMPARISON_SCHEMA,
     hosts: Object.fromEntries(HOSTS),
@@ -131,7 +142,7 @@ export function compareLibosEndToEndPerformance(nativeReceipt, browserReceipt, b
       lockSha256: native.receipt.lockSha256, artifactSha256: native.receipt.artifactSha256 },
     browser: { sourceSha: browser.receipt.sourceSha, sourceTreeSha256: browser.receipt.sourceTreeSha256,
       lockSha256: browser.receipt.lockSha256, artifactSha256: browser.receipt.artifactSha256 },
-    budget: limits, pairs, medianRegressionPct, failures,
+    budget: limits, pairs, medianRegressionPct, cpuRiseDiagnostic, failures,
     pass: failures.length === 0,
   };
 }

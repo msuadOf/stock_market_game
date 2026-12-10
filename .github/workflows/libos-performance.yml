@@ -17,7 +17,7 @@ jobs:
     env:
       CARGO_BUILD_JOBS: "4"
       CARGO_TERM_COLOR: always
-      APPROVED_BUDGET_SHA256: "ecdd66dd66ade92378f89e7522b476d968b375088662e551bd41124099833631"
+      APPROVED_BUDGET_SHA256: "b05370350a96426f06d747e505b8ba79d367ac765b3d240b3a64f1e5141d842e"
     steps:
       - name: Initialize shared performance deadline
         run: |
@@ -44,10 +44,10 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE" > /dev/null
-          source_budget="scripts/performance/libos-end-to-end-budget-v1.json"
+          source_budget="scripts/performance/libos-end-to-end-budget-v2.json"
           actual_sha="$(sha256sum "$source_budget" | cut -d ' ' -f 1)"
           test "$actual_sha" = "$APPROVED_BUDGET_SHA256"
-          cp -- scripts/performance/libos-end-to-end-budget-v1.json "$RUNNER_TEMP/libos-performance/budget.json"
+          cp -- scripts/performance/libos-end-to-end-budget-v2.json "$RUNNER_TEMP/libos-performance/budget.json"
           test "$(sha256sum "$RUNNER_TEMP/libos-performance/budget.json" | cut -d ' ' -f 1)" = "$actual_sha"
           sha256sum "$RUNNER_TEMP/libos-performance/budget.json" > "$RUNNER_TEMP/libos-performance/budget.sha256"
 
@@ -217,13 +217,13 @@ jobs:
         run: |
           set -o pipefail
           remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
-          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs native "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/release/examples/libos_boundary_cost" "$RUNNER_TEMP/libos-performance/boundary-native.json" 2>&1 | tee .tmp/libos-perf-logs/boundary-native.log
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs native "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/release/examples/libos_boundary_cost" "$RUNNER_TEMP/libos-performance/boundary-native.json" --budget "$GITHUB_WORKSPACE/scripts/performance/libos-boundary-budget-v1-native.json" 2>&1 | tee .tmp/libos-perf-logs/boundary-native.log
 
       - name: Collect Browser boundary costs
         run: |
           set -o pipefail
           remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
-          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs browser "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/wasm32-unknown-unknown/release/examples/libos_boundary_cost.wasm" "$RUNNER_TEMP/libos-performance/boundary-browser.json" "$CHROMIUM" 2>&1 | tee .tmp/libos-perf-logs/boundary-browser.log
+          node scripts/run-long-validation.mjs "$remaining" -- taskset -c "$CPU_SET" node scripts/performance/libos-boundary-cost.mjs browser "$GITHUB_WORKSPACE/.tmp/libos-boundary-target/wasm32-unknown-unknown/release/examples/libos_boundary_cost.wasm" "$RUNNER_TEMP/libos-performance/boundary-browser.json" "$CHROMIUM" --budget "$GITHUB_WORKSPACE/scripts/performance/libos-boundary-budget-v1-browser.json" 2>&1 | tee .tmp/libos-perf-logs/boundary-browser.log
 
       - name: Verify Browser boundary contracts
         run: |
