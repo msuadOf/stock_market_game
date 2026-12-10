@@ -59,7 +59,7 @@ mod tests {
 pub struct RetailParams {
     /// 每次观察时的到达概率，∈[0,1]。
     #[serde(with = "arrival_rate_serde")]
-    #[ts(type = "f64")]
+    #[ts(type = "number")]
     pub arrival_rate: f64,
     /// 群体订单规模基准，>0；基准不少于一手时，每个散户实例在其 60%–140%
     /// 范围内采样整手数量；不足一手时保持原值，不静默放大。

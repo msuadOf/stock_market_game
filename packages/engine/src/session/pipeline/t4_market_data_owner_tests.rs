@@ -346,9 +346,11 @@ fn owner_finish_candle_statistics_under_real_trades() {
 fn minute_history_prefix_is_preserved_when_owner_appends() {
     let mut game = continuous_session();
     let code = *game.state.markets.keys().next().unwrap();
+    // 同分钟来源收盘价取当前市场真实来源值，避免先验与 runtime 视图漂移。
+    let source_close = game.state.markets[&code].last_price();
     let seeded = crate::MarketMinuteClose {
         absolute_trading_minute: 0,
-        close: Money::from_cents(1_234),
+        close: source_close,
     };
     game.state.market_minute_closes.insert(code, vec![seeded]);
     let _ = game.step().expect("健康 tick");
