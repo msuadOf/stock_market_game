@@ -12,12 +12,12 @@ Escrow 的阶段安排和九条分歧以 ADR-0017 为已决契约，不因验证
 （`10f67b75`）与性能/语义边界测试（`667410e9`、`b8cd5ff9`）已落库。
 
 **✅ 已解决（2026-12-10）：LIBOS CPU v2 与 5% boundary 正式验收。** 最终正式性能
-Action [`48603102373`](https://github.com/msuadOf/stock_market_game/actions/runs/48603102373)
+Action [`48607394677`](https://github.com/msuadOf/stock_market_game/actions/runs/48607394677)
 状态为 `success`，源码 `a4a772df`，`pass=true`、`failures=[]`。CPU v2 正式文件
 `scripts/performance/libos-end-to-end-budget-v2.json`（SHA256
 `c667f117d22b6805ea3a97b28d6e6ab95a5b4b9ba2b69168c70968cd4927b66e`）分宿主绝对预算通过：
-Native CPU/tick `3.083333ms ≤ 5ms`，Browser CPU/tick `11.125ms ≤ 20ms`。吞吐、`p50`、`p95`
-分别观测到 `-166.332459%`、`-31.186454%`、`-61.442683%`，均低于 `30%` 上限。
+Native CPU/tick `3.04166667ms ≤ 5ms`，Browser CPU/tick `10.29166667ms ≤ 20ms`。吞吐、`p50`、`p95`
+分别观测到 `-199.57609476985675%`、`-38.68125633782721%`、`-66.38858134461967%`，均低于 `30%` 上限。
 `5% boundary` 的 Native/Browser 全部用例正式通过；Native `shutdown-wake`、`spawn-join`
 与 Browser `clock-now`、`buffered-recv` 均为 512 对，Browser contracts 全部通过；authority
 facts 与 ready receipt 一致。配对区间跨阈值仍按 `inconclusive` 保留为证据不足，不得静默改判。
@@ -173,7 +173,7 @@ Q11 的机构个人成本、风险压力与不利选择补充方向已于 2026-1
 | Q11 NPC AI 行为 | 独立策略模块 + Strategy trait + 每实例参数 + 可插拔 | [ADR-0006](decisions/0006-npc-strategy-module.md) |
 | Q12 长期投资者资金 | 不要求循环，允许资金池减少，不新增补钱或外部现金流 | [ADR-0024](decisions/0024-shrinking-investor-cash-pool.md) |
 | 三宿主通信抽象 | 统一 HostUpdate 语义，保留 Worker/WS/Tauri 传输差异 | [ADR-0010](decisions/0010-unified-host-protocol-and-local-refresh.md) |
-| LIBOS CPU v2 分宿主绝对预算 | Native 5ms、Browser 20ms CPU/tick 上限；正式 Action `48603102373` 通过 | 2026-12-10 人类批准；见 [work-status.md](work-status.md#2026-12-10-libos-收尾合并与最终门禁状态cpu-v2-与-5-boundary-正式通过) |
+| LIBOS CPU v2 分宿主绝对预算 | Native 5ms、Browser 20ms CPU/tick 上限；正式 Action `48607394677` 通过 | 2026-12-10 人类批准；见 [work-status.md](work-status.md#2026-12-10-libos-收尾合并与最终门禁状态cpu-v2-与-5-boundary-正式通过) |
 | LIBOS 5% boundary | Native/Browser 全部用例正式通过；配对区间跨阈值仍为 `inconclusive` | 2026-12-10 人类批准；见 [work-status.md](work-status.md#2026-12-10-libos-收尾合并与最终门禁状态cpu-v2-与-5-boundary-正式通过) |
 
 （其余问题解决时，继续在此登记。）
