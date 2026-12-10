@@ -7,12 +7,15 @@
 > AI 协作铁律：**未敲定前，AI 不得擅自为这些问题定方向。** 触及时须上报人类讨论。
 
 Escrow 的阶段安排和九条分歧以 ADR-0017 为已决契约，不因验证工具重构重新开放。
-验证收尾仍须补齐密封旧语料与新路径的真实比较。性能报告已经产生，但 Actions
-`47638427299` 的 30% 门槛 `pass=false`；5% boundary 因尚无经批准的
-`libos-boundary-budget-v1` 为 `not-asserted`，不能宣称达标。WS2 combo/reuse 与
-规范完整回归均已通过；当前仅剩性能 30% 正式 Action 未重跑、5% boundary
-`not-asserted` 两个外部红门，整体仍为 BLOCKED，Stage 进度不等于发布验收。
-详见 [work-status.md](work-status.md#2026-12-08-libos-最终门禁状态blocked--不可收口)。
+验证收尾仍须补齐密封旧语料与新路径的真实比较。2026-12-10 收尾分支
+`fix/libos-closure-20261208-final`（`b8cd5ff9`）已合并到本地 `main`，WS2 故障收尾顺序
+（`10f67b75`）与性能/语义边界测试（`667410e9`、`b8cd5ff9`）已落库。正式性能 Action
+`48533716466`（240 ticks）中吞吐、`p50`、`p95` 均已达标，`cpuPerTickRisePct` 从
+`1583.33%` 降至 `298.1132%`（仍为唯一未过 `30%` 门禁项，登记为 Chromium 整组进程 vs
+Native 单 server 进程口径与 WASM32 倍率导致的已知开放项，不篡改或伪称达标）；
+`5% boundary` 已有待确认草案（`52f87381`），正式判定仍维持 `not-asserted`。
+未来是否通过 ADR 调整 Browser CPU 统计口径以及是否批准 `5% boundary` 草案均留待人类决策。
+详见 [work-status.md](work-status.md#2026-12-10-libos-收尾合并与最新门禁状态局部外部红门仍待决)。
 缺失历史见证应列为证据缺口，不得补写旧输出、重命名为通过或伪造零现金接受经历。
 
 ---

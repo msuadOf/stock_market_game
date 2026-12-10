@@ -1,7 +1,20 @@
 # 工作状态与旧任务核销
 
-核对日期：2026-12-08。本页区分已实现、未验收、已撤销的历史要求和需要新决策的工作；
+核对日期：2026-12-10。本页区分已实现、未验收、已撤销的历史要求和需要新决策的工作；
 不以计划复选框或协调器的 `completed` 状态代替运行证据。旧日志与密封证据不改写。
+
+## 2026-12-10 LIBOS 收尾合并与最新门禁状态（局部外部红门仍待决）
+
+- **合并状态**：收尾分支 `fix/libos-closure-20261208-final`（`b8cd5ff9`）已通过 `--no-ff` 合并到本地 `main`。
+- **WS2 与语义/边界测试补充**：
+  - `10f67b75` 校验并固化 `full-host` 故障收尾顺序；
+  - `667410e9` 补充性能测量窗、采集端到端、已发布场景状态与协议/WASM 等待原语语义边界测试；
+  - `b8cd5ff9` 加强分钟历史前缀负控测试（`t4_market_data_owner_tests`）。
+- **正式性能 Action `48533716466`（240 ticks）**：
+  - 吞吐、`p50`、`p95` 均已达标；
+  - `cpuPerTickRisePct` 从历史 `1583.33%` 降至 `298.1132%`，仍高于 `30%` 门禁上限，是当前唯一未通过 `30%` 门禁的指标。
+  - **已知开放项说明**：该超标项源于 Browser 侧统计 Chromium 整组进程 CPU vs Native 侧统计单 server 进程 CPU 的口径差异以及 WASM32 运行倍率；如实登记为已知开放项，不篡改阈值或伪称达标，后续是否通过 ADR 调整 Browser CPU 统计口径留待人类决策。
+- **5% boundary 预算**：已补充待确认草案（`52f87381`，见 `scripts/performance/libos-boundary-budget-v1-browser-draft.json` 与 `scripts/performance/libos-boundary-budget-v1-native-draft.json`），在正式批准前正式判定仍维持 `not-asserted`。
 
 ## 2026-12-08 LIBOS 最终门禁状态（BLOCKED / 不可收口）
 
