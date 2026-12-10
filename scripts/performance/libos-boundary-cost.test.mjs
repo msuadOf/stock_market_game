@@ -164,6 +164,130 @@ test("shutdown-wake 校准 witness 独立于正式样本且不可缺失或漂移
   assert.throws(() => boundary.validateShutdownWakeSamples(wrongFinal), /calibration|witness/);
 });
 
+const browserClockPlan = {
+  pairCount: 512,
+  blockCount: 128,
+  slotsPerBlock: 4,
+  order: ["direct-facade", "facade-direct", "facade-direct", "direct-facade"],
+};
+const browserClockSamples = () => Array.from({ length: 512 }, (_, index) => ({
+  case: "clock-now",
+  pairId: `pair-${index + 1}`,
+  blockId: `block-${Math.floor(index / 4) + 1}`,
+  slot: index % 4,
+  plan: browserClockPlan,
+  calibration: index === 0 ? {
+    mode: "independent-abba-warmup",
+    order: browserClockPlan.order,
+    observedResolutionNs: 1,
+    selection: "first-candidate-meeting-minimum-batch",
+    candidates: [4096, 8192].map((operations) => ({
+      operations, segments: 1, minimumBatchNs: 2_000_000, minimumArmNs: operations * 300,
+      samples: browserClockPlan.order.map((order) => ({
+        order, directNs: operations * 300, facadeNs: operations * 300 + 2,
+      })),
+    })),
+    finalOperations: 8192,
+    finalSegments: 1,
+  } : null,
+  order: browserClockPlan.order[index % 4],
+  operations: 8192,
+  segments: 1,
+  directNs: 81_920_000,
+  facadeNs: 81_920_016,
+  observedResolutionNs: 1,
+}));
+
+test("Browser clock-now 固定 512 对、128 块、两侧各 256 第一臂且不改变其他 case", () => {
+  assert.deepEqual(boundary.BROWSER_CLOCK_NOW_BOUNDARY_PLAN, browserClockPlan);
+  const rows = browserClockSamples();
+  assert.equal(rows.length, 512);
+  assert.equal(rows.filter((row) => row.order === "direct-facade").length, 256);
+  assert.equal(rows.filter((row) => row.order === "facade-direct").length, 256);
+  assert.equal(new Set(rows.map((row) => row.blockId)).size, 128);
+  assert.deepEqual(rows.slice(0, 4).map((row) => row.order), browserClockPlan.order);
+  const report = summarizeBoundarySamples(rows, 1, browserClockPlan);
+  assert.equal(report.pairs, 512);
+  assert.deepEqual(report.samplingPlan, browserClockPlan);
+  assert.deepEqual(report.resolutionAdjustedIntervalNsPerOperation, [14 / 8192, 18 / 8192]);
+  assert.equal(report.timerGuardNsPerOperation, 2 / 8192);
+  assert.ok(report.signIntervalCoverage >= .95);
+});
+
+test("Browser clock-now collector 严格校验独立校准 witness 与全部样本元数据", () => {
+  const validated = boundary.validateBrowserClockNowSamples(browserClockSamples());
+  assert.equal(validated.calibration.finalOperations, 8192);
+  assert.equal(validated.calibration.finalSegments, 1);
+  const rows = browserClockSamples();
+  rows[511].directNs += 1;
+  assert.deepEqual(boundary.validateBrowserClockNowSamples(rows).calibration, validated.calibration);
+  assert.throws(() => boundary.validateBrowserClockNowSamples(rows.slice(1)), /512/);
+  for (const [mutate, pattern] of [
+    [(rows) => { rows[1].pairId = rows[0].pairId; }, /pairId/],
+    [(rows) => { rows[4].blockId = "block-1"; }, /blockId/],
+    [(rows) => { rows[3].slot = 0; }, /slot/],
+    [(rows) => { rows[0].plan = { ...browserClockPlan, pairCount: 511 }; }, /plan/],
+    [(rows) => { rows[1].order = "direct-facade"; }, /顺序/],
+    [(rows) => { rows[0].calibration = null; }, /witness/],
+    [(rows) => { rows[1].calibration = rows[0].calibration; }, /witness/],
+    [(rows) => { rows[0].calibration.finalOperations = 4096; }, /clock-now/],
+    [(rows) => { rows[0].calibration.candidates[1].samples[1].order = "direct-facade"; }, /witness/],
+  ]) {
+    const invalid = browserClockSamples();
+    mutate(invalid);
+    assert.throws(() => boundary.validateBrowserClockNowSamples(invalid), pattern);
+  }
+});
+
+test("Browser clock-now Worker 负责独立 ABBA 校准、512 正式配对和 f64 batch 返回", () => {
+  const source = readFileSync(new URL("./libos-boundary-worker.mjs", import.meta.url), "utf8");
+  assert.match(source, /function sampleCase\(caseId, name, operations, plan, samples\)/);
+  assert.match(source, /sampleCase\(0, "clock-now", 4096, BROWSER_CLOCK_NOW_BOUNDARY_PLAN, samples\)/);
+  assert.match(source, /sampleCase\(1, "buffered-recv", 4096, STANDARD_BOUNDARY_PLAN, samples\)/);
+  assert.match(source, /sampleCase\(3, "idle-deadline", 16, STANDARD_BOUNDARY_PLAN, samples\)/);
+  assert.match(source, /const candidates = \[\];/);
+  assert.match(source, /for \(const order of plan\.order\)/);
+  assert.match(source, /if \(minimumArmNs >= minimumBatchNs\) break;/);
+  assert.match(source, /for \(let pair = 0; pair < plan\.pairCount; pair\+\+\)/);
+  assert.match(source, /calibration: pair === 0 \? calibration : null/);
+  const abbaSchedule = source.slice(source.indexOf("const candidates = []"));
+  assert.ok(abbaSchedule.indexOf("const calibration =") < abbaSchedule.indexOf("for (let pair"));
+});
+
+test("Browser clock-now 实际调度执行 16 次校准与 1024 次正式 batch，其他 case 仍为 66 次", () => {
+  const source = readFileSync(new URL("./libos-boundary-worker.mjs", import.meta.url), "utf8");
+  const start = source.indexOf("const STANDARD_BOUNDARY_PLAN =");
+  const end = source.indexOf("const samples = [];", start);
+  assert.ok(start >= 0 && end > start);
+  const calls = [];
+  const batch = (caseId, facade, operations) => {
+    calls.push({ caseId, facade, operations });
+    return operations >= 8192 ? 2_000_000 : 1_000_000;
+  };
+  const { sampleCase, STANDARD_BOUNDARY_PLAN: standardPlan } = new Function("batch", "observedResolutionNs",
+    `${source.slice(start, end)}\nreturn { sampleCase, STANDARD_BOUNDARY_PLAN };`)(batch, 1);
+  const rows = [];
+  sampleCase(0, "clock-now", 4096, browserClockPlan, rows);
+  assert.equal(calls.length, 16 + 512 * 2);
+  const abbaFacades = [0, 1, 1, 0, 1, 0, 0, 1];
+  assert.deepEqual(calls.slice(0, 8).map(({ facade }) => facade), abbaFacades);
+  assert.deepEqual(calls.slice(8, 16).map(({ facade }) => facade), abbaFacades);
+  assert.deepEqual(calls.slice(16, 24).map(({ facade }) => facade), abbaFacades);
+  assert.ok(calls.slice(0, 8).every(({ operations }) => operations === 4096));
+  assert.ok(calls.slice(8).every(({ operations }) => operations === 8192));
+  assert.equal(boundary.validateBrowserClockNowSamples(rows).calibration.candidates.length, 2);
+  assert.equal(calls.filter(({ facade }) => facade === 0).length, 520);
+  assert.equal(calls.filter(({ facade }) => facade === 1).length, 520);
+  assert.equal(rows.filter((row) => row.order === "direct-facade").length, 256);
+  assert.equal(rows.filter((row) => row.order === "facade-direct").length, 256);
+  calls.length = 0;
+  sampleCase(1, "buffered-recv", 4096, standardPlan, rows);
+  assert.equal(calls.length, 4 + 31 * 2);
+  assert.deepEqual(calls.slice(0, 2).map(({ facade }) => facade), [0, 1]);
+  assert.deepEqual(rows.slice(-31).map((row) => row.order),
+    Array.from({ length: 31 }, (_, index) => standardPlan.order[index % 2]));
+});
+
 test("多段计时累计每一段量化裕量", () => {
   const segmented = samples(20_000, 20_010).map((row) => ({ ...row, segments: 5 }));
   const report = summarizeBoundarySamples(segmented, 1);

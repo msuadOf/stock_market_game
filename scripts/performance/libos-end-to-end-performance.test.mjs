@@ -14,7 +14,7 @@ const measurementId = (target, variant, index) =>
 
 function budget(overrides = {}) {
   return { schema: "libos-end-to-end-budget-v2", gates: { throughputLossPct: 30, p50RisePct: 30, p95RisePct: 30,
-    nativeCpuPerTickMaxNs: 3_000_000, browserCpuPerTickMaxNs: 12_000_000, ...overrides } };
+    nativeCpuPerTickMaxNs: 5_000_000, browserCpuPerTickMaxNs: 20_000_000, ...overrides } };
 }
 
 function receipt(target, variant, overrides = {}) {
@@ -105,19 +105,30 @@ test("CPU/tick 按各宿主绝对门槛的中位数判定，旧 rise 不再导�
   const native = receipt("native", "native");
   const browser = receipt("browser", "browser");
   for (const sample of native.samples) {
-    sample.cpuNs = 120_000_001;
+    sample.cpuNs = 200_000_001;
     sample.cpuByProcess[0].deltaNs = sample.cpuNs;
   }
   const nativeFailure = compareLibosEndToEndPerformance(native, browser, budget());
   assert.equal(nativeFailure.pass, false);
   assert.deepEqual(nativeFailure.failures.map(({ gate }) => gate), ["nativeCpuPerTickMaxNs"]);
-  const browserFailure = compareLibosEndToEndPerformance(receipt("native", "native"),
-    (() => { const value = receipt("browser", "browser");
+  const browserFailure = compareLibosEndToEndPerformance(
+    (() => { const value = receipt("native", "native");
+      value.context.measuredTicks = 200;
       for (const sample of value.samples) {
-        sample.elapsedNs = 111_000_000; sample.cpuNs = 444_000_000; sample.cpuByProcess[0].deltaNs = sample.cpuNs;
+        sample.elapsedNs = 1_000_000_001; sample.tickNs = Array(200).fill(5_000_000);
+        sample.authority.lastCommittedTick = 212;
       }
       return value;
-    })(), budget({ browserCpuPerTickMaxNs: 11_000_000 }));
+    })(),
+    (() => { const value = receipt("browser", "browser");
+      value.context.measuredTicks = 200;
+      for (const sample of value.samples) {
+        sample.elapsedNs = 1_000_000_001; sample.tickNs = Array(200).fill(5_000_000);
+        sample.cpuNs = 4_000_000_001; sample.cpuByProcess[0].deltaNs = sample.cpuNs;
+        sample.authority.lastCommittedTick = 212;
+      }
+      return value;
+    })(), budget({ browserCpuPerTickMaxNs: 20_000_000 }));
   assert.equal(browserFailure.pass, false);
   assert.deepEqual(browserFailure.failures.map(({ gate }) => gate), ["browserCpuPerTickMaxNs"]);
   assert.ok(browserFailure.cpuRiseDiagnostic.medianPct > 30);

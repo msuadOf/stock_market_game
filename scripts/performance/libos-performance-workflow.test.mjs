@@ -78,7 +78,7 @@ test("采集与判定串行，批准预算在采样前复制到外部且失败�
   const summarize = workflow.indexOf("libos-summarize-end-to-end.mjs");
   const judge = workflow.indexOf("libos-end-to-end-performance.mjs");
   assert.ok(freeze >= 0 && freeze < collect && summarize > collect && judge > summarize);
-  assert.match(workflow, /APPROVED_BUDGET_SHA256: "b05370350a96426f06d747e505b8ba79d367ac765b3d240b3a64f1e5141d842e"/);
+  assert.match(workflow, /APPROVED_BUDGET_SHA256: "c667f117d22b6805ea3a97b28d6e6ab95a5b4b9ba2b69168c70968cd4927b66e"/);
   assert.match(workflow, /source_budget="scripts\/performance\/libos-end-to-end-budget-v2\.json"/);
   assert.match(workflow, /cp -- scripts\/performance\/libos-end-to-end-budget-v2\.json "\$RUNNER_TEMP\/libos-performance\/budget\.json"/);
   assert.match(workflow, /sha256sum .*budget\.json.* > .*budget\.sha256/);

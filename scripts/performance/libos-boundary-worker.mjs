@@ -71,28 +71,86 @@ try {
     }
     if (!Number.isFinite(quantum)) throw new Error("无法观测 Chromium 时钟量化");
     const observedResolutionNs = Math.ceil(quantum * 1_000_000);
-    const samples = [];
-    for (const [caseId, name] of [[0, "clock-now"], [1, "buffered-recv"], [3, "idle-deadline"]]) {
-      // 冷等待真实休眠，不能沿用热循环的 4096 次初值。
-      let operations = name === "idle-deadline" ? 16 : 4096;
+    const STANDARD_BOUNDARY_PLAN = Object.freeze({
+      pairCount: 31,
+      blockCount: null,
+      slotsPerBlock: null,
+      order: Object.freeze(["direct-facade", "facade-direct"]),
+    });
+    const BROWSER_CLOCK_NOW_BOUNDARY_PLAN = Object.freeze({
+      pairCount: 512,
+      blockCount: 128,
+      slotsPerBlock: 4,
+      order: Object.freeze(["direct-facade", "facade-direct", "facade-direct", "direct-facade"]),
+    });
+    function sampleCase(caseId, name, operations, plan, samples) {
+      if (plan === STANDARD_BOUNDARY_PLAN) {
+        // 其他 case 保持原校准与 31 对 alternating AB 正式采样。
+        for (;;) {
+          const a = batch(caseId, 0, operations);
+          const b = batch(caseId, 1, operations);
+          if (Math.min(a, b) >= Math.max(2_000_000, 200 * observedResolutionNs)) break;
+          if (operations >= 1 << 20) throw new Error(name + " 无法在有界 batch 中超出计时分辨率");
+          operations *= 2;
+        }
+        for (let pair = 0; pair < plan.pairCount; pair++) {
+          const forward = pair % 2 === 0;
+          const first = batch(caseId, forward ? 0 : 1, operations);
+          const second = batch(caseId, forward ? 1 : 0, operations);
+          samples.push({
+            case: name, operations, segments: 1, observedResolutionNs,
+            order: forward ? "direct-facade" : "facade-direct",
+            directNs: forward ? first : second, facadeNs: forward ? second : first,
+          });
+        }
+        return;
+      }
+      // 每个候选都执行完整独立 ABBA 预热，正式采样不得回看或改变校准。
+      const candidates = [];
       for (;;) {
-        const a = batch(caseId, 0, operations);
-        const b = batch(caseId, 1, operations);
-        if (Math.min(a, b) >= Math.max(2_000_000, 200 * observedResolutionNs)) break;
+        const minimumBatchNs = Math.max(2_000_000, 200 * observedResolutionNs);
+        const warmup = [];
+        for (const order of plan.order) {
+          const forward = order === "direct-facade";
+          const first = batch(caseId, forward ? 0 : 1, operations);
+          const second = batch(caseId, forward ? 1 : 0, operations);
+          warmup.push({ order, directNs: forward ? first : second, facadeNs: forward ? second : first });
+        }
+        const minimumArmNs = Math.min(...warmup.flatMap((sample) => [sample.directNs, sample.facadeNs]));
+        candidates.push({ operations, segments: 1, minimumBatchNs, minimumArmNs, samples: warmup });
+        if (minimumArmNs >= minimumBatchNs) break;
         if (operations >= 1 << 20) throw new Error(name + " 无法在有界 batch 中超出计时分辨率");
         operations *= 2;
       }
-      for (let pair = 0; pair < 31; pair++) {
-        const forward = pair % 2 === 0;
+      const finalCandidate = candidates.at(-1);
+      const calibration = {
+        mode: "independent-abba-warmup",
+        order: [...plan.order],
+        observedResolutionNs,
+        selection: "first-candidate-meeting-minimum-batch",
+        candidates,
+        finalOperations: finalCandidate.operations,
+        finalSegments: 1,
+      };
+      for (let pair = 0; pair < plan.pairCount; pair++) {
+        const slot = pair % plan.slotsPerBlock;
+        const order = plan.order[slot];
+        const forward = order === "direct-facade";
         const first = batch(caseId, forward ? 0 : 1, operations);
         const second = batch(caseId, forward ? 1 : 0, operations);
         samples.push({
-          case: name, operations, segments: 1, observedResolutionNs,
-          order: forward ? "direct-facade" : "facade-direct",
+          case: name, pairId: `pair-${pair + 1}`, blockId: `block-${Math.floor(pair / plan.slotsPerBlock) + 1}`,
+          slot, plan, calibration: pair === 0 ? calibration : null,
+          order, operations, segments: 1, observedResolutionNs,
           directNs: forward ? first : second, facadeNs: forward ? second : first,
         });
       }
     }
+    const samples = [];
+    sampleCase(0, "clock-now", 4096, BROWSER_CLOCK_NOW_BOUNDARY_PLAN, samples);
+    sampleCase(1, "buffered-recv", 4096, STANDARD_BOUNDARY_PLAN, samples);
+    // 冷等待真实休眠，不能沿用热循环的 4096 次初值。
+    sampleCase(3, "idle-deadline", 16, STANDARD_BOUNDARY_PLAN, samples);
     postMessage({ samples, clockWitness, memoryPages: memory.buffer.byteLength / 65536 });
   }
 } catch (error) {

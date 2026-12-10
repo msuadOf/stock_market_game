@@ -93,7 +93,7 @@ test("用最近秩计算每次运行，再比较每侧三对中位数", () => {
 
 const budget = () => ({ schema: "libos-end-to-end-budget-v2", gates: {
   throughputLossPct: 30, p50RisePct: 30, p95RisePct: 30,
-  nativeCpuPerTickMaxNs: 3_000_000, browserCpuPerTickMaxNs: 12_000_000,
+  nativeCpuPerTickMaxNs: 5_000_000, browserCpuPerTickMaxNs: 20_000_000,
 } });
 
 function setCpuPerTick(value, samples) {
@@ -109,11 +109,12 @@ test("汇总保留 CPU 原始证据并把 rise 明确标为不断言的诊断", 
   const native = receipt("native");
   const browser = receipt("browser");
   setCpuPerTick(1_000_000, native.samples);
-  setCpuPerTick(20_000_000, browser.samples);
+  setCpuPerTick(20_000_001, browser.samples);
   const summary = summarizeEndToEnd(native, browser);
   assert.equal(summary.native.median.cpuPerTickNs, 1_000_000);
-  assert.equal(summary.browser.median.cpuPerTickNs, 20_000_000);
-  assert.deepEqual(summary.browserRelativePct.cpuPerTickNs, { pct: 1900, asserted: false });
+  assert.equal(summary.browser.median.cpuPerTickNs, 20_000_001);
+  assert.equal(summary.browserRelativePct.cpuPerTickNs.asserted, false);
+  assert.ok(Math.abs(summary.browserRelativePct.cpuPerTickNs.pct - 1900.0001) < 1e-10);
   assert.equal(Object.hasOwn(summary, "pass"), false);
   assert.equal(Object.hasOwn(summary, "failures"), false);
   assert.equal(summary.native.runs[0].cpuNs, 240_000_000);
@@ -123,37 +124,37 @@ test("汇总保留 CPU 原始证据并把 rise 明确标为不断言的诊断", 
   assert.deepEqual(report.failures.map(({ gate }) => gate), ["browserCpuPerTickMaxNs"]);
 });
 
-test("CPU/tick 中位数恰好 3ms 与 12ms 时通过", () => {
+test("CPU/tick 中位数恰好 5ms 与 20ms 时通过", () => {
   const native = receipt("native");
   const browser = receipt("browser");
-  setCpuPerTick(3_000_000, native.samples);
-  setCpuPerTick(12_000_000, browser.samples);
+  setCpuPerTick(5_000_000, native.samples);
+  setCpuPerTick(20_000_000, browser.samples);
   const summary = summarizeEndToEnd(native, browser);
-  assert.equal(summary.native.median.cpuPerTickNs, 3_000_000);
-  assert.equal(summary.browser.median.cpuPerTickNs, 12_000_000);
+  assert.equal(summary.native.median.cpuPerTickNs, 5_000_000);
+  assert.equal(summary.browser.median.cpuPerTickNs, 20_000_000);
   const report = compareLibosEndToEndPerformance(native, browser, budget());
   assert.equal(report.pass, true);
   assert.deepEqual(report.failures, []);
 });
 
-test("CPU/tick 中位数超过 3ms 或 12ms 时分别失败", () => {
+test("CPU/tick 中位数超过 5ms 或 20ms 时分别失败", () => {
   for (const [side, gate] of [["native", "nativeCpuPerTickMaxNs"], ["browser", "browserCpuPerTickMaxNs"]]) {
     const native = receipt("native");
     const browser = receipt("browser");
-    setCpuPerTick(3_000_000, native.samples);
-    setCpuPerTick(12_000_000, browser.samples);
-    setCpuPerTick(side === "native" ? 3_000_001 : 12_000_001, side === "native" ? native.samples : browser.samples);
+    setCpuPerTick(5_000_000, native.samples);
+    setCpuPerTick(20_000_000, browser.samples);
+    setCpuPerTick(side === "native" ? 5_000_001 : 20_000_001, side === "native" ? native.samples : browser.samples);
     const report = compareLibosEndToEndPerformance(native, browser, budget());
     assert.equal(report.pass, false);
-    assert.deepEqual(report.failures, [{ gate, observed: side === "native" ? 3_000_001 : 12_000_001,
-      limit: side === "native" ? 3_000_000 : 12_000_000 }]);
+    assert.deepEqual(report.failures, [{ gate, observed: side === "native" ? 5_000_001 : 20_000_001,
+      limit: side === "native" ? 5_000_000 : 20_000_000 }]);
   }
 });
 
 test("非均匀三对 CPU/tick 按最近秩中位数而非均值判定", () => {
   for (const [nativeCpu, browserCpu, nativeMedian, browserMedian, expectedPass] of [
     [[1_000_000, 2_000_000, 100_000_000], [5_000_000, 7_000_000, 100_000_000], 2_000_000, 7_000_000, true],
-    [[4_000_000, 7_000_000, 100_000_000], [10_000_000, 15_000_000, 100_000_000], 7_000_000, 15_000_000, false],
+    [[6_000_000, 7_000_000, 100_000_000], [21_000_000, 22_000_000, 100_000_000], 7_000_000, 22_000_000, false],
   ]) {
     const native = receipt("native");
     const browser = receipt("browser");

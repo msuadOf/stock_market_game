@@ -4,7 +4,7 @@
     "throughputLossPct": 30,
     "p50RisePct": 30,
     "p95RisePct": 30,
-    "nativeCpuPerTickMaxNs": 3000000,
-    "browserCpuPerTickMaxNs": 12000000
+    "nativeCpuPerTickMaxNs": 5000000,
+    "browserCpuPerTickMaxNs": 20000000
   }
 }

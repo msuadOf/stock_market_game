@@ -17,7 +17,7 @@ jobs:
     env:
       CARGO_BUILD_JOBS: "4"
       CARGO_TERM_COLOR: always
-      APPROVED_BUDGET_SHA256: "b05370350a96426f06d747e505b8ba79d367ac765b3d240b3a64f1e5141d842e"
+      APPROVED_BUDGET_SHA256: "c667f117d22b6805ea3a97b28d6e6ab95a5b4b9ba2b69168c70968cd4927b66e"
     steps:
       - name: Initialize shared performance deadline
         run: |
