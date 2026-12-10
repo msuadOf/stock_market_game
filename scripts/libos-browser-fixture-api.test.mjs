@@ -114,10 +114,60 @@ it("full-host Worker URL transform 必须保持 ?worker&url default 导出契约
   assert.match(transformed, /export default worker;/u);
 });
 
+it("full-host 必须校验故障事件存在且按 failurePending、failure、terminal 顺序收尾", { timeout: 10000 }, async () => {
+  const { validateFullHostFailureOrder } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-order.mjs");
+  const failurePending = { type: "failurePending" };
+  const failure = { type: "failure", failure: { code: "WASM_WORKER_DEATH" } };
+  const terminal = { type: "terminal", release: { kind: "unknown" } };
+  const events = [failurePending, { type: "nativeError" }, failure, { type: "termination" }, terminal];
+  assert.deepEqual(validateFullHostFailureOrder(events), { failurePendingIndex: 0, failureIndex: 2, terminalIndex: 4 });
+});
+
+it("full-host 故障顺序校验必须拒绝缺失任一收尾事件", { timeout: 10000 }, async () => {
+  const { validateFullHostFailureOrder } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-order.mjs");
+  const events = [
+    { type: "failurePending" },
+    { type: "failure", failure: { code: "WASM_WORKER_DEATH" } },
+    { type: "terminal", release: { kind: "unknown" } },
+  ];
+  for (const missing of ["failurePending", "failure", "terminal"]) {
+    assert.throws(() => validateFullHostFailureOrder(events.filter((event) => event.type !== missing)), new RegExp(`缺失.*${missing}`, "u"));
+  }
+});
+
+it("full-host 故障顺序校验必须拒绝 failurePending、failure、terminal 乱序", { timeout: 10000 }, async () => {
+  const { validateFullHostFailureOrder } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-order.mjs");
+  const ordered = [
+    { type: "failurePending" },
+    { type: "failure", failure: { code: "WASM_WORKER_DEATH" } },
+    { type: "terminal", release: { kind: "unknown" } },
+  ];
+  for (const sequence of [
+    [ordered[1], ordered[0], ordered[2]],
+    [ordered[0], ordered[2], ordered[1]],
+    [ordered[2], ordered[0], ordered[1]],
+  ]) {
+    assert.throws(() => validateFullHostFailureOrder(sequence), /顺序/u);
+  }
+});
+
+it("full-host 故障顺序校验必须拒绝非 unknown terminal", { timeout: 10000 }, async () => {
+  const { validateFullHostFailureOrder } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-order.mjs");
+  for (const kind of ["released", undefined]) {
+    assert.throws(() => validateFullHostFailureOrder([
+      { type: "failurePending" },
+      { type: "failure", failure: { code: "WASM_WORKER_DEATH" } },
+      { type: "terminal", release: { kind } },
+    ]), /unknown/u);
+  }
+});
+
 it("full-host 关停预算与故障断言覆盖生产 6000ms 合同", { timeout: 10000 }, async () => {
   const host = await readFile(path.join(fixture, "full-host.mjs"), "utf8");
   const control = await readFile(path.join(fixture, "full-host-control.ts"), "utf8");
   assert.deepEqual([...host.matchAll(/timeout: (\d+)/g)].map((match) => Number(match[1])), [8000, 8000]);
+  assert.match(host, /import \{ validateFullHostFailureOrder \} from '\.\/full-host-order\.mjs'/u);
+  assert.match(host, /validateFullHostFailureOrder\(events\)/u);
   assert.match(host, /failure\?\.failure\.code, 'WASM_WORKER_DEATH'/u);
   assert.match(host, /event\.type\s*===\s*['"]nativeError['"]\s*&&\s*event\.message\.includes\(\s*['"]WASM_PRIMARY_TOMBSTONE_PROBE['"]\s*\)/u);
   assert.doesNotMatch(host, /event\.type\s*===\s*['"]nativeError['"]\s*&&\s*event\.message\.includes\(\s*['"]unreachable['"]\s*\)/u);

@@ -4,6 +4,7 @@ import { symlink, unlink } from 'node:fs/promises';
 import { chromium } from '../../../apps/web/node_modules/@playwright/test/index.mjs';
 import { createServer } from '../../../apps/web/node_modules/vite/dist/node/index.js';
 import { fullHostFixturePlugin } from './full-host-transform.mjs';
+import { validateFullHostFailureOrder } from './full-host-order.mjs';
 
 const root = process.cwd();
 const pkg = process.env.WASM_PKG;
@@ -27,7 +28,8 @@ try {
   assert.ok(events.some(event => event.type === 'nativeError' && typeof event.filename === 'string' && event.filename.length > 0
     && Number.isInteger(event.lineno) && event.lineno >= 0 && Number.isInteger(event.colno) && event.colno >= 0));
   assert.ok(events.some(event => event.type === 'termination' && event.name.includes(':engine')));
-  const failure = events.find(event => event.type === 'failure');
+  const order = validateFullHostFailureOrder(events);
+  const failure = events[order.failureIndex];
   assert.equal(failure?.failure.code, 'WASM_WORKER_DEATH');
   assert.equal(failure?.failure.context.records.find(record => record.identity.workerId === 0)?.tombstone.message, 'WASM_PRIMARY_TOMBSTONE_PROBE');
   assert.ok(events.some(event => event.type === 'terminal' && event.release.kind === 'unknown'));
