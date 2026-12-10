@@ -13,7 +13,7 @@
 - **历史 v1 正式性能 Action `48533716466`（240 ticks）**：吞吐、`p50`、`p95` 通过，`cpuPerTickRisePct=298.1132%` 未通过当时的 `30%` 跨宿主 CPU 门禁。该失败原样保留为历史基线；后续人类批准的 CPU v2 已改为分宿主绝对预算，因此不回写该历史判定。
 - **CPU v2 分宿主绝对预算已正式通过**：正式文件 `scripts/performance/libos-end-to-end-budget-v2.json`（SHA256 `c667f117d22b6805ea3a97b28d6e6ab95a5b4b9ba2b69168c70968cd4927b66e`）以 Native 与 Browser 各自的 `cpuPerTickMaxNs` 绝对上限（Native 5ms、Browser 20ms）取代跨宿主 CPU 百分比门禁，吞吐与延迟百分比门禁保持不变。预算基于三次正式运行观测的最坏值（Native 3.708ms、Browser 14.583ms）加约 35% 余量制定。
 - **5% boundary 预算已正式通过**：正式文件 `scripts/performance/libos-boundary-budget-v1-native.json` 与 `scripts/performance/libos-boundary-budget-v1-browser.json` 保持 `status=approved`、`approved=true`、`notAsserted=false`。Native/Browser boundary 全部用例正式判定为 `pass`；Native `shutdown-wake`、`spawn-join` 与 Browser `clock-now`、`buffered-recv` 均为 512 对，Browser contracts 的 `clock-duration`、`worker-delivery`、`coordinator-delivery` 全部通过。配对区间跨阈值仍按 `inconclusive` 处理，不得静默改判。
-- **最终正式性能 Action [`48607394677`](https://github.com/msuadOf/stock_market_game/actions/runs/48607394677)**：状态 `success`，源码 `a4a772df`，240 ticks，`pass=true`、`failures=[]`。
+- **最终正式性能 Action [`48607394677`](https://github.com/msuadOf/stock_market_game/actions/runs/48607394677)**：状态 `success`，源码 `c62a6350`，240 ticks，`pass=true`、`failures=[]`。
 
   | 门禁 | 最终观测值 | 上限 | 结果 |
   | --- | ---: | ---: | --- |

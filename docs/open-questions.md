@@ -13,7 +13,7 @@ Escrow 的阶段安排和九条分歧以 ADR-0017 为已决契约，不因验证
 
 **✅ 已解决（2026-12-10）：LIBOS CPU v2 与 5% boundary 正式验收。** 最终正式性能
 Action [`48607394677`](https://github.com/msuadOf/stock_market_game/actions/runs/48607394677)
-状态为 `success`，源码 `a4a772df`，`pass=true`、`failures=[]`。CPU v2 正式文件
+状态为 `success`，源码 `c62a6350`，`pass=true`、`failures=[]`。CPU v2 正式文件
 `scripts/performance/libos-end-to-end-budget-v2.json`（SHA256
 `c667f117d22b6805ea3a97b28d6e6ab95a5b4b9ba2b69168c70968cd4927b66e`）分宿主绝对预算通过：
 Native CPU/tick `3.04166667ms ≤ 5ms`，Browser CPU/tick `10.29166667ms ≤ 20ms`。吞吐、`p50`、`p95`
