@@ -2,7 +2,58 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gzipSaveCodec } from "../host/gzip-save-codec.ts";
 import { chooseCheckpointWrite, WorkerCheckpointRepository } from "./worker-checkpoint-repository.ts";
-import { QUICK_SAVE_KEY } from "./save-storage-keys.ts";
+import { QUICK_SAVE_KEY, SAVE_DATABASE } from "./save-storage-keys.ts";
+import { parseSaveSlot } from "./save-schema.ts";
+import { currentSaveFixture } from "./current-save-fixture.ts";
+
+interface FakeRequest {
+  result: unknown;
+  onsuccess: (() => void) | null;
+  oncomplete: (() => void) | null;
+  error: Error | null;
+}
+
+function fakeFactory() {
+  const entries = new Map<string, unknown>();
+  function request(result: unknown): FakeRequest {
+    return { result, onsuccess: null, oncomplete: null, error: null };
+  }
+  const database = {
+    onclose: null as (() => void) | null,
+    close() {},
+    transaction() {
+      const transaction = request(undefined);
+      return Object.assign(transaction, {
+        abort() { throw new Error("测试事务不应中止"); },
+        objectStore() {
+          return {
+            get(key: string) {
+              const read = request(entries.get(key));
+              queueMicrotask(() => {
+                read.onsuccess?.();
+                queueMicrotask(() => transaction.oncomplete?.());
+              });
+              return read;
+            },
+            put(value: unknown, key: string) {
+              entries.set(key, value);
+              return request(key);
+            },
+          };
+        },
+      });
+    },
+  };
+  const factory = {
+    async databases() { return [{ name: SAVE_DATABASE, version: 1 }]; },
+    open() {
+      const opening = request(database);
+      queueMicrotask(() => opening.onsuccess?.());
+      return opening;
+    },
+  } as unknown as IDBFactory;
+  return { factory, entries };
+}
 
 test("快速槽正文和递增的租约水位同一次事务写入", () => {
   const writes = chooseCheckpointWrite({ lease: "active", seq: "4" }, "active", 5n, "gzip:payload");
@@ -27,6 +78,67 @@ test("归档副实例在首次日结前不新建数据库", async () => {
   const repository = new WorkerCheckpointRepository(factory, "initial", gzipSaveCodec);
   await repository.activate();
   await repository.close();
+});
+
+test("快速槽写入只读取一次已解析存档的根 snapshot", async () => {
+  const fixture = currentSaveFixture();
+  const parsed = parseSaveSlot(fixture);
+  let snapshotReads = 0;
+  const counted = new Proxy(parsed, {
+    get(target, key, receiver) {
+      if (key === "snapshot") snapshotReads += 1;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const fake = fakeFactory();
+  const repository = new WorkerCheckpointRepository(fake.factory, "active", {
+    encode: async (text) => text,
+    decode: async (text) => text,
+  });
+  await repository.activate();
+  assert.equal(await repository.write(1n, counted), true);
+  assert.equal(snapshotReads, 1);
+  await repository.close();
+});
+
+test("快速槽保持序号递增、租约换代和旧写者拒绝语义", async () => {
+  const fake = fakeFactory();
+  const repository = new WorkerCheckpointRepository(fake.factory, "active", {
+    encode: async (text) => text,
+    decode: async (text) => text,
+  });
+  const oldWriter = new WorkerCheckpointRepository(fake.factory, "active", {
+    encode: async (text) => text,
+    decode: async (text) => text,
+  });
+  await oldWriter.activate();
+  assert.equal(await repository.write(1n, parseSaveSlot(currentSaveFixture())), true);
+  assert.deepEqual(fake.entries.get(QUICK_SAVE_KEY + ":writer"), { lease: "active", seq: "1" });
+  assert.equal(await repository.write(1n, parseSaveSlot(currentSaveFixture())), false);
+  assert.equal(await repository.write(2n, parseSaveSlot(currentSaveFixture())), true, JSON.stringify([...fake.entries]));
+  assert.deepEqual(fake.entries.get(QUICK_SAVE_KEY + ":writer"), { lease: "active", seq: "2" });
+  const replacement = new WorkerCheckpointRepository(fake.factory, "new", {
+    encode: async (text) => text,
+    decode: async (text) => text,
+  });
+  await replacement.activate();
+  assert.equal(await oldWriter.write(3n, parseSaveSlot(currentSaveFixture())), false);
+  assert.deepEqual(fake.entries.get(QUICK_SAVE_KEY + ":writer"), { lease: "new", seq: "-1" });
+  await replacement.close();
+});
+
+test("快速槽保留编码和存储错误文案", async () => {
+  const fake = fakeFactory();
+  const encodeFailure = new WorkerCheckpointRepository(fake.factory, "active", {
+    encode: async () => { throw new Error("encode unavailable") },
+    decode: async (text) => text,
+  });
+  await assert.rejects(encodeFailure.write(1n, parseSaveSlot(currentSaveFixture())), /写入浏览器存档失败：encode unavailable/)
+  const storageFailure = new WorkerCheckpointRepository({
+    databases: async () => [],
+    open: () => { throw new Error("storage unavailable") },
+  } as unknown as IDBFactory, "active", gzipSaveCodec)
+  await assert.rejects(storageFailure.write(1n, parseSaveSlot(currentSaveFixture())), /写入浏览器存档失败：storage unavailable/)
 });
 
 test("首份日终档在同一事务认领空槽，但不能接管另一副实例已经认领的槽", () => {

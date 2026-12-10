@@ -25,6 +25,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use wasm_bindgen::prelude::*;
 
+mod js_serde;
+
 /// 纯 ABI 判别；没有可以切换交易管线的宿主 setter。
 #[cfg(target_family = "wasm")]
 #[wasm_bindgen]
@@ -32,17 +34,13 @@ pub fn world_runtime_abi_version() -> u32 {
     1
 }
 
-/// 序列化为 JsValue。map 默认序列化为 JS Map（AccountId 是数字键，无法作 Object 键）；
-/// 前端 host 适配器负责把 Map 规整为普通对象（Object.fromEntries）供 React/RTK 消费。
+/// 序列化为 JsValue。所有 map 统一输出 null-prototype 普通对象。
 fn to_js<T: Serialize>(v: &T) -> Result<JsValue, JsValue> {
-    v.serialize(&serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true))
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+    js_serde::to_js(v)
 }
 
 fn public_dto_to_js<T: Serialize>(value: &T) -> Result<JsValue, JsValue> {
-    value
-        .serialize(&serde_wasm_bindgen::Serializer::new().serialize_missing_as_null(true))
-        .map_err(|error| JsValue::from_str(&error.to_string()))
+    js_serde::to_js(value)
 }
 
 #[derive(Debug, Serialize)]
@@ -1249,7 +1247,7 @@ pub fn facade_slot_init_for_restore_json(
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "serde-browser-tests"))]
 #[path = "../../../packages/engine/tests/publications/session_fixture.rs"]
 mod session_fixture;
 

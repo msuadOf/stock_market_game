@@ -9,7 +9,9 @@ import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { verifySharedMemoryArtifact } from "./check-web-release-wasm.mjs";
-import { instrumentWindow } from "./performance/libos-performance-window.mjs";
+import {
+  browserWindowParameters, instrumentWindow, resolvePerformanceWindow, summarizeChromiumProcessCpu,
+} from "./performance/libos-performance-window.mjs";
 import { executeScenario, fixtureFacts, makeSetup, SCENARIO } from "./fixtures/libos-product-scenario.mjs";
 import { observeAuthorityPort } from "./fixtures/session-authority-happy-scenario.mjs";
 
@@ -32,6 +34,105 @@ function canonical(value) {
   return value;
 }
 const canonicalJson = (value) => JSON.stringify(canonical(value));
+
+export async function observeScenarioTopology({ multiday, lastObservedTopology, observeTopology }) {
+  if (!multiday) return observeTopology();
+  if (lastObservedTopology === undefined) throw new Error("多日场景缺少最终 restore 前真实观测的 topology");
+  return lastObservedTopology;
+}
+
+// 这些函数会注入 Browser 上下文，不能引用 Node 模块或外层变量。
+export function browserFailureFromError(error) {
+  const ancestors = new Set();
+  function serialize(value) {
+    if (value === undefined) return { __browserValue: "undefined" };
+    if (value === null || typeof value !== "object") return value;
+    if (ancestors.has(value)) return { circular: true };
+    ancestors.add(value);
+    try {
+      if (Array.isArray(value)) return value.map(serialize);
+      const serialized = value instanceof Error ? { __browserError: true } : {};
+      for (const key of ["name", "message", "stack", "cause", "errors", "code", "where", "context", "recoverable", "recoveryActions"]) {
+        if (value[key] !== undefined) serialized[key] = serialize(value[key]);
+      }
+      for (const key of Object.keys(value)) {
+        if (!(key in serialized)) serialized[key] = serialize(value[key]);
+      }
+      return serialized;
+    } finally {
+      ancestors.delete(value);
+    }
+  }
+  return { ok: false, error: serialize(error) };
+}
+
+export async function runBrowserScenario({ run, cleanup, serializeError }) {
+  let scenarioError, cleanupError, value, scenarioFailed = false, cleanupFailed = false;
+  try {
+    value = await run();
+  } catch (error) {
+    scenarioFailed = true;
+    scenarioError = error;
+  }
+  try {
+    await cleanup();
+  } catch (error) {
+    cleanupFailed = true;
+    cleanupError = error;
+  }
+  if (scenarioFailed && cleanupFailed) {
+    return serializeError(new AggregateError([scenarioError, cleanupError], "Browser 对照和 Worker 回收均失败"));
+  }
+  if (scenarioFailed) return serializeError(scenarioError);
+  if (cleanupFailed) return serializeError(cleanupError);
+  return { ok: true, value };
+}
+
+export function restoreBrowserFailure(failure) {
+  assert.equal(failure?.ok, false, "Browser 失败结果缺少明确 sentinel");
+  function restore(serialized) {
+    if (serialized === null || typeof serialized !== "object") return serialized;
+    if (serialized.__browserValue === "undefined") return undefined;
+    if (serialized.circular === true) return new Error("[循环 Error 引用]");
+    if (Array.isArray(serialized)) return serialized.map(restore);
+    if (serialized.__browserError !== true) {
+      return Object.fromEntries(Object.entries(serialized).map(([key, value]) => [key, restore(value)]));
+    }
+    const errors = serialized.errors?.map?.(restore);
+    const options = serialized.cause === undefined ? undefined : { cause: restore(serialized.cause) };
+    const error = serialized.name === "AggregateError"
+      ? new AggregateError(errors, serialized.message, options)
+      : new Error(serialized.message, options);
+    for (const [key, value] of Object.entries(serialized)) {
+      if (!["name", "message", "stack", "cause", "errors"].includes(key)) error[key] = restore(value);
+    }
+    if (serialized.name !== undefined) error.name = serialized.name;
+    if (serialized.stack !== undefined) error.stack = serialized.stack;
+    return error;
+  }
+  const restored = restore(failure.error);
+  const error = restored instanceof Error ? restored : new Error(
+    restored !== null && typeof restored === "object" && typeof restored.message === "string"
+      ? restored.message : `Browser 失败：${String(restored)}`,
+  );
+  if (restored !== null && typeof restored === "object" && !(restored instanceof Error)) Object.assign(error, restored);
+  error.details = failure.error;
+  return error;
+}
+
+export function browserOutcomeValue(outcome) {
+  if (outcome?.ok === false) throw restoreBrowserFailure(outcome);
+  return outcome;
+}
+
+export function productFixtureSha256({ setup, sourceSha256, window, ticksPerDay = SCENARIO.ticksPerDay }) {
+  if (window !== undefined) {
+    const resolved = resolvePerformanceWindow(window);
+    return hash(canonicalJson({ scenario: { ...SCENARIO, ticksPerDay: resolved.ticksPerDay }, setup, sourceSha256, window: resolved }));
+  }
+  const resolved = resolvePerformanceWindow(ticksPerDay);
+  return hash(canonicalJson({ scenario: { ...SCENARIO, ticksPerDay: resolved.ticksPerDay }, setup, sourceSha256 }));
+}
 
 async function waitFor(get, description) {
   const deadline = performance.now() + timeoutMs;
@@ -66,19 +167,33 @@ function readArgs(argv) {
   return { mode, contract, serverBin, browserExecutable, output };
 }
 
-function freeRestartContract({ checkpoint, freeRestart: { uninterrupted, restarted } }) {
+function freeRestartContract({ checkpoint, measuredCheckpoint, freeRestart: { uninterrupted, restarted } }) {
   const observe = ({ closedDays, monday }) => ({ closedDays, monday });
   const expected = observe(uninterrupted);
   assert.deepEqual(observe(restarted), expected, "自由恢复没有通过同一个市场日历和集合竞价协议");
+  const finalCheckpoint = measuredCheckpoint === undefined ? checkpoint : measuredCheckpoint;
   return {
-    completedTradingTick: checkpoint.snapshot.tick,
-    settledThrough: checkpoint.civil_clock.settled_through,
+    completedTradingTick: finalCheckpoint.snapshot.tick,
+    settledThrough: finalCheckpoint.civil_clock.settled_through,
     closedDays: expected.closedDays,
     monday: expected.monday,
+    ...(measuredCheckpoint === undefined ? {} : {
+      calendarCheckpointTick: checkpoint.snapshot.tick,
+      measuredCheckpointTick: measuredCheckpoint.snapshot.tick,
+      bridgeTicks: 52,
+      measuredTradingDays: 4,
+    }),
   };
 }
 
 const now = () => Number(process.hrtime.bigint());
+
+export async function measureScenarioDiagnostic(now, diagnostics, key, operation) {
+  const startedAt = now();
+  const value = await operation();
+  diagnostics[key].push(now() - startedAt);
+  return value;
+}
 
 export function createPublicationQueue({
   timeoutMs = 10_000, now = () => performance.now(), schedule = setTimeout, cancel = clearTimeout,
@@ -86,6 +201,9 @@ export function createPublicationQueue({
 } = {}) {
   const queue = [];
   const waiters = [];
+  const sourceUpdateKey = Symbol("publishedScenarioSourceUpdate");
+  const unwrap = (value) => value !== null && typeof value === "object" && Object.hasOwn(value, sourceUpdateKey)
+    ? value[sourceUpdateKey] : value;
   const finish = (waiter, error, value) => {
     cancel(waiter.timer);
     const index = waiters.indexOf(waiter);
@@ -97,11 +215,13 @@ export function createPublicationQueue({
     const failure = getFailure();
     return failure === undefined ? undefined : new Error(`Browser Worker 故障：${JSON.stringify(failure)}`);
   };
-  const publish = (update) => {
+  const publish = (update, sourceUpdate) => {
     if (!isCurrent(update)) return;
+    // 投影消费 reducer 的 normalized update；权威夹具仍需原始 wire 形态与事实顺序。
+    const value = sourceUpdate === undefined ? update : { update, [sourceUpdateKey]: sourceUpdate };
     const waiter = waiters.shift();
-    if (waiter === undefined) queue.push(update);
-    else finish(waiter, undefined, update);
+    if (waiter === undefined) queue.push(value);
+    else finish(waiter, undefined, value);
   };
   const fail = (error) => {
     const failure = failureError() ?? error;
@@ -111,17 +231,91 @@ export function createPublicationQueue({
     const failure = failureError();
     if (failure !== undefined) throw failure;
     while (queue.length > 0) {
-      const update = queue.shift();
+      const value = queue.shift();
+      const update = unwrap(value);
       if (isCurrent(update)) return update;
     }
     return new Promise((resolve, reject) => {
-      const waiter = { resolve, reject };
+      const waiter = { resolve: (value) => resolve(unwrap(value)), reject };
       waiter.timer = schedule(() => finish(waiter,
         new Error("Browser Worker 未发布已单步提交的协议更新")), timeoutMs);
       waiters.push(waiter);
     });
   };
   return { publish, take, fail };
+}
+
+export function createPublishedScenarioState({ createProtocolState, parseBaselineWorkingOrders, reduceEngineUpdate }) {
+  let current = null;
+  let civilDate = null;
+  let refreshNeeded = true;
+  const installBaseline = (value) => {
+    if (value === null || typeof value !== "object" || value.type !== "baseline") {
+      throw new Error("published scenario baseline 形状无效");
+    }
+    if (typeof value.generation !== "string" || !/^(0|[1-9][0-9]*)$/.test(value.generation)) {
+      throw new Error("published scenario baseline generation 无效");
+    }
+    // 先完成外部解析，再创建完整候选状态；任何失败都不触碰现有投影。
+    const playerWorkingOrders = parseBaselineWorkingOrders(value.workingOrders, value.snapshot.markets);
+    const next = {
+      ...createProtocolState(value.snapshot, value.generation, value.catalogResolver),
+      securities: value.securities,
+      publicPublicationIds: value.publicPublicationIds,
+      playerWorkingOrders,
+      playerOrdersReady: true,
+    };
+    current = next;
+    civilDate = value.civilDate;
+    refreshNeeded = false;
+  };
+  const applyUpdate = (generation, update) => {
+    if (current === null) throw new Error("published scenario 没有已安装的 baseline，不能应用协议更新");
+    if (current.cursor.generation !== generation) {
+      throw new Error(`published scenario generation 不匹配：当前 ${current.cursor.generation}，更新 ${generation}`);
+    }
+    const reduction = reduceEngineUpdate(current, generation, update);
+    if (reduction.kind === "exact-retry") return reduction.update;
+    if (reduction.kind !== "applied") throw new Error(`published scenario reducer 返回未知结果：${reduction.kind}`);
+    if (update !== null && typeof update === "object" && Object.hasOwn(update, "CivilUpdate")) {
+      const normalized = reduction.update;
+      if (normalized.kind !== "civil-update") throw new Error("published scenario CivilUpdate normalized 形状无效");
+      // envelope 已携带同游标切面；按真实 refresh 的 installBaseline 投影重建，避免额外 Worker 往返。
+      installBaseline({
+        type: "baseline",
+        generation,
+        snapshot: normalized.refresh.snapshot,
+        civilDate: normalized.update.civil_date,
+        catalogResolver: current.catalogResolver,
+        securities: normalized.refresh.securities,
+        publicPublicationIds: normalized.refresh.public_publication_ids,
+        workingOrders: [],
+      });
+    } else {
+      current = reduction.state;
+    }
+    return reduction.update;
+  };
+  return {
+    installBaseline,
+    applyUpdate,
+    invalidate() { refreshNeeded = true; },
+    refreshNeeded: () => refreshNeeded,
+    currentState: () => current,
+    async state(refreshBaseline) {
+      if (current === null || refreshNeeded) {
+        await refreshBaseline();
+        if (current === null) throw new Error("published scenario refresh 后仍没有已安装的 baseline");
+      }
+      return { ...current.snapshot, civilDate };
+    },
+  };
+}
+
+export function applyPublishedScenarioUpdate(publishedScenario, publications, update) {
+  const normalized = publishedScenario.applyUpdate(update.generation, update.update);
+  publications.publish(normalized, update.update);
+  return normalized;
 }
 
 let linuxClockTick;
@@ -141,12 +335,14 @@ async function nativeResources(serverPid) {
   return { cpuNs, memory: 1024 * rssKib };
 }
 
-async function native(base, serverPid, setup, { startupAt, warmupTicks, expectedGroups }) {
+async function native(base, serverPid, setup, { startupAt, window, expectedGroups }) {
+  const { warmupTicks, ticksPerDay } = window;
+  const scenarioWindow = window.measurementStartTick === undefined ? ticksPerDay : window;
   let socket;
   let token;
   let session;
   let generation;
-  let stockCatalog, metrics, rssTimer, rssSample, scenarioError;
+  let stockCatalog, metrics, rssTimer, rssSample, scenarioError, lastObservedTopology;
   async function request(route, body, method = body === undefined ? "GET" : "POST") {
     const headers = { accept: "application/json" };
     if (body !== undefined) headers["content-type"] = "application/json";
@@ -251,7 +447,7 @@ async function native(base, serverPid, setup, { startupAt, warmupTicks, expected
         return send("/api/save", { candidate: { seq, settledDate } });
       },
       async restore(slot) {
-        await observeTopology();
+        lastObservedTopology = await observeTopology();
         socket.close();
         await request("/api/load", { session_id: session, slot });
         const next = await request(`/api/market/context?session_id=${encodeURIComponent(session)}`);
@@ -272,7 +468,7 @@ async function native(base, serverPid, setup, { startupAt, warmupTicks, expected
         return record;
       };
       measurement = instrumentWindow(host, {
-        warmupTicks, measuredTicks: SCENARIO.ticksPerDay - warmupTicks, now,
+        ...window, now,
         async start() {
           start = await sample();
           rssTimer = setInterval(() => {
@@ -291,9 +487,13 @@ async function native(base, serverPid, setup, { startupAt, warmupTicks, expected
       metrics = { startupNs };
     }
     const observedAuthority = observeAuthorityPort(measurement?.host ?? host);
-    const results = await executeScenario(observedAuthority.host, expectedGroups);
+    const results = await executeScenario(observedAuthority.host, expectedGroups, scenarioWindow);
     if (measurement !== undefined) Object.assign(metrics, measurement.results());
-    const { groups, desks } = await observeTopology();
+    const { groups, desks } = await observeScenarioTopology({
+      multiday: window.measurementStartTick !== undefined,
+      lastObservedTopology,
+      observeTopology,
+    });
     return { ...results, authorityLifecycle: observedAuthority.evidence(), groups: groups.length, desks: desks.length, path: "server-http-ws", metrics };
   } catch (error) {
     scenarioError = error;
@@ -315,7 +515,9 @@ async function native(base, serverPid, setup, { startupAt, warmupTicks, expected
   }
 }
 
-async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser }) {
+async function browserWorker(page, setup, { window, expectedGroups, browser }) {
+  const { warmupTicks, ticksPerDay } = window;
+  const scenarioWindow = window.measurementStartTick === undefined ? ticksPerDay : window;
   let cdp;
   try {
     if (warmupTicks !== undefined) {
@@ -332,28 +534,36 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
       await page.exposeFunction("__libosMeasurementStart", async () => { start = await sample(); });
       await page.exposeFunction("__libosMeasurementEnd", async () => {
         const end = await sample();
-        assert.deepEqual([...start.keys()].sort(), [...end.keys()].sort(), "测量窗内 Chromium 进程有进出，无法完整归因 CPU");
-        let cpuSeconds = 0;
-        for (const [id, { type, cpuTime }] of end) {
-          const previous = start.get(id);
-          assert.ok(previous.type === type && cpuTime >= previous.cpuTime, "Chromium 进程 CPU 计数不可归因");
-          cpuSeconds += cpuTime - previous.cpuTime;
-        }
-        return { cpuNs: Math.round(cpuSeconds * 1e9) };
+        return summarizeChromiumProcessCpu(start, end);
       });
     }
-    return await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, warmupTicks, expectedGroups, publicationQueueSource }) => {
+    const outcome = await page.evaluate(async ({ setup, seed, fixtureModule, measurementModule, performanceWindow, scenarioWindow, expectedGroups, publicationQueueSource, diagnosticSource, publishedScenarioStateSource, publishedUpdateSource, browserErrorSerializerSource, browserScenarioRunnerSource, topologyObserverSource }) => {
+      const browserFailureFromError = (0, eval)("(" + browserErrorSerializerSource + ")");
+      const runBrowserScenario = (0, eval)("(" + browserScenarioRunnerSource + ")");
+      const observeScenarioTopology = (0, eval)("(" + topologyObserverSource + ")");
+      return await (async () => {
+      const { warmupTicks } = performanceWindow;
       if (!crossOriginIsolated || location.search !== "") throw new Error("真实 Worker 必须启用隔离且不携带 runtime override");
       const createPublicationQueue = (0, eval)("(" + publicationQueueSource + ")");
+      const measureScenarioDiagnostic = (0, eval)("(" + diagnosticSource + ")");
+      const createPublishedScenarioState = (0, eval)("(" + publishedScenarioStateSource + ")");
+      const applyPublishedScenarioUpdate = (0, eval)("(" + publishedUpdateSource + ")");
       const { demand, executeScenario, fixtureFacts, SCENARIO } = await import(fixtureModule);
       const { observeAuthorityPort } = await import(fixtureModule.replace("libos-product-scenario.mjs", "session-authority-happy-scenario.mjs"));
       const { createWorkerHost } = await import("/src/host/worker-host.ts");
       const { normalizeSerdeValue } = await import("/src/host/protocol/guards.ts");
+      const { createProtocolState } = await import("/src/host/protocol/types.ts");
+      const { reduceEngineUpdate } = await import("/src/host/protocol/reduce.ts");
+      const { parseBaselineWorkingOrders } = await import("/src/host/protocol/runtime-delta.ts");
+      const publishedScenario = createPublishedScenarioState({ createProtocolState, parseBaselineWorkingOrders, reduceEngineUpdate });
       let failure;
       let baseline;
       const spawnNames = new Set();
       let finalRelease;
-      const publicationDiagnostics = { stepRequestNs: [], publicationWaitNs: [], pollCount: 0 };
+      const publicationDiagnostics = {
+        stepRequestNs: [], publicationWaitNs: [], workerStepNs: [],
+        stateNs: [], submitNs: [], civilNs: [], pollCount: 0,
+      };
       const publications = createPublicationQueue({ getFailure: () => failure });
       const now = () => Math.round(performance.now() * 1e6);
       const { instrumentWindow } = warmupTicks === undefined ? {} : await import(measurementModule);
@@ -374,24 +584,29 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
           desks.join(",") === "rt-desk-0,rt-desk-1", "Browser 实际 Group/Desk 拓扑不符：" + [...spawnNames]);
         return { groups, desks };
       };
-      let result, metrics, groups, desks, scenarioError, authorityLifecycle;
-      try {
+      let result, metrics, groups, desks, authorityLifecycle, lastObservedTopology;
+      const outcome = await runBrowserScenario({
+        serializeError: browserFailureFromError,
+        async run() {
         await host.start((update) => {
-          if (update.type === "baseline") baseline = update;
-          else publications.publish(normalizeSerdeValue(update.update, "product-parity.WASM"));
+          if (update.type === "baseline") {
+            publishedScenario.installBaseline(update);
+            baseline = update;
+          } else {
+            // 先提交投影再发布，step()/civil() 从 queue 取到更新时 state() 已同步。
+            applyPublishedScenarioUpdate(publishedScenario, publications, update);
+          }
         }, (value) => { failure = value; publications.fail(); });
         await host.stop();
+        publishedScenario.invalidate();
         const take = () => publications.take();
         const scenarioHost = {
-          async state() {
-            await host.refreshBaseline();
-            demand(baseline, "Browser Worker 未安装权威快照");
-            return { ...baseline.snapshot, civilDate: baseline.civilDate };
-          },
-          submit: (intent) => host.submitIntent(intent),
+          state: () => measureScenarioDiagnostic(now, publicationDiagnostics, "stateNs",
+            () => publishedScenario.state(() => host.refreshBaseline())),
+          submit: (intent) => measureScenarioDiagnostic(now, publicationDiagnostics, "submitNs", () => host.submitIntent(intent)),
           async step() {
             const requestedAt = now();
-            const tick = await host.stepOnceForE2E();
+            const tick = await host.stepOnceForE2E((workerStepNs) => { publicationDiagnostics.workerStepNs.push(workerStepNs); });
             const stepRequestNs = now() - requestedAt;
             const waitingAt = now();
             const update = await take();
@@ -400,14 +615,18 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
             demand(fixtureFacts(update).tick === tick, "Browser Worker 单步与发布游标不一致");
             return update;
           },
-          async civil() { await host.endCivilDay(); return take(); },
+          civil: () => measureScenarioDiagnostic(now, publicationDiagnostics, "civilNs", async () => {
+            await host.endCivilDay();
+            return take();
+          }),
           async save(candidate) { return normalizeSerdeValue(await host.save(candidate), "product-parity.save"); },
           async restore(slot) {
-            observeTopology();
+            lastObservedTopology = observeTopology();
             spawnNames.clear();
             const previous = baseline?.generation;
             await host.load(slot);
             demand(baseline && baseline.generation !== previous, "Browser 读档没有切换世代");
+            publishedScenario.invalidate();
           },
         };
         let measurement;
@@ -415,30 +634,29 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
           await scenarioHost.state();
           metrics = { startupNs: now() - startupAt };
           measurement = instrumentWindow(scenarioHost, {
-            warmupTicks, measuredTicks: SCENARIO.ticksPerDay - warmupTicks, now,
+            ...performanceWindow, now,
             start: window.__libosMeasurementStart, end: window.__libosMeasurementEnd,
           });
         }
         const observedAuthority = observeAuthorityPort(measurement?.host ?? scenarioHost);
-        result = await executeScenario(observedAuthority.host, expectedGroups);
+        result = await executeScenario(observedAuthority.host, expectedGroups, scenarioWindow);
         authorityLifecycle = observedAuthority.evidence();
         if (measurement !== undefined) Object.assign(metrics, measurement.results());
-        ({ groups, desks } = observeTopology());
-      } catch (error) {
-        scenarioError = error;
-        throw error;
-      } finally {
-        const shutdownAt = now();
-        try {
+        ({ groups, desks } = await observeScenarioTopology({
+          multiday: performanceWindow.measurementStartTick !== undefined,
+          lastObservedTopology,
+          observeTopology,
+        }));
+        return { result, metrics, groups, desks, authorityLifecycle };
+        },
+        async cleanup() {
+          const shutdownAt = now();
           await host.dispose();
           if (metrics !== undefined) metrics.shutdownNs = now() - shutdownAt;
-        } catch (cleanupError) {
-          if (scenarioError !== undefined) throw new Error("Browser 对照和 Worker 回收均失败", {
-            cause: new AggregateError([scenarioError, cleanupError]),
-          });
-          throw cleanupError;
-        }
-      }
+        },
+      });
+      if (!outcome.ok) return outcome;
+      ({ result, metrics, groups, desks, authorityLifecycle } = outcome.value);
       if (metrics !== undefined) {
         demand(finalRelease?.kind === "released" && Number.isSafeInteger(finalRelease.finalBytes) &&
           finalRelease.finalBytes > 0 && finalRelease.finalBytes % 65536 === 0,
@@ -448,20 +666,33 @@ async function browserWorker(page, setup, { warmupTicks, expectedGroups, browser
       publicationDiagnostics.pollCount = 0;
       return { ...result, authorityLifecycle, groups: groups.length, desks: desks.length,
         path: "browser-worker-shared-wasm", metrics, publicationDiagnostics };
+      })().catch((error) => browserFailureFromError(error));
     }, {
       setup, seed: SCENARIO.seed, fixtureModule: "/@fs" + fixture,
-      measurementModule: "/@fs" + measurementModule, warmupTicks, expectedGroups,
+      measurementModule: "/@fs" + measurementModule,
+      performanceWindow: browserWindowParameters(window), scenarioWindow, expectedGroups,
       publicationQueueSource: createPublicationQueue.toString(),
+      diagnosticSource: measureScenarioDiagnostic.toString(),
+      publishedScenarioStateSource: createPublishedScenarioState.toString(),
+      publishedUpdateSource: applyPublishedScenarioUpdate.toString(),
+      browserErrorSerializerSource: browserFailureFromError.toString(),
+      browserScenarioRunnerSource: runBrowserScenario.toString(),
+      topologyObserverSource: observeScenarioTopology.toString(),
     });
+    return browserOutcomeValue(outcome);
   } finally {
     await cdp?.detach();
   }
 }
 
 export async function runLibosProductExperiment({
-  sourceRoot = root, serverBin, mode = "parity", browserExecutable, warmupTicks,
-  expectedGroups = 1, contract = "strict-diagnostic",
+  sourceRoot = root, serverBin, mode = "parity", browserExecutable, warmupTicks, window,
+  ticksPerDay = SCENARIO.ticksPerDay, expectedGroups = 1, contract = "strict-diagnostic",
 }) {
+  const performanceWindow = window === undefined
+    ? resolvePerformanceWindow(ticksPerDay, warmupTicks)
+    : resolvePerformanceWindow(window);
+  const resolvedTicksPerDay = performanceWindow.ticksPerDay;
   assert.ok(["parity", "native", "browser"].includes(mode), "未识别的 LibOS 产品验收类型");
   assert.ok(["strict-diagnostic", "free-restart", "fixed-accepted-facts"].includes(contract), "未识别的 LibOS 验收契约");
   if (contract === "fixed-accepted-facts") {
@@ -518,7 +749,7 @@ export async function runLibosProductExperiment({
     const defaults = launchBrowser
       ? await page.evaluate(async () => (await import("/src/config/defaults.ts")).DEFAULT_SETUP)
       : (await vite.ssrLoadModule("/src/config/defaults.ts")).DEFAULT_SETUP;
-    const setup = makeSetup(defaults);
+    const setup = makeSetup(defaults, resolvedTicksPerDay);
     let address, startupAt;
     if (launchNative) {
       const database = path.join(work, "market.sqlite");
@@ -543,7 +774,7 @@ export async function runLibosProductExperiment({
         return log.replace(/\x1b\[[0-9;]*m/g, "").match(/HTTP\/WS service starting[^\n]*?(127\.0\.0\.1:[1-9]\d*)/)?.[1];
       }, "临时 Native Server 启动");
     }
-    const options = { startupAt, warmupTicks, expectedGroups, browser };
+    const options = { startupAt, window: performanceWindow, expectedGroups, browser };
     const outcomes = await Promise.allSettled([
       ...(launchNative ? [native("http://" + address, child.pid, setup, options)] : []),
       ...(launchBrowser ? [browserWorker(page, setup, options)] : []),
@@ -551,10 +782,17 @@ export async function runLibosProductExperiment({
     const failures = outcomes.filter((result) => result.status === "rejected").map((result) => result.reason);
     if (failures.length > 0) throw new AggregateError(failures, "LibOS 产品验收未完成");
     const witnesses = outcomes.map((result) => result.value);
-    const fixtureSha256 = hash(canonicalJson({ scenario: SCENARIO, setup, sourceSha256: hash(await readFile(fixture)) }));
+    const fixtureSha256 = productFixtureSha256({
+      setup, sourceSha256: hash(await readFile(fixture)),
+      ...(window === undefined ? { ticksPerDay: resolvedTicksPerDay } : { window: performanceWindow }),
+    });
     for (const witness of witnesses) {
       assert.equal(canonicalJson(witness.checkpoint), canonicalJson(witness.restoredCheckpoint),
         witness.path + " 已提交日终档恢复导出后不一致");
+      if (witness.measuredCheckpoint !== undefined) {
+        assert.equal(canonicalJson(witness.measuredCheckpoint), canonicalJson(witness.measuredRestoredCheckpoint),
+          witness.path + " 最终测量日终档恢复导出后不一致");
+      }
       freeRestartContract(witness);
       if (contract === "strict-diagnostic") {
         // 保留旧的字节诊断，不把自由调度命中误称作固定受理事实重放。
@@ -575,6 +813,10 @@ export async function runLibosProductExperiment({
       if (contract === "strict-diagnostic") {
         for (const key of ["trace", "inputs", "checkpoint"]) {
           assert.equal(canonicalJson(nativeWitness[key]), canonicalJson(wasmWitness[key]), "Native / WASM 权威 " + key + " 不一致");
+        }
+        if (nativeWitness.measuredCheckpoint !== undefined) {
+          assert.equal(canonicalJson(nativeWitness.measuredCheckpoint), canonicalJson(wasmWitness.measuredCheckpoint),
+            "Native / WASM 最终测量日终档不一致");
         }
       }
       const summarize = ({ path, groups, desks, lastTick, lastSeq, playerTradeCount, npcTradeCount, npcGroupActivity }) =>

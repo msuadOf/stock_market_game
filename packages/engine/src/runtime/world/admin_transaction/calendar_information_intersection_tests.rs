@@ -228,7 +228,7 @@ fn mixed_committed_clock_information_includes_closed_issuer_and_all_live_empty_l
         point.as_of_anchors[&StockId(1)],
         InformationTradingAnchor::TradingDay { ordinal: 1 }
     );
-    let before_market = world.public_views.clone();
+    let before_market = (*world.public_views).clone();
     let before_tick = world.global.committed_tick;
     let groups = world
         .with_information_transaction(Vec::new(), payload.clone(), |candidate| {
@@ -236,7 +236,7 @@ fn mixed_committed_clock_information_includes_closed_issuer_and_all_live_empty_l
         })
         .unwrap();
     assert_all_live(&groups, &payload);
-    assert_eq!(world.public_views, before_market);
+    assert_eq!(world.public_views(), before_market);
     assert_eq!(world.global.committed_tick, before_tick);
     world.shutdown().unwrap();
 }
@@ -268,7 +268,7 @@ fn all_closed_static_information_runs_without_market_tick_and_keeps_all_live_gro
         point.as_of_anchors[&StockId(1)],
         InformationTradingAnchor::DayBefore { ordinal: 0 }
     );
-    let before_market = world.public_views.clone();
+    let before_market = (*world.public_views).clone();
     let before_accounts = world.snapshot_accounts().unwrap();
     let groups = world
         .with_information_transaction(Vec::new(), payload.clone(), |candidate| {
@@ -276,7 +276,7 @@ fn all_closed_static_information_runs_without_market_tick_and_keeps_all_live_gro
         })
         .unwrap();
     assert_all_live(&groups, &payload);
-    assert_eq!(world.public_views, before_market);
+    assert_eq!(world.public_views(), before_market);
     assert_eq!(world.snapshot_accounts().unwrap(), before_accounts);
     assert_eq!(world.global.committed_tick, 100);
     assert!(world.report_log.is_empty());
@@ -293,7 +293,7 @@ fn mixed_last_group_info_rejection_aborts_only_new_overlay_and_preserves_committ
         101,
     );
     let before_source = world.mirror_source();
-    let before_market = world.public_views.clone();
+    let before_market = (*world.public_views).clone();
     let before_accounts = world.snapshot_accounts().unwrap();
     let before_personal = world.collect_personal_full().unwrap();
     world.group_txs[2]
@@ -324,7 +324,7 @@ fn mixed_last_group_info_rejection_aborts_only_new_overlay_and_preserves_committ
     assert!(world.dead_reason.is_none());
     assert_eq!(world.global.committed_tick, 101);
     assert_eq!(world.mirror_source(), before_source);
-    assert_eq!(world.public_views, before_market);
+    assert_eq!(world.public_views(), before_market);
     assert_eq!(world.snapshot_accounts().unwrap(), before_accounts);
     // 只读真实组回执；坏owner所在group2不参与此等值断言，也不假设它被回滚。
     let source = world.mirror_source();
@@ -391,7 +391,7 @@ fn mixed_pending_admin_rejects_real_start_and_keeps_previous_market_baseline() {
     let mut world = world(false);
     world.run_ticks(1).unwrap();
     let source = world.mirror_source();
-    let public = world.public_views.clone();
+    let public = (*world.public_views).clone();
     let accounts = world.snapshot_accounts().unwrap();
     let id = crate::runtime::protocol::AdminTransactionId(99);
     world.group_txs[0]
@@ -427,7 +427,7 @@ fn mixed_pending_admin_rejects_real_start_and_keeps_previous_market_baseline() {
         world.dead_finals);
     assert_eq!(world.global.committed_tick, 101);
     assert_eq!(world.mirror_source(), source);
-    assert_eq!(world.public_views, public);
+    assert_eq!(world.public_views(), public);
     assert!(world.handles.is_empty(), "fatal必须回收真实workers");
     let finals = world
         .dead_finals
@@ -458,7 +458,7 @@ fn mixed_pending_admin_rejects_real_completed_market_tick_day_end_without_publis
         crate::session::exchange_calendar_model::SharedDayProgress::TradingCompleted
     ));
     let source = world.mirror_source();
-    let public = world.public_views.clone();
+    let public = (*world.public_views).clone();
     let published = world.publication.load();
     let accounts = world.snapshot_accounts().unwrap();
     let books = world.collect_plans().unwrap();
@@ -569,7 +569,7 @@ fn mixed_pending_admin_rejects_real_completed_market_tick_day_end_without_publis
     assert!(world.dead_reason.is_some());
     assert_eq!(world.global.committed_tick, 200);
     assert_eq!(world.mirror_source(), source);
-    assert_eq!(world.public_views, public);
+    assert_eq!(world.public_views(), public);
     assert!(std::sync::Arc::ptr_eq(
         &world.publication.load(),
         &published
@@ -640,7 +640,7 @@ fn mixed_pending_start_fatal_cleanup_fences_real_producers_before_desk_abort() {
     let mut world = world_with_scripts(false, scripts);
     world.run_ticks(1).unwrap();
     let source = world.mirror_source();
-    let public = world.public_views.clone();
+    let public = (*world.public_views).clone();
     let publication = world.publication.load();
     let accounts = world.snapshot_accounts().unwrap();
     let plans = world.collect_plans().unwrap();
@@ -830,7 +830,7 @@ fn mixed_pending_start_fatal_cleanup_fences_real_producers_before_desk_abort() {
     assert!(world.handles.is_empty());
     assert_eq!(world.global.committed_tick, 101);
     assert_eq!(world.mirror_source(), source);
-    assert_eq!(world.public_views, public);
+    assert_eq!(world.public_views(), public);
     assert!(
         std::sync::Arc::ptr_eq(&publication, &world.publication.load()),
         "失败拍不得发布新版本"
@@ -986,7 +986,7 @@ fn two_real_pending_admin_groups_fail_start_without_losing_primary_or_secondary_
     world.run_ticks(1).unwrap();
     let source = world.mirror_source();
     let publication = world.publication.load();
-    let public = world.public_views.clone();
+    let public = (*world.public_views).clone();
     let accounts = world.snapshot_accounts().unwrap();
     let plans = world.collect_plans().unwrap();
     let committed_calendar = world.committed_calendar_tick().unwrap().unwrap();
@@ -1061,7 +1061,7 @@ fn two_real_pending_admin_groups_fail_start_without_losing_primary_or_secondary_
     assert!(world.dead_reason.is_some());
     assert_eq!(world.global.committed_tick, 101);
     assert_eq!(world.mirror_source(), source);
-    assert_eq!(world.public_views, public);
+    assert_eq!(world.public_views(), public);
     assert!(
         Arc::ptr_eq(&publication, &world.publication.load()),
         "失败拍不得发布新版本"

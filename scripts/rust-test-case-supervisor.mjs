@@ -117,6 +117,7 @@ export async function removeExportRootWithinDeadline({ root, deadline, run = run
       args: ["--input-type=module", "-e", EXPORT_CLEANUP_SCRIPT, root],
       timeoutMs,
       cleanupReserveMs: Math.max(1, Math.min(100, timeoutMs - 1)),
+      processTreePolicy: "direct",
     }));
     await withinDeadline(pending, deadline, `export cleanup for ${root}`, now);
   } catch (error) {

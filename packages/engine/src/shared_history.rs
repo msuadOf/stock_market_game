@@ -131,6 +131,37 @@ impl<T> AppendOnlyHistory<T> {
     }
 }
 
+impl<T: Clone> AppendOnlyHistory<Arc<T>> {
+    /// 按 oldest→newest 消费；唯一 Arc 移动 T，共享 Arc 才复制 T。
+    pub(crate) fn into_arc_values(mut self) -> Vec<T> {
+        let mut chunks = Vec::new();
+        let mut tail = self.tail.take();
+        while let Some(chunk) = tail {
+            // 先保存 previous 再允许当前 chunk drop，禁止递归释放。
+            tail = chunk.previous.clone();
+            chunks.push(chunk);
+        }
+        let mut values = Vec::with_capacity(self.len);
+        for chunk in chunks.into_iter().rev() {
+            match Arc::try_unwrap(chunk) {
+                Ok(mut owned) => {
+                    owned.previous = None;
+                    for value in owned.values {
+                        match Arc::try_unwrap(value) {
+                            Ok(value) => values.push(value),
+                            Err(shared) => values.push((*shared).clone()),
+                        }
+                    }
+                }
+                Err(shared) => {
+                    values.extend(shared.values.iter().map(|value| (**value).clone()));
+                }
+            }
+        }
+        values
+    }
+}
+
 impl<T: Clone> AppendOnlyHistory<T> {
     pub fn push(&mut self, value: T) {
         if let Some(tail) = self.tail.as_mut() {
@@ -164,6 +195,7 @@ impl<T: Clone> AppendOnlyHistory<T> {
         self.len += 1;
     }
 
+    /// 按 oldest→newest 消费历史；唯一 chunk 移动值，共享 chunk 才逐项复制。
     /// 弹出最后一个值（同事务回退用）。COW：只复制当前尾 chunk（有界），
     /// 更早 chunk 与旧快照继续共享；空历史返回 `None`。
     pub fn pop(&mut self) -> Option<T> {
@@ -310,6 +342,60 @@ impl<'de, T: Deserialize<'de> + Clone> Deserialize<'de> for AppendOnlyHistory<T>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn into_arc_values_handles_empty_unique_and_chunk_boundaries_in_order() {
+        for len in [0, 1, 32, 33, 65] {
+            let mut history = AppendOnlyHistory::default();
+            for value in 0..len {
+                history.push(Arc::new(value));
+            }
+            assert_eq!(history.into_arc_values(), (0..len).collect::<Vec<_>>());
+        }
+    }
+
+    #[test]
+    fn into_arc_values_clones_shared_chunks_but_moves_unique_suffix() {
+        let mut history = AppendOnlyHistory::default();
+        for value in 0..33_u32 {
+            history.push(Arc::new(value));
+        }
+        let snapshot = history.clone();
+        assert_eq!(history.into_arc_values(), (0..33).collect::<Vec<_>>());
+        assert_eq!(snapshot.into_arc_values(), (0..33).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn into_arc_values_handles_shared_arcs_inside_a_unique_chunk() {
+        let shared = Arc::new(7_u32);
+        let mut history = AppendOnlyHistory::default();
+        for _ in 0..32 {
+            history.push(shared.clone());
+        }
+        let snapshot = history.clone();
+        history.push(shared.clone());
+        let values = history.into_arc_values();
+        assert_eq!(values.len(), 33);
+        assert!(values.iter().all(|value| *value == 7));
+        assert_eq!(snapshot.len(), 32);
+        assert_eq!(Arc::strong_count(&shared), 33);
+        drop(values);
+        assert_eq!(Arc::strong_count(&shared), 33);
+        drop(snapshot);
+        assert_eq!(Arc::strong_count(&shared), 1);
+    }
+
+    #[test]
+    fn into_arc_values_does_not_recurse_when_releasing_a_long_chain() {
+        let mut history = AppendOnlyHistory::default();
+        for value in 0..327_680_u32 {
+            history.push(Arc::new(value));
+        }
+        let values = history.into_arc_values();
+        assert_eq!(values.len(), 327_680);
+        assert_eq!(values[0], 0);
+        assert_eq!(values[327_679], 327_679);
+    }
 
     #[test]
     fn releasing_a_long_shared_history_does_not_recurse_through_chunks() {

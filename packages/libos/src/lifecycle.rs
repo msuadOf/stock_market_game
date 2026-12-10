@@ -180,13 +180,18 @@ mod tests {
         let (first, first_rx) = channel();
         let (second, _second_rx) = channel();
         FIRST.with(|receiver| receiver.replace(Some(first_rx)));
-        let mut wake = ShutdownWake::for_workers(&[first], &[second], || (), || {
-            FIRST.with(|receiver| {
-                let receiver = receiver.borrow_mut().take().unwrap();
-                assert_eq!(receiver.try_recv(), Ok(()));
-                assert_eq!(receiver.try_recv(), Err(TryRecvError::Disconnected));
-            });
-        });
+        let mut wake = ShutdownWake::for_workers(
+            &[first],
+            &[second],
+            || (),
+            || {
+                FIRST.with(|receiver| {
+                    let receiver = receiver.borrow_mut().take().unwrap();
+                    assert_eq!(receiver.try_recv(), Ok(()));
+                    assert_eq!(receiver.try_recv(), Err(TryRecvError::Disconnected));
+                });
+            },
+        );
         wake.signal(&AtomicBool::new(false));
     }
 

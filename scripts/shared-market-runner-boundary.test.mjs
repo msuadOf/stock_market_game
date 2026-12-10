@@ -14,7 +14,7 @@ it("三端完整自动与手动决策归 Authority，端点不得复制错误分
   for (const path of hosts) {
     const source = code(await read(path));
     assert.match(source, /authority::drive\s*\(/, path);
-    assert.match(source, /authority::manual_tick\s*\(/, path);
+    assert.match(source, /authority::manual_tick(?:_without_update)?\s*\(/, path);
     assert.match(source, /authority::manual_civil\s*\(/, path);
     assert.doesNotMatch(source, /\b(?:CycleError|ManualCivilError)::|\bManualStepError::Step\b/, path);
     assert.doesNotMatch(source, /\b(?:apply_cycle_pacing|apply_authority_failure)\s*\(/, path);
@@ -170,6 +170,23 @@ it("原始推进 ABI 不得绕过已启用的产品 authority", { timeout: 10000
     const next = source.indexOf("#[wasm_bindgen]", start + 1);
     assert.match(source.slice(start, next < 0 ? undefined : next), /require_compatibility_entry\s*\(/, name);
   }
+});
+
+it("产品 runtime flush 只经共享 authority 新入口，旧兼容 ABI 保留守卫", { timeout: 10000 }, async () => {
+  const runner = await read("apps/web-wasm/src/market_runner.rs");
+  assert.match(runner, /pub fn market_runner_flush_runtime_sync\(/);
+  assert.match(runner, /authority::manual_flush\(/);
+  const compatibilityGuard = runner.match(/pub\(super\) fn require_compatibility_entry\([\s\S]*?^\s{4}\}/m)?.[0];
+  assert.ok(compatibilityGuard, "活动 Drive 旧 ABI 拒绝守卫不得删除");
+  assert.match(compatibilityGuard, /drives\.borrow\(\)\.contains_key\(&handle\)/);
+  assert.match(compatibilityGuard, /Err\("活动市场必须通过共享 authority 命令入口/);
+  const legacyEntry = code(await read("apps/web-wasm/src/lib.rs")).match(/pub fn flush_runtime_sync\([\s\S]*?require_compatibility_entry\s*\(/)?.[0];
+  assert.ok(legacyEntry, "旧 flush_runtime_sync 必须经过活动 Drive 守卫");
+  const worker = await read("apps/web/src/host/wasm-worker.ts");
+  const productFlush = worker.match(/case\s+["']flushRuntimeSync["']:\s*\{([\s\S]*?)^\s{8}\}/m)?.[1];
+  assert.ok(productFlush, "缺少产品 flushRuntimeSync case");
+  assert.match(productFlush, /marketBindings\(wasm\)\.market_runner_flush_runtime_sync\(session\)/);
+  assert.doesNotMatch(productFlush, /\bflush_runtime_sync\b|\bauthorityFlushProbe\b/);
 });
 
 it("产品故障hook只在host-parity与debug共同启用，默认分发不暴露", { timeout: 10000 }, async () => {

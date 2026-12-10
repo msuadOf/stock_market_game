@@ -19,7 +19,7 @@ pub(crate) fn fail_next_spawn_with_cleanup_error_for_test(count: usize) {
 
 pub(super) fn fail_worker_for_test(
     groups: &[Sender<GroupIn>],
-    up: &Receiver<UpMsg>,
+    up: &libos::wait::coordinator::CoordinatorReceiver<UpMsg>,
     watchdog: &WatchdogConfig,
 ) {
     groups[0]

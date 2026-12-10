@@ -541,7 +541,7 @@ impl World {
         let next_public_views = if prepared_desks.is_empty() {
             None
         } else {
-            let mut views = self.public_views.clone();
+            let mut views = (*self.public_views).clone();
             for desk in &prepared_desks {
                 views[usize::from(desk.request.stock)] = desk.view.clone();
             }
@@ -566,7 +566,7 @@ impl World {
         }
         // 公开快照在首 Commit 前构造，成功尾只移动。
         if let Some(views) = next_public_views {
-            self.public_views = views;
+            self.public_views = Arc::new(views);
         }
         self.non_tick_revision = next_revision;
         self.pending_mirror_domains = captured;
@@ -2238,7 +2238,7 @@ mod tests {
                         tick: 2,
                         civil_date: w.civil_date,
                         market_minute: 0,
-                        stocks: Arc::new(w.public_views.clone()),
+                        stocks: Arc::clone(&w.public_views),
                     }),
                 },
                 1 => GroupIn::Continue { tick: 1, round: 1 },
@@ -2311,12 +2311,12 @@ mod tests {
         w.run_day_end_public().unwrap();
         w.admin_send_fault_for_test = Some((AdminPhase::Prepare, 1));
         assert!(w.with_admin_transaction(credit(), |_| Ok(())).is_err());
-        let views = w.public_views.clone();
+        let views = (*w.public_views).clone();
         let published = w.publication.load();
         assert!(
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.abort_day_end())).is_ok()
         );
-        assert_eq!(w.public_views, views);
+        assert_eq!(w.public_views(), views);
         assert!(Arc::ptr_eq(&published, &w.publication.load()));
         assert!(w.handles.is_empty());
     }
@@ -2329,7 +2329,7 @@ mod tests {
                     .expect("显式 raw Calendar 政策合法"),
             )
             .unwrap();
-            let (tx, rx) = channel();
+            let (tx, rx) = coordinator_channel();
             tx.send(UpMsg::AdminReceipt {
                 id: AdminTransactionId(1),
                 group: 0,

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 
-for (const scenario of ["valid", "missing", "bad-provenance", "wrong-package", "missing-runtime", "obsolete-world-abi", "current-world-abi", "false-missing-abi", "false-with-abi"] as const) {
+for (const scenario of ["valid", "valid-build-config", "invalid-build-config", "invalid-build-config-no-opt", "invalid-build-config-extra", "missing", "bad-provenance", "wrong-package", "missing-runtime", "obsolete-world-abi", "current-world-abi", "false-missing-abi", "false-with-abi"] as const) {
   test(`正式 restore metadata source ${scenario} 必须真实核字节与身份后才安装 owner source`, { timeout: 10000 }, async () => {
     const installs: { key: object; source: { forArchive(): unknown } }[] = [];
     const key = Symbol.for(`restore-metadata-source-${scenario}`);
@@ -18,7 +18,12 @@ for (const scenario of ["valid", "missing", "bad-provenance", "wrong-package", "
         return next(url, context);
       },
     });
-    const provenance = { kind: "wasm-build-provenance", sourceSha256: "c".repeat(64), wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), profile: "release", toolchain: "fixture-pin" };
+    const buildConfig = scenario === "valid-build-config" ? { panic: "abort", wasmPackNoOpt: "1" }
+      : scenario === "invalid-build-config" ? { panic: "other", wasmPackNoOpt: null }
+        : scenario === "invalid-build-config-no-opt" ? { panic: "unwind", wasmPackNoOpt: 1 }
+          : scenario === "invalid-build-config-extra" ? { panic: "unwind", wasmPackNoOpt: null, extra: true }
+            : { panic: "unwind", wasmPackNoOpt: null };
+    const provenance = { kind: "wasm-build-provenance", sourceSha256: "c".repeat(64), wasmSha256: "a".repeat(64), glueSha256: "b".repeat(64), profile: "release", toolchain: "fixture-pin", buildConfig };
     const provenanceText = JSON.stringify(scenario === "wrong-package" ? { ...provenance, sourceSha256: "e".repeat(64) } : provenance, null, 2) + "\n";
     const bytes = new TextEncoder().encode(provenanceText);
     const manifestHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -39,7 +44,7 @@ for (const scenario of ["valid", "missing", "bad-provenance", "wrong-package", "
       const { prepareDocumentWasmRestoreCapability } = await import(`./wasm-restore-capability-source.ts?test=${scenario}`);
       const documentKey = {};
       const pending = prepareDocumentWasmRestoreCapability(documentKey, { baseUrl: "/game/", fetch: read as typeof fetch, ...(world || scenario === "missing-runtime" ? { runtimeOverride: true } : scenario === "false-missing-abi" || scenario === "false-with-abi" ? { runtimeOverride: false } : {}) });
-      if (scenario === "valid" || scenario === "current-world-abi" || scenario === "false-with-abi") {
+      if (scenario === "valid" || scenario === "valid-build-config" || scenario === "current-world-abi" || scenario === "false-with-abi") {
         await pending;
         await prepareDocumentWasmRestoreCapability(documentKey, { baseUrl: "/game/", fetch: read as typeof fetch });
         assert.equal(installs.length, 1); assert.equal(installs[0].key, documentKey); assert.deepEqual(installs[0].source.forArchive(), capability);

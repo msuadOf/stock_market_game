@@ -103,7 +103,7 @@ function marketBindings(wasm: typeof import("../../wasm-pkg/web_wasm.js")): Mark
   for (const name of [
     "market_runner_enable", "market_runner_set_running", "market_runner_set_speed",
     "market_runner_set_pause", "market_runner_speed_metrics", "market_runner_turn", "market_runner_step_once",
-    "market_runner_end_civil", "market_runner_observer_baseline",
+    "market_runner_end_civil", "market_runner_observer_baseline", "market_runner_flush_runtime_sync",
     "market_runner_control_signal", "market_runner_command_consumed",
   ] as const) if (typeof checked[name] !== "function") throw new Error(`WASM 缺少市场调度 ABI ${name}`);
   return checked as MarketBindings;
@@ -125,28 +125,34 @@ function attachCheckpoint(): Promise<void> | undefined {
   });
 }
 
-function marketBaseline(snapshotOverride?: unknown) {
+function marketBaselineEnvelope(value: unknown, snapshotOverride?: unknown) {
   const [handle, wasm] = slot.requireHandle();
   const bindings = marketBindings(wasm);
-  const value = requireRecord(bindings.market_runner_observer_baseline(handle), "Rust 市场观察基线");
-  if (typeof value.publicationOrdinal !== "string" || !/^(0|[1-9][0-9]*)$/.test(value.publicationOrdinal)) {
+  const baseline = requireRecord(value, "Rust 市场观察基线");
+  if (typeof baseline.publicationOrdinal !== "string" || !/^(0|[1-9][0-9]*)$/.test(baseline.publicationOrdinal)) {
     throw new Error("观察基线发布序号无效");
   }
-  if (typeof value.civilDate !== "string" && value.civilDate !== null) throw new Error("观察基线自然日无效");
+  if (typeof baseline.civilDate !== "string" && baseline.civilDate !== null) throw new Error("观察基线自然日无效");
   const controlAddress = bindings.market_runner_control_signal(handle);
   if (!Number.isInteger(controlAddress) || controlAddress <= 0 || controlAddress % 4 !== 0) {
     throw new Error("共享控制通知地址无效");
   }
   return {
-    publisherToken: handle, publicationOrdinal: value.publicationOrdinal, controlAddress,
-    snapshot: snapshotOverride === undefined ? value.snapshot : snapshotOverride,
-    workingOrders: value.workingOrders,
-    ...(Object.hasOwn(value, "failure") ? { failure: value.failure } : {}),
-    ...(Object.hasOwn(value, "latestCheckpoint") ? { latestCheckpoint: value.latestCheckpoint } : {}),
-    stockCatalog: value.stockCatalog,
-    companyCatalog: value.companyCatalog,
-    civilDate: value.civilDate,
+    publisherToken: handle, publicationOrdinal: baseline.publicationOrdinal, controlAddress,
+    snapshot: snapshotOverride === undefined ? baseline.snapshot : snapshotOverride,
+    workingOrders: baseline.workingOrders,
+    ...(Object.hasOwn(baseline, "failure") ? { failure: baseline.failure } : {}),
+    ...(Object.hasOwn(baseline, "latestCheckpoint") ? { latestCheckpoint: baseline.latestCheckpoint } : {}),
+    stockCatalog: baseline.stockCatalog,
+    companyCatalog: baseline.companyCatalog,
+    civilDate: baseline.civilDate,
   };
+}
+
+function marketBaseline(snapshotOverride?: unknown) {
+  const [handle, wasm] = slot.requireHandle();
+  const bindings = marketBindings(wasm);
+  return marketBaselineEnvelope(bindings.market_runner_observer_baseline(handle), snapshotOverride);
 }
 const engineInitializer = createFacadeEngineInitializer({
   ownsIncomingArchive: true,
@@ -687,11 +693,13 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
         case "stepOnce": {
           if (!E2E_STEP_ENABLED) throw new Error("Worker 受控单步只允许在 E2E 构建中调用");
           const requestedGeneration = slot.requireGeneration(message.generation);
+          const stepStartedAt = performance.now();
           loop.stepOnce();
+          const workerStepNs = Math.max(0, Math.round((performance.now() - stepStartedAt) * 1e6));
           const [session, wasm] = slot.requireHandle();
           const committedTick = wasm.tick(session);
           if (committedTick > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("Worker 单步 tick 超出安全整数范围");
-          ctx.postMessage({ type: "stepped", requestId: message.requestId, generation: requestedGeneration, tick: Number(committedTick) });
+          ctx.postMessage({ type: "stepped", requestId: message.requestId, generation: requestedGeneration, tick: Number(committedTick), workerStepNs });
           return;
         }
         case "setSpeed": {
@@ -759,10 +767,8 @@ function handleBusinessMessage(event: MessageEvent<WorkerMessage>): void {
           if (!Number.isSafeInteger(message.requestId) || Number(message.requestId) < 1) throw new Error("Worker runtime 刷新 requestId 必须是正安全整数");
           exact({ ...message }, ["type", "requestId", "generation"], "Worker runtime 刷新");
           const [session, wasm] = slot.requireHandle();
-          const flush = transportExtensions(wasm).flush_runtime_sync;
-          if (typeof flush !== "function") throw new Error("WASM 缺少 flush_runtime_sync，请重新构建 bindings");
-          const snapshot = flush(session);
-          ctx.postMessage({ type: "runtimeSyncFlushed", requestId: message.requestId, generation: requestedGeneration, ...marketBaseline(snapshot) });
+          const baseline = marketBaselineEnvelope(marketBindings(wasm).market_runner_flush_runtime_sync(session));
+          ctx.postMessage({ type: "runtimeSyncFlushed", requestId: message.requestId, generation: requestedGeneration, ...baseline });
           return;
         }
         case "recoverPublisher":

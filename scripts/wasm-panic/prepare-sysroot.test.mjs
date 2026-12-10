@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -34,20 +34,43 @@ test("只修改新 sysroot 中固定哈希的 std 副本", { timeout: 10000 }, a
     const originalFile = path.join(stdDir, "panicking.rs");
     await writeFile(originalFile, source);
     const hash = createHash("sha256").update(source).digest("hex");
-    const treeHash = await hashSourceTree(path.join(original, "src/rust/library"));
     const target = path.join(root, "output");
-    await prepareSysroot(path.join(root, "input"), target, hash, "x86_64-unknown-linux-gnu", treeHash);
+    await prepareSysroot(path.join(root, "input"), target, hash, "x86_64-unknown-linux-gnu");
     assert.equal(await readFile(originalFile, "utf8"), source);
     const patched = await readFile(path.join(target, "lib/rustlib/src/rust/library/std/src/panicking.rs"), "utf8");
     assert.match(patched, /wasm_tombstone_early/);
     assert.match(patched, /#\[cfg\(panic = "abort"\)\]\s*fn as_str/);
     assert.match(patched, /downcast_ref::<String>\(\)\.map\(String::as_str\)/);
-    await assert.rejects(prepareSysroot(path.join(root, "input"), target, hash, "x86_64-unknown-linux-gnu", treeHash));
-    await assert.rejects(prepareSysroot(path.join(root, "input"), path.join(root, "bad"), "0".repeat(64), "x86_64-unknown-linux-gnu", treeHash), /哈希/);
+    await assert.rejects(prepareSysroot(path.join(root, "input"), target, hash, "x86_64-unknown-linux-gnu"));
+    await assert.rejects(prepareSysroot(path.join(root, "input"), path.join(root, "bad"), "0".repeat(64), "x86_64-unknown-linux-gnu"), /哈希/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("全库哈希覆盖 panic 文件以外的源码", { timeout: 10000 }, async () => {
+test("生产准备不遍历全量 rust-src，但固定 panic 文件漂移仍拒绝", { timeout: 10000 }, async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "wasm-sysroot-drift-"));
+  try {
+    const original = path.join(root, "input", "lib", "rustlib");
+    const library = path.join(original, "src", "rust", "library");
+    const stdDir = path.join(library, "std", "src");
+    await mkdir(stdDir, { recursive: true });
+    await mkdir(path.join(original, "x86_64-unknown-linux-gnu"));
+    await mkdir(path.join(original, "wasm32-unknown-unknown"));
+    const panicFile = path.join(stdDir, "panicking.rs");
+    const outside = path.join(root, "outside.rs");
+    await writeFile(panicFile, source);
+    await writeFile(outside, "// 非 patch 目标\n");
+    await symlink(outside, path.join(library, "std/src/lib.rs"));
+    const hash = createHash("sha256").update(source).digest("hex");
+    const input = path.join(root, "input");
+    await prepareSysroot(input, path.join(root, "before"), hash, "x86_64-unknown-linux-gnu");
+    await writeFile(outside, "// 非 patch 目标文件漂移\n");
+    await prepareSysroot(input, path.join(root, "after"), hash, "x86_64-unknown-linux-gnu");
+    await writeFile(panicFile, `${source}// 漂移\n`);
+    await assert.rejects(prepareSysroot(input, path.join(root, "drift"), hash, "x86_64-unknown-linux-gnu"), /panic 源码哈希不匹配/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("全库哈希工具覆盖 panic 文件以外的源码", { timeout: 10000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "wasm-sysroot-hash-"));
   try {
     await writeFile(path.join(root, "first"), "A");

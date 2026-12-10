@@ -13,6 +13,7 @@ repository = "https://github.com/msuadOf/stock_market_game"
 crate-type = ["cdylib", "rlib"]
 
 [features]
+serde-browser-tests = []
 simulation-diagnostics = ["engine/simulation-diagnostics"]
 # 验证专用构建（独立产物 wasm-verification-pkg，正式产物零暴露）：
 # R4a 阶段 2 真实双 Worker 槽协议闭环的入口。开关同时打开 engine 的同名
@@ -23,12 +24,16 @@ verification-harness = ["engine/verification-harness", "libos/verification-harne
 engine = { path = "../../packages/engine" }
 libos = { path = "../../packages/libos" }
 wasm-bindgen = "=0.2.122"
+js-sys = "0.3"
 serde-wasm-bindgen = "0.6"
 serde = { workspace = true }
 serde_json = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 libos = { path = "../../packages/libos", features = ["wasm-pal-host"] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
 
 [package.metadata.wasm-pack.profile.release]
 # The workspace lockfile pins Binaryen. Keep function names for product traces.

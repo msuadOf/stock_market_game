@@ -214,6 +214,12 @@ impl RuntimeAuthorityLease {
     }
 }
 
+/// 一次完整名册校验后签发的私有授权，只能由 RuntimeDriver 构造与消费。
+pub(crate) struct SessionAuthorityToken {
+    session_identity: std::sync::Weak<()>,
+    epoch: u64,
+}
+
 /// 常驻 runtime 驱动器。
 pub struct RuntimeDriver {
     initial_static_seed: Option<static_projection::InitialStaticSeed>,
@@ -314,10 +320,33 @@ pub struct RuntimeDriver {
     force_full_envelope_rebuild: bool,
     /// 最后释放：World 必须先 Drop/shutdown/join，再让 Session 的 Weak 失效。
     authority_lease: std::sync::Arc<RuntimeAuthorityLease>,
+    #[cfg(test)]
+    plan_ownership_scans: std::cell::Cell<usize>,
 }
 
 impl RuntimeDriver {
+    #[cfg(test)]
+    pub(crate) fn plan_ownership_scans_for_test(&self) -> usize {
+        self.plan_ownership_scans.get()
+    }
+
     pub(crate) fn ensure_session_authority(&self, session: &GameSession) -> Result<(), String> {
+        self.authorize_session(session).map(|_| ())
+    }
+
+    pub(crate) fn authorize_session(
+        &self,
+        session: &GameSession,
+    ) -> Result<SessionAuthorityToken, String> {
+        let token = self.ensure_authority_identity(session)?;
+        self.ensure_plan_ownership()?;
+        Ok(token)
+    }
+
+    fn ensure_authority_identity(
+        &self,
+        session: &GameSession,
+    ) -> Result<SessionAuthorityToken, String> {
         if !std::sync::Weak::ptr_eq(
             &self.authority_lease.session_identity,
             &session.runtime_authority_identity(),
@@ -327,10 +356,35 @@ impl RuntimeDriver {
         if !self.authority_lease.matches(session) {
             return Err("driver authority_epoch 已失效，拒绝旧 owner 写入".to_owned());
         }
-        self.ensure_plan_ownership()
+        Ok(SessionAuthorityToken {
+            session_identity: std::sync::Weak::clone(&self.authority_lease.session_identity),
+            epoch: self.authority_lease.epoch,
+        })
+    }
+
+    /// 仅复核一次性授权的 Session 与 epoch；名册内容须由签发时的完整校验保证。
+    pub(crate) fn ensure_authorized_session_authority(
+        &self,
+        session: &GameSession,
+        token: SessionAuthorityToken,
+    ) -> Result<(), String> {
+        self.ensure_authority_identity(session)?;
+        if !std::sync::Weak::ptr_eq(
+            &self.authority_lease.session_identity,
+            &token.session_identity,
+        ) || self.authority_lease.epoch != token.epoch
+        {
+            return Err("driver Session 身份不匹配，拒绝写入其他会话".to_owned());
+        }
+        Ok(())
     }
 
     fn ensure_plan_ownership(&self) -> Result<(), String> {
+        #[cfg(test)]
+        {
+            self.plan_ownership_scans
+                .set(self.plan_ownership_scans.get() + 1);
+        }
         if self.id_map.as_slice() != self.id_map_shared.as_slice()
             || !self
                 .plan_owners
@@ -868,6 +922,8 @@ impl RuntimeDriver {
                 session_identity: session.runtime_authority_identity(),
                 epoch: authority_epoch,
             }),
+            #[cfg(test)]
+            plan_ownership_scans: std::cell::Cell::new(0),
         };
         Ok(driver)
     }
@@ -878,6 +934,14 @@ impl RuntimeDriver {
         session
             .step_with_external_runtime_driver(self)
             .map_err(|fatal| fatal.to_string())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn prepare_step_for_test(
+        &mut self,
+        session: &GameSession,
+    ) -> Result<PreparedDriverStep, String> {
+        self.prepare_step_with_capture(session, false)
     }
 
     fn prepare_step_with_capture(
@@ -938,14 +1002,14 @@ impl RuntimeDriver {
             i64,
         > = {
             let _seg = step_profile::scope(StepSegment::VwapCalc);
-            let trades: Vec<_> = self
+            let trades = self
                 .world
                 .report_log
                 .last()
-                .map(|r| r.desk_trades.clone())
+                .map(|record| record.desk_trades.as_slice())
                 .unwrap_or_default();
             let mut sums: std::collections::BTreeMap<_, (i128, u64)> = Default::default();
-            for fact in &trades {
+            for fact in trades {
                 // 归一化身份：maker≡卖方、taker≡买方（Sol 七审修复 2：
                 // 此前按原始 taker_side 判买腿——主动卖时把卖方当买方，
                 // 真买方缺 VWAP 退用上一价，经历入场价错）。
@@ -1002,22 +1066,15 @@ impl RuntimeDriver {
             .ok_or_else(|| "runtime 成功收束但缺少 Retail TickRecord".to_owned())?;
         self.pending_retail = std::mem::take(&mut record.retail);
         self.pending_retail_rejections.clear();
-        let fact_rec = self.world.report_log.last().cloned();
         let _ = self.id_map.len();
-        // 【P0 画像】acct_echo_collect 段（残余=发布版本分片重组；
-        // fact_rec 的 clone 归 remainder——事件面 R4 必留）。
+        // 【P0 画像】acct_echo_collect 段（残余=发布版本分片重组）。
+        // 同拍稀疏账户与个人态共用同一 PublishedTick，避免重复加载。
+        let published = self.load_committed_published_tick()?;
         let snapshots = {
             let _seg = step_profile::scope(StepSegment::AcctEchoCollect);
             let skip_all =
                 !self.force_full_accounts && !self.world.pending_mirror_domains().accounts_full;
             if skip_all {
-                let published = self.world.publication().load();
-                if published.tick != self.world.global.committed_tick {
-                    return Err(format!(
-                        "发布版本滞后：published={} 而 committed={}（单点发布不变量破坏）",
-                        published.tick, self.world.global.committed_tick
-                    ));
-                }
                 let n_groups = self.world.n_groups();
                 // 归因优化：分片句柄直接借用（Arc deref）——免每拍全量
                 // clone 重组（净机实测该 clone 占 A 税 ~140μs/tick）。
@@ -1033,7 +1090,7 @@ impl RuntimeDriver {
                     *slot = std::sync::Arc::clone(&shard.accounts);
                 }
                 ensure_fact_owners_covered_arc(
-                    fact_rec.as_ref(),
+                    self.world.report_log.last(),
                     &shards,
                     self.accounts_per_group,
                 )?;
@@ -1065,42 +1122,39 @@ impl RuntimeDriver {
             }
         };
         // 事件：Trade（双腿）+ 生命周期（受理/撤单/到期）+ 回执拒收。
-        let rec = fact_rec;
+        let rec = self.world.report_log.last();
         // Q2 批 4（D3 退役）：同拍成交公开投影删除——Seal 落账（批 2）
         // 使组账户在发布点已含本拍全部成交，驱动器回写（发布分片）
         // 即期末权威值，无"组 staging 未落账尾巴"可叠加。原投影的
         // 双写补偿语义（Sol 五审修复 1）由 Seal 承接；Continue 早轮
         // 的恰一次落账不变（prereq1 合同承载）。
         // 【P0 画像】event_assembly 段（事件投影——R4 必留面的成本基线）。
-        let (trades, events) = {
+        let (trade_owners, events) = {
             let _seg = step_profile::scope(StepSegment::EventAssembly);
             let trades = rec
-                .as_ref()
-                .map(|r| r.desk_trades.clone())
+                .map(|record| record.desk_trades.as_slice())
                 .unwrap_or_default();
             let lifecycle = rec
-                .as_ref()
-                .map(|r| r.desk_lifecycle.clone())
+                .map(|record| record.desk_lifecycle.as_slice())
                 .unwrap_or_default();
-            let mut receipts = rec
-                .as_ref()
-                .map(|r| r.desk_receipts.clone())
+            let receipts = rec
+                .map(|record| {
+                    let mut merged = record.desk_receipts.clone();
+                    merged.extend(record.group_rejections.iter().copied());
+                    merged
+                })
                 .unwrap_or_default();
             // Sol 复审修复 2：组端业务拒绝（资金/可卖/零股/竞价×市价）与
             // desk 回执同入事件流（IntentRejected 映射）。
-            if let Some(r) = rec.as_ref() {
-                receipts.extend(r.group_rejections.iter().copied());
-            }
             let auction = rec
-                .as_ref()
-                .map(|r| r.desk_auction.clone())
+                .map(|record| record.desk_auction.as_slice())
                 .unwrap_or_default();
             // D4 相位：回执聚合段（事件/回执投影）。
             crate::verification_evidence::enter_phase(
                 crate::session::pipeline::TickPhase::ReceiptAggregation,
             );
             let mut events = project_trade_events_for_roster(
-                &trades,
+                trades,
                 &self.id_map,
                 self.accounts_per_group,
                 &mut self.next_seq,
@@ -1157,9 +1211,9 @@ impl RuntimeDriver {
                     super::event_bridge::rejection_reason(receipt.kind),
                 ));
             }
-            let input = collect_lifecycle(&lifecycle, &receipts);
+            let input = collect_lifecycle(lifecycle, &receipts);
             events.extend(project_lifecycle_events(&input, &mut self.next_seq));
-            events.extend(project_auction_events(&auction, &mut self.next_seq));
+            events.extend(project_auction_events(auction, &mut self.next_seq));
             // D5 组端校验拒收（路由层 qty=0 等）——本拍事件流投影。
             // step_frame 接轨件 2：先加后取（对齐旧管线 collect 语义）。
             for (code, owner) in std::mem::take(&mut self.pending_rejections) {
@@ -1176,7 +1230,11 @@ impl RuntimeDriver {
                     reason: crate::RejectionReason::InvalidQuantity,
                 });
             }
-            (trades, events)
+            let trade_owners = trades
+                .iter()
+                .map(|trade| (trade.maker, trade.taker))
+                .collect::<Vec<_>>();
+            (trade_owners, events)
         };
         // D4 相位：派生审计段（回写后对账面——本批为标记位，D3 候选
         // 校验接入后承载实质校验计时）。
@@ -1197,13 +1255,6 @@ impl RuntimeDriver {
                 }
             }
         } else {
-            let published = self.world.publication().load();
-            if published.tick != self.world.global.committed_tick {
-                return Err(format!(
-                    "个人态发布版本滞后：{} != {}",
-                    published.tick, self.world.global.committed_tick
-                ));
-            }
             for shard in &published.groups {
                 for (local, snapshot) in shard.belief.iter() {
                     let owner = (shard.group, *local);
@@ -1231,8 +1282,8 @@ impl RuntimeDriver {
             plans
         };
         let mut touched = Vec::new();
-        for trade in &trades {
-            for owner in [trade.maker, trade.taker] {
+        for (maker, taker) in trade_owners {
+            for owner in [maker, taker] {
                 let account = self
                     .account_by_owner(owner)
                     .ok_or_else(|| format!("成交个人裁剪 owner 不在真实名册：{owner:?}"))?;
@@ -1250,6 +1301,7 @@ impl RuntimeDriver {
             personals,
             plans,
             touched,
+            published: Some(published),
             events,
             day_end: None,
             emit_price_tick: true,
@@ -1581,6 +1633,29 @@ impl RuntimeDriver {
         self.id_map.get(self.global_index(owner)).copied()
     }
 
+    /// 加载并校验当前已提交发布版本；返回值可沿同拍准备链传递。
+    pub(crate) fn load_committed_published_tick(
+        &self,
+    ) -> Result<Arc<super::publication::PublishedTick>, String> {
+        let published = self.world.publication().load();
+        self.validate_published_tick(&published)?;
+        Ok(published)
+    }
+
+    /// 复用已加载发布版本时仍校验单点发布不变量，不持 World 锁等待 worker。
+    fn validate_published_tick(
+        &self,
+        published: &super::publication::PublishedTick,
+    ) -> Result<(), String> {
+        if published.tick != self.world.global.committed_tick {
+            return Err(format!(
+                "发布版本滞后：published={} 而 committed={}（单点发布不变量破坏）",
+                published.tick, self.world.global.committed_tick
+            ));
+        }
+        Ok(())
+    }
+
     /// D5 envelope 投影：desk 在途单收集（session 信封账本重建输入）。
     /// 附带缓存每股 desk 真实 next_serial（Sol 四轮修复：save 投影/
     /// DeskBookMirror 游标源——空簿也保留已耗序号）。
@@ -1591,13 +1666,16 @@ impl RuntimeDriver {
     pub fn collect_resting_facts(
         &mut self,
     ) -> Result<Vec<Vec<super::protocol::RestingFact>>, String> {
-        let published = self.world.publication().load();
-        if published.tick != self.world.global.committed_tick {
-            return Err(format!(
-                "发布版本滞后：published={} 而 committed={}（单点发布不变量破坏）",
-                published.tick, self.world.global.committed_tick
-            ));
-        }
+        let published = self.load_committed_published_tick()?;
+        self.collect_resting_facts_with_published(&published)
+    }
+
+    /// 接收同拍已加载发布版本；仍执行 committed tick 校验。
+    pub(crate) fn collect_resting_facts_with_published(
+        &mut self,
+        published: &super::publication::PublishedTick,
+    ) -> Result<Vec<Vec<super::protocol::RestingFact>>, String> {
+        self.validate_published_tick(published)?;
         let mut facts = vec![Vec::new(); published.desks.len()];
         let mut cursors = vec![0u64; published.desks.len()];
         for shard in &published.desks {
@@ -1748,13 +1826,16 @@ impl RuntimeDriver {
     pub fn resting_snapshot_for_session(
         &mut self,
     ) -> Result<super::type_aliases::RestingSessionSnapshot, String> {
-        let published = self.world.publication().load();
-        if published.tick != self.world.global.committed_tick {
-            return Err(format!(
-                "发布版本滞后：published={} 而 committed={}（单点发布不变量破坏）",
-                published.tick, self.world.global.committed_tick
-            ));
-        }
+        let published = self.load_committed_published_tick()?;
+        self.resting_snapshot_for_session_with_published(&published)
+    }
+
+    /// 接收同拍已加载发布版本；仍执行 committed tick 校验。
+    pub(crate) fn resting_snapshot_for_session_with_published(
+        &mut self,
+        published: &super::publication::PublishedTick,
+    ) -> Result<super::type_aliases::RestingSessionSnapshot, String> {
+        self.validate_published_tick(published)?;
         let n = published.desks.len();
         let empty_facts = std::sync::Arc::new(Vec::new());
         let mut facts = vec![empty_facts; n];

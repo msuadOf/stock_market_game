@@ -86,6 +86,159 @@ it("join lifecycle 必须使用 R+C 执行器且禁止旧槽位 child 完成证�
   assert.match(contract, /incomplete/u);
 });
 
+it("full-host engine 必须按 primary transport 契约完成 handshake 配置", { timeout: 10000 }, async () => {
+  const engine = await readFile(path.join(fixture, "full-host-engine.ts"), "utf8");
+  assert.match(engine, /data\.type !== 'bindPrimaryTransport'/u);
+  assert.doesNotMatch(engine, /bindEngineTransport/u);
+  assert.match(engine, /createFacadePrimaryHandshake/u);
+  assert.match(engine, /role:'primary'/u);
+  assert.match(engine, /data\.dataPort\.addEventListener\(['"]message['"]/u);
+  assert.match(engine, /data\.type !== 'init'/u);
+  const setup = engine.indexOf("glue.facade_slot_init_for_setup(data.setup)");
+  const layout = engine.indexOf("glue.facade_slot_layout()");
+  const configure = engine.indexOf("await handshake.configure(");
+  assert.ok(setup >= 0, "dataPort init 必须把 setup 交给 facade_slot_init_for_setup");
+  assert.ok(layout > setup, "facade_slot_layout 必须在 setup 初始化后读取");
+  assert.ok(configure > layout, "handshake.configure 必须在 layout 读取后完成");
+  assert.match(engine, /await handshake\.configure\(\{module,memory,layout,diagnostics:false\}, waitAbort, waitDeath\)/u);
+});
+
+it("full-host Worker URL transform 必须保持 ?worker&url default 导出契约", { timeout: 10000 }, async () => {
+  const { fullHostFixturePlugin } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-transform.mjs");
+  const plugin = fullHostFixturePlugin("/repo");
+  assert.equal(plugin.name, "full-host-fixture");
+  assert.equal(plugin.enforce, "pre");
+  assert.equal(plugin.transform("", "/repo/apps/web/src/host/other-worker.ts?worker&url"), undefined);
+  const transformed = plugin.transform("", "/repo/apps/web/src/host/engine-control-worker.ts?worker&url");
+  assert.match(transformed, /full-host-control\.ts\?worker&url/u);
+  assert.match(transformed, /export default worker;/u);
+});
+
+it("full-host 必须校验故障事件存在且按 failurePending、failure、terminal 顺序收尾", { timeout: 10000 }, async () => {
+  const { validateFullHostFailureOrder } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-order.mjs");
+  const failurePending = { type: "failurePending" };
+  const failure = { type: "failure", failure: { code: "WASM_WORKER_DEATH" } };
+  const terminal = { type: "terminal", release: { kind: "unknown" } };
+  const events = [failurePending, { type: "nativeError" }, failure, { type: "termination" }, terminal];
+  assert.deepEqual(validateFullHostFailureOrder(events), { failurePendingIndex: 0, failureIndex: 2, terminalIndex: 4 });
+});
+
+it("full-host 故障顺序校验必须拒绝缺失任一收尾事件", { timeout: 10000 }, async () => {
+  const { validateFullHostFailureOrder } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-order.mjs");
+  const events = [
+    { type: "failurePending" },
+    { type: "failure", failure: { code: "WASM_WORKER_DEATH" } },
+    { type: "terminal", release: { kind: "unknown" } },
+  ];
+  for (const missing of ["failurePending", "failure", "terminal"]) {
+    assert.throws(() => validateFullHostFailureOrder(events.filter((event) => event.type !== missing)), new RegExp(`缺失.*${missing}`, "u"));
+  }
+});
+
+it("full-host 故障顺序校验必须拒绝 failurePending、failure、terminal 乱序", { timeout: 10000 }, async () => {
+  const { validateFullHostFailureOrder } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-order.mjs");
+  const ordered = [
+    { type: "failurePending" },
+    { type: "failure", failure: { code: "WASM_WORKER_DEATH" } },
+    { type: "terminal", release: { kind: "unknown" } },
+  ];
+  for (const sequence of [
+    [ordered[1], ordered[0], ordered[2]],
+    [ordered[0], ordered[2], ordered[1]],
+    [ordered[2], ordered[0], ordered[1]],
+  ]) {
+    assert.throws(() => validateFullHostFailureOrder(sequence), /顺序/u);
+  }
+});
+
+it("full-host 故障顺序校验必须拒绝非 unknown terminal", { timeout: 10000 }, async () => {
+  const { validateFullHostFailureOrder } = await import("../agents/wasm-tombstone-followup/browser-fixture/full-host-order.mjs");
+  for (const kind of ["released", undefined]) {
+    assert.throws(() => validateFullHostFailureOrder([
+      { type: "failurePending" },
+      { type: "failure", failure: { code: "WASM_WORKER_DEATH" } },
+      { type: "terminal", release: { kind } },
+    ]), /unknown/u);
+  }
+});
+
+it("full-host 关停预算与故障断言覆盖生产 6000ms 合同", { timeout: 10000 }, async () => {
+  const host = await readFile(path.join(fixture, "full-host.mjs"), "utf8");
+  const control = await readFile(path.join(fixture, "full-host-control.ts"), "utf8");
+  assert.deepEqual([...host.matchAll(/timeout: (\d+)/g)].map((match) => Number(match[1])), [8000, 8000]);
+  assert.match(host, /import \{ validateFullHostFailureOrder \} from '\.\/full-host-order\.mjs'/u);
+  assert.match(host, /validateFullHostFailureOrder\(events\)/u);
+  assert.match(host, /failure\?\.failure\.code, 'WASM_WORKER_DEATH'/u);
+  assert.match(host, /event\.type\s*===\s*['"]nativeError['"]\s*&&\s*event\.message\.includes\(\s*['"]WASM_PRIMARY_TOMBSTONE_PROBE['"]\s*\)/u);
+  assert.doesNotMatch(host, /event\.type\s*===\s*['"]nativeError['"]\s*&&\s*event\.message\.includes\(\s*['"]unreachable['"]\s*\)/u);
+  assert.match(host, /event\.release\.kind === 'unknown'/u);
+  assert.match(host, /typeof event\.filename === 'string'/u);
+  assert.match(control, /filename: event\.filename, lineno: event\.lineno, colno: event\.colno/u);
+});
+
+it("serde engine 必须按产品 primary 顺序初始化并等待页面命令", { timeout: 10000 }, async () => {
+  const source = await readFile(path.join(fixture, "serde-engine.ts"), "utf8");
+  const engine = source.slice(source.indexOf('async function initialize'));
+  const ordered = [
+    "createFacadeSharedMemory(",
+    "handshake.registerMemory(memory)",
+    "bindFacadeThreadEnvironment(",
+    "instantiateFacadeModule(glue,module,memory)",
+    "glue.wasm_tombstone_init_primary()",
+    "handshake.registerDeath(primary)",
+    "glue.init_wasm_wait(",
+    "glue.facade_slot_init_for_setup(init.setup)",
+    "glue.facade_slot_layout()",
+    "installFacadeSlotLayout(layout)",
+    "await handshake.configure(",
+  ];
+  let previous = -1;
+  for (const token of ordered) {
+    const index = engine.indexOf(token);
+    assert.ok(index > previous, `serde 初始化步骤缺失或顺序错误：${token}`);
+    previous = index;
+  }
+  assert.match(engine, /handshake\.assertPoolConfigured\(\)/u);
+  assert.match(engine, /serde\.js_serde_wasm_test_count\(\)/u);
+  assert.match(engine, /serde\.js_serde_wasm_test_name\(position\)/u);
+  assert.match(engine, /serde\.js_serde_wasm_test_name\(testIndex\)/u);
+  assert.match(engine, /serde\.run_js_serde_wasm_test\(testIndex\)/u);
+  assert.doesNotMatch(engine, /verification_tombstone_primary_panic/u);
+});
+
+it("serde 清单必须拒绝零测试、重复、缺失与未知测试", { timeout: 10000 }, async () => {
+  const { validateSerdeInventory, SERDE_TEST_NAMES } = await import("../agents/wasm-tombstone-followup/browser-fixture/serde-contract.mjs");
+  assert.equal(SERDE_TEST_NAMES.length, 7);
+  assert.deepEqual(validateSerdeInventory(7, SERDE_TEST_NAMES), SERDE_TEST_NAMES);
+  assert.throws(() => validateSerdeInventory(0, []), /零测试/u);
+  assert.throws(() => validateSerdeInventory(7, [...SERDE_TEST_NAMES.slice(0, 6), SERDE_TEST_NAMES[0]]), /重复/u);
+  assert.throws(() => validateSerdeInventory(6, SERDE_TEST_NAMES.slice(0, 6)), /缺失/u);
+  assert.throws(() => validateSerdeInventory(8, [...SERDE_TEST_NAMES, "unexpected"]), /未知/u);
+});
+
+it("serde 运行器必须逐页执行清单并在正常 final release 后收尾", { timeout: 10000 }, async () => {
+  const host = await readFile(path.join(fixture, "serde-browser.mjs"), "utf8");
+  const page = await readFile(path.join(fixture, "serde.ts"), "utf8");
+  const control = await readFile(path.join(fixture, "serde-control.ts"), "utf8");
+  assert.match(host, /chromium\.launch\(\{ headless: true \}\)/u);
+  assert.match(host, /crossOriginIsolated/u);
+  assert.match(host, /validateSerdeInventory\(/u);
+  assert.match(host, /new Promise\(\(_, reject\) => \{ timer = setTimeout\(\(\) => reject\(new Error\(`\$\{label\} 超过 8000ms`\)\), 8000\)/u);
+  assert.match(host, /await runPage\('run', index\)/u);
+  assert.match(host, /assert\.deepEqual\(tests\.map\(test => test\.name\), SERDE_TEST_NAMES/u);
+  assert.match(page, /new Worker\(new URL\('\.\/serde-control\.ts'/u);
+  assert.match(page, /new MessageChannel\(\)/u);
+  assert.match(page, /type: 'beginShutdown'/u);
+  assert.match(page, /type: 'shutdown'/u);
+  assert.match(page, /release\?\.kind !== 'released'/u);
+  assert.match(page, /growthStopped !== true/u);
+  assert.match(page, /referencesDropped !== true/u);
+  assert.match(control, /createEngineControlOwner\(/u);
+  assert.match(control, /new URL\('\.\/serde-engine\.ts'/u);
+  assert.match(control, /new URL\('\.\/child\.ts'/u);
+  assert.doesNotMatch(control, /full-host-engine\.ts/u);
+});
+
 // WS1 把 reclaimer 线程名 engine-deferred-drop 改为 libos-deferred-drop（Rust 侧由
 // terminology_guard 强制，但该守卫只覆盖 packages/libos）；夹具与 perf 台账里的旧名
 // 会让浏览器合同把真实后台析构误判成"没有专属 Worker"。

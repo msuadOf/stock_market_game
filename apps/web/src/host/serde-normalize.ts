@@ -36,15 +36,21 @@ export function normalizeSerdeMaps<T>(value: unknown): T {
     return numericValue as T;
   }
   if (value instanceof Map) {
-    const record: Record<string, unknown> = {};
+    const record: Record<string, unknown> = Object.create(null);
+    const keys = new Set<string>();
     for (const [key, entry] of value.entries()) {
-      record[String(key)] = normalizeSerdeMaps(entry);
+      const normalizedKey = String(key);
+      if (keys.has(normalizedKey)) {
+        throw new Error(`WASM Map 键字符串化后重复：${normalizedKey}`);
+      }
+      keys.add(normalizedKey);
+      record[normalizedKey] = normalizeSerdeMaps(entry);
     }
     return record as T;
   }
   if (Array.isArray(value)) return value.map(normalizeSerdeMaps) as T;
   if (value !== null && typeof value === "object") {
-    const record: Record<string, unknown> = {};
+    const record: Record<string, unknown> = Object.create(null);
     for (const [key, entry] of Object.entries(value)) {
       record[key] = normalizeSerdeMaps(entry);
     }

@@ -342,27 +342,88 @@ fn owner_finish_candle_statistics_under_real_trades() {
 }
 
 /// 分钟历史前缀保留：先验条目逐字节保留，仅追加段用本 tick 收盘价。
+fn assert_minute_history_prefix_preserved(
+    minutes: &[crate::MarketMinuteClose],
+    expected_prefix: &[crate::MarketMinuteClose],
+) {
+    assert!(
+        minutes.len() >= expected_prefix.len(),
+        "分钟历史长度不得回退"
+    );
+    for (index, (actual, expected)) in minutes
+        .iter()
+        .zip(expected_prefix.iter())
+        .enumerate()
+    {
+        assert_eq!(actual, expected, "先验前缀第 {index} 项逐字节保留");
+    }
+}
+
 #[test]
 fn minute_history_prefix_is_preserved_when_owner_appends() {
-    let mut game = continuous_session();
+    let mut setup = crate::session::npc_working_quote_tests::quote_setup(0);
+    setup.ticks_per_day = 120;
+    setup.stocks[0].float_shares = 1_000_000;
+    let mut game = GameSession::new(setup, 42).unwrap();
     let code = *game.state.markets.keys().next().unwrap();
-    let seeded = crate::MarketMinuteClose {
-        absolute_trading_minute: 0,
-        close: Money::from_cents(1_234),
-    };
-    game.state.market_minute_closes.insert(code, vec![seeded]);
+    let _ = game.step().expect("生成历史分钟先验");
+    let prefix = game.state.market_minute_closes[&code].clone();
+    let historical_close = prefix[0].close;
+    let entry_close = game.state.markets[&code].last_price();
+    game.seed_order_for_test(
+        AccountId(1),
+        crate::Intent::PlaceLimit {
+            code,
+            side: Side::Sell,
+            price: crate::LimitPrice::Fixed(Money::from_cents(990)),
+            qty: 100,
+        },
+        &mut Vec::new(),
+    );
+    game.enqueue_player_intent(
+        AccountId(0),
+        crate::Intent::PlaceLimit {
+            code,
+            side: Side::Buy,
+            price: crate::LimitPrice::Fixed(entry_close),
+            qty: 100,
+        },
+    )
+    .unwrap();
     let _ = game.step().expect("健康 tick");
     let minutes = &game.state.market_minute_closes[&code];
+    assert_minute_history_prefix_preserved(minutes, &prefix);
+    assert_eq!(minutes[0], prefix[0], "先验前缀首项逐字节保留");
+    let source_close = game.state.markets[&code].last_price();
+    assert_eq!(source_close, Money::from_cents(990), "真实成交把当前价推离历史先验");
+    assert_ne!(historical_close, source_close, "历史先验必须区别于本 tick 当前 source_close");
+    assert!(minutes.len() > prefix.len(), "本 tick 至少追加一条分钟历史");
     assert!(
-        minutes.len() > 1,
-        "本 tick 至少回填一条（completed>recorded）"
-    );
-    assert_eq!(minutes[0], seeded, "先验前缀逐字节保留");
-    let last = game.state.markets[&code].last_price();
-    assert!(
-        minutes[1..].iter().all(|close| close.close == last),
+        minutes[prefix.len()..].iter().all(|close| close.close == source_close),
         "追加段全部=本 tick 收盘价"
     );
+}
+
+/// 负控：把先验前缀替换成本 tick 当前价，必须被正控同一断言拒绝。
+#[test]
+#[should_panic(expected = "先验前缀第 0 项逐字节保留")]
+fn minute_history_prefix_assertion_rejects_current_price_replacement() {
+    let seeded = crate::MarketMinuteClose {
+        absolute_trading_minute: 0,
+        close: Money::from_cents(1_000),
+    };
+    let current_close = Money::from_cents(990);
+    let corrupted = vec![
+        crate::MarketMinuteClose {
+            absolute_trading_minute: seeded.absolute_trading_minute,
+            close: current_close,
+        },
+        crate::MarketMinuteClose {
+            absolute_trading_minute: 1,
+            close: current_close,
+        },
+    ];
+    assert_minute_history_prefix_preserved(&corrupted, std::slice::from_ref(&seeded));
 }
 
 /// 竞价面（事件顺序+无成交标记）：非完结竞价 tick 仅 AuctionTick 且不标记

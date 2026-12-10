@@ -49,6 +49,16 @@ process.on('message',m=>{if(m.kind==='initialize'){fs.writeFileSync(${JSON.strin
   }
 });
 
+it("导出目录清理显式使用 direct 进程树策略", { timeout: 10000 }, async () => {
+  let received;
+  await removeExportRootWithinDeadline({
+    root: path.join(os.tmpdir(), "rust-export-direct-policy-fixture"),
+    deadline: Number(process.hrtime.bigint()) / 1e6 + 1000,
+    run: (options) => { received = options; return Promise.resolve(); },
+  });
+  assert.equal(received.processTreePolicy, "direct");
+});
+
 it("导出目录清理超过剩余期限时立即失败", { timeout: 10000 }, async () => {
   const started = Number(process.hrtime.bigint()) / 1e6;
   await assert.rejects(removeExportRootWithinDeadline({

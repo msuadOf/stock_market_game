@@ -916,7 +916,7 @@ fn monthly_disclosure_survives_runtime_step_frame_projection() {
         session.step().unwrap();
     }
     let (frame, _) = session
-        .step_frame_and_commit_via_runtime(|projection, facts| {
+        .step_frame_and_commit_via_runtime(|mut projection, facts| {
             let frame = projection.project_frame(facts)?;
             frame
                 .validate()

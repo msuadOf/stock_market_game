@@ -775,9 +775,8 @@ export async function executeFullRegression({
     completed.push({ label: "Rust required long validations", wall_ms: now() - stepStartedAt, case_count: cases.length, test_threads: 1, cases });
     signal.throwIfAborted();
     stepStartedAt = now();
-    const configuredJobs = Number(doctestStep.env.CARGO_BUILD_JOBS);
-    const docStep = { ...doctestStep, env: { ...doctestStep.env, CARGO_BUILD_JOBS: String(Math.min(configuredJobs, budgets.rust)) },
-      args: [...doctestStep.args.slice(0, -1), `--test-threads=${Math.max(1, budgets.rust - 1)}`] };
+    const docStep = { ...doctestStep, env: { ...doctestStep.env, CARGO_BUILD_JOBS: "1" },
+      args: [...doctestStep.args.slice(0, -1), "--test-threads=1"] };
     await run({ ...phaseCommandOptions(docStep, sourceRoot, remainingMs(docStep.label)), signal });
     completed.push({ label: docStep.label, wall_ms: now() - stepStartedAt });
   }, async (signal) => {

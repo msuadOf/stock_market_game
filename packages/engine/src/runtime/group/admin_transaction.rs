@@ -4,6 +4,7 @@ use crate::runtime::protocol::AdminFault;
 use crate::runtime::protocol::{
     AdminGroupCandidate, AdminOperation, AdminPhase, AdminTransactionId,
 };
+use libos::wait::coordinator::CoordinatorSender;
 use std::collections::BTreeMap;
 mod repurchase;
 mod stages;
@@ -679,7 +680,7 @@ impl GroupState {
         id: AdminTransactionId,
         phase: AdminPhase,
         input: AdminPrepareInput,
-        up: &Sender<UpMsg>,
+        up: &CoordinatorSender<UpMsg>,
         who: super::super::protocol::WorkerId,
     ) -> bool {
         let AdminPrepareInput {

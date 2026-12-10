@@ -89,6 +89,146 @@ fn runtime_book_cache_entry_matches(
         })
 }
 
+#[derive(Debug)]
+struct PreparedRuntimeMinuteTail {
+    closes: Vec<MarketMinuteClose>,
+    bars: Vec<crate::runtime::MinuteBarFact>,
+}
+
+#[derive(Debug)]
+enum PreparedRuntimeMinutePatch {
+    Append(BTreeMap<StockId, PreparedRuntimeMinuteTail>),
+    Clear,
+}
+
+fn checked_minute_append_bytes<T>(
+    code: StockId,
+    domain: &str,
+    old_len: usize,
+    view_len: usize,
+) -> Result<usize, String> {
+    let appended = view_len.checked_sub(old_len).ok_or_else(|| {
+        format!("分钟 {domain} 来源长度回退：{code:?} old={old_len} view={view_len}")
+    })?;
+    let total = old_len.checked_add(appended).ok_or_else(|| {
+        format!("分钟 {domain} 来源长度溢出：{code:?} old={old_len} view={view_len}")
+    })?;
+    total
+        .checked_mul(std::mem::size_of::<T>())
+        .filter(|bytes| *bytes <= isize::MAX as usize)
+        .ok_or_else(|| format!("分钟 {domain} 来源容量溢出：{code:?} len={total}"))
+}
+
+fn prepare_runtime_minute_tail(
+    code: StockId,
+    view: &crate::runtime::StockPublic,
+    old_closes: &[MarketMinuteClose],
+    old_bars: &[crate::runtime::MinuteBarFact],
+) -> Result<Option<PreparedRuntimeMinuteTail>, String> {
+    let closes_view_len = view.minute_closes.len();
+    let bars_view_len = view.minute_bars.len();
+    checked_minute_append_bytes::<MarketMinuteClose>(
+        code,
+        "closes",
+        old_closes.len(),
+        closes_view_len,
+    )?;
+    checked_minute_append_bytes::<crate::runtime::MinuteBarFact>(
+        code,
+        "bars",
+        old_bars.len(),
+        bars_view_len,
+    )?;
+
+    let mut previous_minute = None;
+    for (index, (minute, close)) in view.minute_closes.iter().enumerate() {
+        let normalized = MarketMinuteClose {
+            absolute_trading_minute: *minute,
+            close: Money::from_cents((*close).max(1)),
+        };
+        if let Some(previous) = previous_minute {
+            if *minute <= previous {
+                return Err(format!(
+                    "分钟 closes 来源未严格递增：{code:?} index={index} minute={minute} previous={previous}"
+                ));
+            }
+        }
+        if let Some(old) = old_closes.get(index) {
+            if old != &normalized {
+                return Err(format!(
+                    "分钟 closes 来源前缀漂移：{code:?} index={index} old={old:?} view={normalized:?}"
+                ));
+            }
+        }
+        previous_minute = Some(*minute);
+    }
+
+    let mut previous_bar = None;
+    for (index, bar) in view.minute_bars.iter().enumerate() {
+        let key = (bar.minute_of_day, bar.phase);
+        if let Some(previous) = previous_bar {
+            if key <= previous {
+                return Err(format!(
+                    "分钟 bars 来源未严格递增或重复：{code:?} index={index} key={key:?} previous={previous:?}"
+                ));
+            }
+        }
+        if let Some(old) = old_bars.get(index) {
+            if old != bar {
+                return Err(format!(
+                    "分钟 bars 来源前缀漂移：{code:?} index={index} old={old:?} view={bar:?}"
+                ));
+            }
+        }
+        previous_bar = Some(key);
+    }
+
+    if closes_view_len == old_closes.len() && bars_view_len == old_bars.len() {
+        return Ok(None);
+    }
+    Ok(Some(PreparedRuntimeMinuteTail {
+        closes: view
+            .minute_closes
+            .iter()
+            .skip(old_closes.len())
+            .map(|(minute, close)| MarketMinuteClose {
+                absolute_trading_minute: *minute,
+                close: Money::from_cents((*close).max(1)),
+            })
+            .collect(),
+        bars: view
+            .minute_bars
+            .iter()
+            .skip(old_bars.len())
+            .copied()
+            .collect(),
+    }))
+}
+
+#[cfg(test)]
+type PreparedRuntimeMinuteTailValues = (Vec<MarketMinuteClose>, Vec<crate::runtime::MinuteBarFact>);
+
+#[cfg(test)]
+pub(super) fn prepare_runtime_minute_tail_for_test(
+    code: StockId,
+    view: &crate::runtime::StockPublic,
+    old_closes: &[MarketMinuteClose],
+    old_bars: &[crate::runtime::MinuteBarFact],
+) -> Result<Option<PreparedRuntimeMinuteTailValues>, String> {
+    prepare_runtime_minute_tail(code, view, old_closes, old_bars)
+        .map(|tail| tail.map(|tail| (tail.closes, tail.bars)))
+}
+
+#[cfg(test)]
+pub(super) fn checked_minute_append_bytes_for_test<T>(
+    code: StockId,
+    domain: &str,
+    old_len: usize,
+    view_len: usize,
+) -> Result<usize, String> {
+    checked_minute_append_bytes::<T>(code, domain, old_len, view_len)
+}
+
 /// Session 四表与 driver 缓存共享本人的最终只读值；写入仍由各表的 COW 隔离。
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SharedRuntimePersonal {
@@ -183,8 +323,7 @@ pub(crate) struct PreparedRuntimeMirror {
     plans: crate::plans::PlanBook,
     markets: BTreeMap<StockId, Market>,
     histories: BTreeMap<StockId, VecDeque<Money>>,
-    minutes: BTreeMap<StockId, Vec<MarketMinuteClose>>,
-    minute_bars: BTreeMap<StockId, Vec<crate::runtime::MinuteBarFact>>,
+    minute_patch: PreparedRuntimeMinutePatch,
     candle_book: SessionCandleBook,
     day: u32,
     retained: Option<std::sync::Arc<crate::runtime::publication::RetainedDaySnapshot>>,
@@ -633,15 +772,22 @@ impl GameSession {
                 }
             }
         }
-        let mut histories = self.state.price_history.clone();
-        let mut minutes = self.state.market_minute_closes.clone();
-        let mut minute_bars = self.state.market_minute_bars.clone();
+        // 未遍历股票保留旧历史；开放股票直接构造本拍新历史，避免全表深克隆。
+        let mut histories = BTreeMap::new();
+        let mut minute_patch = if is_day_end {
+            PreparedRuntimeMinutePatch::Clear
+        } else {
+            PreparedRuntimeMinutePatch::Append(BTreeMap::new())
+        };
         let mut active = self.state.candle_book.active().clone();
         let setup = &self.state.setup;
         let day_tick = tick % setup.ticks_per_day;
         // desk 的 recent_prices 已按真实 open 拍及 history_len 限界；不再用共享日数裁本股历史。
         let history_len = setup.history_len;
-        let published = driver.publication().load();
+        let published = input
+            .published
+            .as_ref()
+            .ok_or_else(|| "镜像 candidate 缺已加载发布版本".to_owned())?;
         if published.tick != tick {
             return Err(format!(
                 "镜像 candidate 发布 tick 错位：{} != {tick}",
@@ -665,25 +811,32 @@ impl GameSession {
                     Money::from_cents(view.last_price),
                     Money::from_cents(view.last_close),
                 );
-                histories.insert(
-                    code,
+                histories.entry(code).or_insert_with(|| {
                     view.recent_prices
                         .iter()
                         .rev()
                         .take(history_len)
                         .rev()
                         .map(|price| Money::from_cents((*price).max(1)))
-                        .collect(),
-                );
-                let target = minutes.entry(code).or_default();
-                target.extend(view.minute_closes.iter().skip(target.len()).map(
-                    |(minute, close)| MarketMinuteClose {
-                        absolute_trading_minute: *minute,
-                        close: Money::from_cents((*close).max(1)),
-                    },
-                ));
-                let target = minute_bars.entry(code).or_default();
-                target.extend(view.minute_bars.iter().skip(target.len()).copied());
+                        .collect()
+                });
+                if let PreparedRuntimeMinutePatch::Append(tails) = &mut minute_patch {
+                    let old_closes = self
+                        .state
+                        .market_minute_closes
+                        .get(&code)
+                        .map_or(&[][..], Vec::as_slice);
+                    let old_bars = self
+                        .state
+                        .market_minute_bars
+                        .get(&code)
+                        .map_or(&[][..], Vec::as_slice);
+                    if let Some(tail) =
+                        prepare_runtime_minute_tail(code, view, old_closes, old_bars)?
+                    {
+                        tails.insert(code, tail);
+                    }
+                }
                 let empty =
                     day_tick < setup.auction_ticks - setup.auction_ticks / 3 && day_tick != 0;
                 if empty {
@@ -734,6 +887,17 @@ impl GameSession {
                     }
                 }
             }
+            // entry 已含开放股票新历史；这里只克隆休市或未遍历股票的旧历史。
+            for (code, history) in &self.state.price_history {
+                histories.entry(*code).or_insert_with(|| history.clone());
+            }
+        } else {
+            histories.extend(
+                self.state
+                    .price_history
+                    .iter()
+                    .map(|(&code, history)| (code, history.clone())),
+            );
         }
         let (attention, facts, id_map, serials, static_markets) = if let Some(read) = static_read {
             (
@@ -745,7 +909,7 @@ impl GameSession {
             )
         } else {
             let attention = driver.sync_attention_for_projection()?;
-            let (facts, ids) = driver.resting_snapshot_for_prepared(is_day_end)?;
+            let (facts, ids) = driver.resting_snapshot_for_prepared(is_day_end, Some(published))?;
             (
                 attention,
                 facts,
@@ -853,12 +1017,6 @@ impl GameSession {
                 self.assemble_retained_from_prepared(bars, self.civil_date(), &closed, true)?;
             driver.publish_prepared_retained(std::sync::Arc::clone(&retained));
             source = driver.mirror_source();
-            for values in minutes.values_mut() {
-                values.clear();
-            }
-            for values in minute_bars.values_mut() {
-                values.clear();
-            }
             Some(retained)
         } else {
             None
@@ -1184,8 +1342,7 @@ impl GameSession {
             plans: input.plans,
             markets,
             histories,
-            minutes,
-            minute_bars,
+            minute_patch,
             candle_book,
             day,
             retained,
@@ -1284,8 +1441,34 @@ impl GameSession {
         self.state.plans = prepared.plans;
         self.state.markets = prepared.markets;
         self.state.price_history = prepared.histories;
-        self.state.market_minute_closes = prepared.minutes;
-        self.state.market_minute_bars = prepared.minute_bars;
+        match prepared.minute_patch {
+            PreparedRuntimeMinutePatch::Append(tails) => {
+                for (code, tail) in tails {
+                    if !tail.closes.is_empty() {
+                        self.state
+                            .market_minute_closes
+                            .entry(code)
+                            .or_default()
+                            .extend(tail.closes);
+                    }
+                    if !tail.bars.is_empty() {
+                        self.state
+                            .market_minute_bars
+                            .entry(code)
+                            .or_default()
+                            .extend(tail.bars);
+                    }
+                }
+            }
+            PreparedRuntimeMinutePatch::Clear => {
+                for values in self.state.market_minute_closes.values_mut() {
+                    values.clear();
+                }
+                for values in self.state.market_minute_bars.values_mut() {
+                    values.clear();
+                }
+            }
+        }
         self.state.candle_book = prepared.candle_book;
         self.state.day = prepared.day;
         if let Some(retained) = prepared.retained {
@@ -1413,8 +1596,7 @@ impl PreparedRuntimeMirror {
                 ),
                 (
                     &self.histories,
-                    &self.minutes,
-                    &self.minute_bars,
+                    &self.minute_patch,
                     &self.receipts,
                     self.receipt_watermark,
                     self.source,

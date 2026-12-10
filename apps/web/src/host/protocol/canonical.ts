@@ -16,14 +16,28 @@ function stableValue(value: unknown): string {
       return JSON.stringify(value);
     case "number":
       if (!Number.isFinite(value)) unsupported(value);
-      return JSON.stringify(value);
+      return String(value);
     case "boolean":
-      return JSON.stringify(value);
+      return value ? "true" : "false";
     case "object":
       if (value === null) return "null";
       if (Array.isArray(value)) return `[${value.map(stableValue).join(",")}]`;
       if (isRecord(value)) {
-        return `{${Object.keys(value)
+        const keys = Object.keys(value);
+        if (
+          keys.length === 4
+          && keys.includes("entity")
+          && keys.includes("local_event_index")
+          && keys.includes("phase_rank")
+          && keys.includes("source")
+        ) {
+          return `{"entity":${stableValue(value.entity)},"local_event_index":${stableValue(value.local_event_index)},"phase_rank":${stableValue(value.phase_rank)},"source":${stableValue(value.source)}}`;
+        }
+        if (keys.length === 1 && (keys[0] === "Stock" || keys[0] === "Account")) {
+          const key = keys[0];
+          return `{${JSON.stringify(key)}:${stableValue(value[key])}}`;
+        }
+        return `{${keys
           .sort()
           .map((key) => `${JSON.stringify(key)}:${stableValue(value[key])}`)
           .join(",")}}`;

@@ -4,12 +4,36 @@ import { normalizePublicReportById, normalizePublicReportPage } from "../../host
 import { reportStatementRows } from "./company-presentation.ts";
 import { publicReportGold, serdeValue } from "./public-report-fixture.ts";
 
+// 业务数据按 JSON 结构比较；prototype 契约由调用方单独断言。
+function assertPrototypeAwareDeepEqual(actual: unknown, expected: unknown): void {
+  if (Array.isArray(expected)) {
+    assert.ok(Array.isArray(actual));
+    assert.equal(actual.length, expected.length);
+    expected.forEach((entry, index) => assertPrototypeAwareDeepEqual(actual[index], entry));
+    return;
+  }
+  if (expected !== null && typeof expected === "object") {
+    assert.ok(actual !== null && typeof actual === "object" && !Array.isArray(actual));
+    assert.deepEqual(Object.keys(actual), Object.keys(expected));
+    for (const key of Object.keys(expected)) {
+      assertPrototypeAwareDeepEqual((actual as Record<string, unknown>)[key], (expected as Record<string, unknown>)[key]);
+    }
+    return;
+  }
+  assert.equal(actual, expected);
+}
+
 test("完整已公布金样通过 JSON 与 serde Map 边界，精确金额不丢失", () => {
   const report = publicReportGold();
   report.financials.balance_sheet.asset_lines[0]!.amount = "9007199254740993.01";
   assert.doesNotThrow(() => normalizePublicReportById(serdeValue(report)));
-  assert.deepEqual(normalizePublicReportById(serdeValue(report)), report);
-  assert.deepEqual(normalizePublicReportPage(serdeValue({ reports: [report], next_cursor: "7" })), { reports: [report], next_cursor: "7" });
+  const normalizedById = normalizePublicReportById(serdeValue(report));
+  const normalizedPage = normalizePublicReportPage(serdeValue({ reports: [report], next_cursor: "7" }));
+  assert.equal(Object.getPrototypeOf(normalizedById), null);
+  assert.equal(Object.getPrototypeOf(normalizedPage), null);
+  assert.equal(Object.getPrototypeOf(normalizedPage.reports[0]), null);
+  assertPrototypeAwareDeepEqual(normalizedById, report);
+  assertPrototypeAwareDeepEqual(normalizedPage, { reports: [report], next_cursor: "7" });
 });
 
 test("四表取已公布科目、现金调节和真实权益滚动，不从汇总拼造", () => {

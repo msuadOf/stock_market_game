@@ -225,6 +225,8 @@ mod envelope_projection_hydration_tests;
 mod envelope_projection_tests;
 #[cfg(test)]
 mod failure_tests;
+#[cfg(all(test, libos_native))]
+mod minute_mirror_identity_tests;
 #[cfg(test)]
 mod restore_runtime_topology_tests;
 mod runtime_handover;
@@ -255,11 +257,7 @@ mod reconciliation_plan_phase_tests;
 #[cfg(test)]
 mod reconciliation_plan_tests;
 pub(crate) mod retail_lifecycle;
-#[cfg(all(
-    test,
-    not(feature = "simulation-diagnostics"),
-    libos_native
-))]
+#[cfg(all(test, not(feature = "simulation-diagnostics"), libos_native))]
 mod retail_lifecycle_tests;
 #[cfg(all(test, feature = "simulation-diagnostics", libos_native))]
 mod runtime_diagnostics_tests;
@@ -2215,7 +2213,12 @@ pub(in crate::session) enum FieldId {
 /// SpeculativePrepare 的历史 FieldId 数值槽保留，但不再属于可提交字段集合。
 /// 两套期望集除诊断项外逐项一致；诊断项位于 LastRetailOrderEvents 之后，
 /// 后续字段的数组下标随之变化，不能逐下标比较两套清单。
-#[cfg(all(test, not(feature = "simulation-diagnostics")))]
+#[cfg(all(
+    test,
+    feature = "verification-harness",
+    not(feature = "simulation-diagnostics"),
+    libos_native
+))]
 pub(in crate::session) const COMMIT_FIELD_EXPECTED: [FieldId; 29] = [
     FieldId::Setup,
     FieldId::ValidatedConfig,
@@ -2248,7 +2251,12 @@ pub(in crate::session) const COMMIT_FIELD_EXPECTED: [FieldId; 29] = [
     FieldId::Memberships,
 ];
 
-#[cfg(all(test, feature = "simulation-diagnostics"))]
+#[cfg(all(
+    test,
+    feature = "verification-harness",
+    feature = "simulation-diagnostics",
+    libos_native
+))]
 pub(in crate::session) const COMMIT_FIELD_EXPECTED: [FieldId; 31] = [
     FieldId::Setup,
     FieldId::ValidatedConfig,
@@ -3658,6 +3666,11 @@ impl GameSession {
         self.state.setup.clone()
     }
 
+    /// 每拍读取交易日 tick 数，避免仅为该标量克隆完整 SessionSetup。
+    pub(crate) fn ticks_per_day(&self) -> u64 {
+        self.state.setup.ticks_per_day
+    }
+
     /// 公司系统 spine 只读面（B4b）：`None` = 本局无公司线。查询/协议面随
     /// B4e 在此基础上扩展。
     pub fn company_system(&self) -> Option<&crate::company::CompanySystem> {
@@ -4786,24 +4799,12 @@ impl GameSession {
             // 也保留已耗序号）：旧簿 book_next_sequence（旧管线/restore
             // 载入）、desk 镜像 next_serial（runtime 权威）、会话级
             // 缓存 runtime_desk_serial_cursors（镜像瞬态缺席的兜底）。
-            book_next_sequences: {
-                let mut out: std::collections::BTreeMap<StockId, u64> = self
-                    .state
-                    .markets
-                    .iter()
-                    .map(|(code, market)| (*code, market.book_next_sequence()))
-                    .collect();
-                for (code, mirror) in &self.state.desk_book_mirror {
-                    let slot = out.entry(*code).or_insert(0);
-                    *slot = (*slot).max(mirror.next_serial);
-                }
-                for (idx, cursor) in self.state.runtime_desk_serial_cursors.iter().enumerate() {
-                    let code = StockId(idx as u32);
-                    let slot = out.entry(code).or_insert(0);
-                    *slot = (*slot).max(*cursor);
-                }
-                out
-            },
+            book_next_sequences: self
+                .state
+                .markets
+                .keys()
+                .map(|code| (*code, self.runtime_book_next_sequence(code)))
+                .collect(),
             filled_orders: self
                 .state
                 .markets
@@ -6048,7 +6049,9 @@ mod b2_bars_rollback_tests {
             )
             .unwrap();
         let frame = session
-            .step_frame_and_commit(true, |projection, facts| projection.project_frame(facts))
+            .step_frame_and_commit(true, |mut projection, facts| {
+                projection.project_frame(facts)
+            })
             .expect("serial 首步成交")
             .0;
         assert!(frame

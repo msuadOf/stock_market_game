@@ -561,7 +561,7 @@ fn terminal_failure(transport: bool) {
     {
         let mut driver = game.runtime_driver.as_ref().unwrap().lock().unwrap();
         if transport {
-            driver.disconnect_company_approval_for_test();
+            driver.fail_company_approval_transport_for_test();
         } else {
             driver.fail_company_approval_commit_for_test();
         }

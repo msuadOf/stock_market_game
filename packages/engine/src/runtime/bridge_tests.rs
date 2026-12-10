@@ -541,10 +541,14 @@ fn desk_lifecycle_identity_is_independent_of_batch_arrival() {
             kind: ReceiptKind::PriceOutOfBand,
         });
         let lifecycle = collect_lifecycle(&facts, &receipts);
-        assert_eq!(lifecycle.cancels, [0, 1, 2].into_iter()
-            .flat_map(batch)
-            .map(|fact| (fact.owner, fact.stock, fact.order_serial, fact.remaining))
-            .collect::<Vec<_>>());
+        assert_eq!(
+            lifecycle.cancels,
+            [0, 1, 2]
+                .into_iter()
+                .flat_map(batch)
+                .map(|fact| (fact.owner, fact.stock, fact.order_serial, fact.remaining))
+                .collect::<Vec<_>>()
+        );
         let mut with_accepts = facts.clone();
         with_accepts.extend(facts.into_iter().map(|fact| DeskLifecycleFact {
             kind: LifecycleKind::Accepted,

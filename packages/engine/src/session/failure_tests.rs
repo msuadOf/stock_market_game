@@ -1078,7 +1078,7 @@ fn d0_day_end_candidate_rejection_preserves_sparse_account_mirror_and_market_sou
         description: "拒绝完整日结候选，不恢复已发布市场".to_owned(),
     };
     let failed: Result<(), StepFatal> =
-        game.runtime_step_with_prepared_mirror(&mut driver, |projection, facts| {
+        game.runtime_step_with_prepared_mirror(&mut driver, |mut projection, facts| {
             assert_eq!(projection.tick(), 4);
             projection
                 .project_frame(facts)?

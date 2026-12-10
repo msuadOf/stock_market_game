@@ -126,6 +126,7 @@ async function bootstrap(raw: unknown): Promise<void> {
       let applied: boolean;
       try {
         const archive = validateDayEndArchive(parseSaveSlot(normalizeSerdeMaps(packet.slot)));
+        // archive 已完成唯一一次 parseSaveSlot，快速槽 writer 只负责序列化和编码。
         if (BigInt(archive.snapshot.seq) !== sequence) throw new Error("归档候选与市场序号不一致");
         applied = await repo.write(sequence, archive);
         if (!applied) throw new Error("快速槽写入租约已被替换");

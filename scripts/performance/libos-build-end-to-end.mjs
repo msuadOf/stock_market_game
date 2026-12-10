@@ -47,7 +47,7 @@ export function browserCompileArgs(jobs) {
 }
 
 export function browserArgs(root, jobs) {
-  return ["build", "apps/web-wasm", "--target", "web", "--release", "--out-dir",
+  return ["build", "--mode", "no-install", "apps/web-wasm", "--target", "web", "--release", "--out-dir",
     path.join(root, "apps/web-wasm/wasm-pack-output/libos-perf/wasm/pkg"), "--locked"];
 }
 

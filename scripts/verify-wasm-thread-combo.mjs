@@ -3,17 +3,26 @@
 // 同时以独立 verification-harness 构建执行 Worker 故障注入。
 // 两种产物的证据分别报告；故障注入不代表产品包的同链注入。
 // 长验收包含构建、浏览器与清理，由外部 supervisor 共享 300000ms。
+// 嵌套预算：外层总计 300000ms；browser 内层总计 299000ms、清理 1000ms，
+// 因此内层有效执行预算为 298000ms，内层清理后仍给外层留出 1000ms 窗口。
+const OUTER_TOTAL_MS = 300000;
+const INNER_TOTAL_MS = 299000;
+const CLEANUP_RESERVE_MS = 1000;
+export const INNER_EXECUTION_MS = INNER_TOTAL_MS - CLEANUP_RESERVE_MS;
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { availableParallelism } from "node:os";
 import { mkdir, mkdtemp, readFile, readlink, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { preparePinnedSysroot } from "./wasm-panic/prepare-sysroot.mjs";
+import { preparePalSysroot } from "../packages/libos/tools/prepare-pal-sysroot.mjs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifySharedMemoryArtifact, verifyWebReleaseWasm } from "./check-web-release-wasm.mjs";
 import { LOCKED_WASM_BINDGEN } from "./wasm-pack-build.mjs";
 import { runBoundedCommand } from "./run-with-deadline.mjs";
+import { wasmOptBin } from "./wasm-opt-bin.mjs";
+import { FRONTEND_DIST_REUSE_MISS, verifyReusableFrontendDist } from "./frontend-build-identity.mjs";
 
 const rootDirectory = path.resolve(fileURLToPath(import.meta.url), "..", "..");
 export const LOCKED_TOOLCHAIN = "nightly-2026-09-05";
@@ -46,20 +55,36 @@ export function combineGateResults(results) {
   };
 }
 
-export async function runBrowserCombo({ jobs, startedAt, now = Date.now, run = runBoundedCommand, root = rootDirectory, prepare = prepareBrowserFailureFixture, verifyShared = verifySharedMemoryArtifact }) {
+export async function runBrowserCombo({ jobs, startedAt, now = Date.now, run = runBoundedCommand, root = rootDirectory, prepare = prepareBrowserFailureFixture, verifyShared = verifySharedMemoryArtifact,
+  verifyReusable = verifyReusableFrontendDist, verifyPostBuild = verifyReusableFrontendDist }) {
   const work = await prepare(root, process.env.STOCK_GAME_WASM_COMBO_DIR);
   try {
     const controller = new AbortController();
     const command = async (spec, env = {}) => {
-      const remaining = Math.floor(startedAt + 299000 - now());
-      if (remaining <= 1000) throw new Error("browser-combo 共享 deadline 已耗尽");
-      await run({ ...spec, cwd: root, env: { ...process.env, ...env, CARGO_BUILD_JOBS: String(jobs) }, timeoutMs: remaining, cleanupReserveMs: 1000, signal: controller.signal }, (chunk) => process.stdout.write(chunk));
+      const remaining = Math.floor(startedAt + INNER_TOTAL_MS - now());
+      if (remaining <= CLEANUP_RESERVE_MS) throw new Error("browser-combo 共享 deadline 已耗尽");
+      await run({ ...spec, cwd: root, env: { ...process.env, ...env, CARGO_BUILD_JOBS: String(jobs) }, timeoutMs: remaining, cleanupReserveMs: CLEANUP_RESERVE_MS, signal: controller.signal }, (chunk) => process.stdout.write(chunk));
     };
     const guard = async (body) => { try { await body(); } catch (error) { controller.abort(error); throw error; } };
     const outcomes = await Promise.allSettled([
       guard(async () => {
-        await command({ command: process.execPath, args: [path.join(root, "scripts/frontend-build.mjs"), "--jobs", String(jobs), "--package-manager", "pnpm"] });
-        await verifyShared(path.join(root, "apps/web/wasm-pkg"));
+        const reuseArgs = { root, distDirectory: path.join(root, "apps/web/dist"), packageManager: "pnpm", environment: process.env };
+        let reused;
+        try {
+          reused = await verifyReusable(reuseArgs);
+          process.stdout.write(`[combo/frontend-dist] reuse ${JSON.stringify(reused)}\n`);
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          if (error?.code !== FRONTEND_DIST_REUSE_MISS) {
+            throw new Error(`FRONTEND_DIST_GATE_RED: dist 复用门禁失败，禁止回退 frontend-build：${reason}`, { cause: error });
+          }
+          process.stdout.write(`[combo/frontend-dist] dist reuse miss: ${reason}\n`);
+          await command({ command: process.execPath, args: [path.join(root, "scripts/frontend-build.mjs"), "--jobs", String(jobs), "--package-manager", "pnpm"] });
+          const verified = await verifyPostBuild({ ...reuseArgs, jobs });
+          process.stdout.write(`[combo/frontend-dist] built ${JSON.stringify(verified)}\n`);
+        }
+        try { await verifyShared(path.join(root, "apps/web/wasm-pkg")); }
+        catch (error) { throw new Error(`FRONTEND_DIST_GATE_RED: shared-memory 实际产物门禁失败：${error instanceof Error ? error.message : String(error)}`, { cause: error }); }
         await command({ command: process.execPath, args: [path.join(root, "scripts/browser-combo-dist.mjs")] });
         await command({ command: process.execPath, args: [path.join(root, "agents/wasm-sync-parity/browser-runtime.mjs")] });
       }),
@@ -72,21 +97,25 @@ export async function runBrowserCombo({ jobs, startedAt, now = Date.now, run = r
   return "产品包真实 host/tick 与独立 verification-harness 故障注入及真实 host/UI 链均通过；故障注入不证明产品包同链注入";
 }
 
-async function prepareBrowserFailureFixture(root, directory) {
+export async function prepareBrowserFailureFixture(root, directory, prepareSysroot = preparePalSysroot, prepareOptimizer = wasmOptBin) {
   if (!directory || !path.isAbsolute(directory)) throw new Error("browser-combo 缺少 supervisor 工作目录");
   try {
     const rustc = execFileSync("rustup", ["which", "--toolchain", LOCKED_TOOLCHAIN, "rustc"], { encoding: "utf8", timeout: 5000 }).trim();
     const sysroot = path.join(directory, "sysroot");
-    await preparePinnedSysroot(rustc, sysroot);
+    await prepareSysroot(rustc, sysroot);
+    const optimizerDirectory = await prepareOptimizer(root);
+    const executable = path.join(optimizerDirectory, process.platform === "win32" ? "wasm-opt.cmd" : "wasm-opt");
+    const optimizer = { directory: optimizerDirectory, executable, version: 132, sha256: createHash("sha256").update(await readFile(executable)).digest("hex") };
+    process.stdout.write(`[combo/optimizer] ${JSON.stringify(optimizer)}\n`);
     const target = path.join(root, ".tmp/wasm-thread-combo-harness-target");
     await mkdir(target, { recursive: true });
-    return { env: { WASM_PANIC_SYSROOT: sysroot, CARGO_TARGET_DIR: target, WASM_PKG: path.join(directory, "pkg") }, cleanup: async () => {} };
+    return { env: { WASM_PANIC_SYSROOT: sysroot, CARGO_TARGET_DIR: target, WASM_PKG: path.join(directory, "pkg"), WASM_PACK_NO_OPT: "1", PATH: `${optimizerDirectory}${path.delimiter}${process.env.PATH ?? ""}` }, optimizer, cleanup: async () => {} };
   } catch (error) { throw error; }
 }
 
 async function runWorker(withBrowser, lockOnly, jobs) {
   const startedAt = Date.now();
-  process.stdout.write(`[combo/resources] ${JSON.stringify({jobs, available: availableParallelism(), sharedDeadlineMs:300000})}\n`);
+  process.stdout.write(`[combo/resources] ${JSON.stringify({jobs, available: availableParallelism(), sharedDeadlineMs:OUTER_TOTAL_MS})}\n`);
   const results = [];
 
   // 门 1：锁定矩阵（rustc 工具链 + rust-src + wasm32 target + wasm-pack 版本
@@ -129,8 +158,8 @@ async function runWorker(withBrowser, lockOnly, jobs) {
       args: ["build", "apps/web-wasm", "--target", "web", "--release", "--out-dir", "wasm-pack-output/frontend/wasm/pkg-combo"],
       cwd: rootDirectory,
       env: { ...process.env, RUSTUP_TOOLCHAIN: LOCKED_TOOLCHAIN, CARGO_BUILD_JOBS: String(jobs), CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR ?? path.join(rootDirectory, ".tmp/wasm-thread-combo-target") },
-      timeoutMs: Math.max(1, Math.min(290000, startedAt + 299000 - Date.now())),
-      cleanupReserveMs: 1000,
+      timeoutMs: Math.max(1, Math.min(INNER_TOTAL_MS, startedAt + INNER_TOTAL_MS - Date.now())),
+      cleanupReserveMs: CLEANUP_RESERVE_MS,
     }, (chunk) => process.stdout.write(`[combo/wasm-build] ${chunk}`));
     return "wasm-pack build 完成（nightly + build-std + atomics）";
   }));
@@ -191,15 +220,15 @@ export async function main(argv, { run = runBoundedCommand, env = process.env, n
     args: [fileURLToPath(import.meta.url), "--internal-worker", ...args, "--jobs", String(jobs)],
     cwd: rootDirectory,
     env: { ...env, STOCK_GAME_WASM_COMBO_INTERNAL_WORKER: "1" },
-    timeoutMs: lockOnly ? 10000 : 300000,
-    cleanupReserveMs: lockOnly ? 200 : 1000,
+    timeoutMs: lockOnly ? 10000 : OUTER_TOTAL_MS,
+    cleanupReserveMs: lockOnly ? 200 : CLEANUP_RESERVE_MS,
   }, (chunk) => process.stdout.write(chunk));
   const release = await acquire();
   let directory;
   try {
     directory = await allocate();
     return await run({ command: nodeExecutable, args: [fileURLToPath(import.meta.url), "--internal-worker", ...args, "--jobs", String(jobs)], cwd: rootDirectory,
-      env: { ...env, TMPDIR: directory, STOCK_GAME_WASM_COMBO_DIR: directory, STOCK_GAME_WASM_COMBO_INTERNAL_WORKER: "1" }, timeoutMs: 290000, cleanupReserveMs: 1000 }, (chunk) => process.stdout.write(chunk));
+      env: { ...env, TMPDIR: directory, STOCK_GAME_WASM_COMBO_DIR: directory, STOCK_GAME_WASM_COMBO_INTERNAL_WORKER: "1" }, timeoutMs: INNER_TOTAL_MS, cleanupReserveMs: CLEANUP_RESERVE_MS }, (chunk) => process.stdout.write(chunk));
   } finally {
     try { if (directory !== undefined) await cleanup(directory); } finally { await release(); }
   }
@@ -231,8 +260,8 @@ if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLTo
     const args = process.argv.slice(2);
     if (args.includes("--browser") && process.env.STOCK_GAME_WASM_COMBO_SUPERVISED !== "1") {
       await runBoundedCommand({ command: process.execPath,
-        args: [path.join(rootDirectory, "scripts/run-long-validation.mjs"), "300000", "--", process.execPath, fileURLToPath(import.meta.url), ...args],
-        cwd: rootDirectory, env: { ...process.env, STOCK_GAME_WASM_COMBO_SUPERVISED: "1" }, timeoutMs: 300000, cleanupReserveMs: 1000 }, (chunk) => process.stdout.write(chunk));
+        args: [path.join(rootDirectory, "scripts/run-long-validation.mjs"), String(OUTER_TOTAL_MS), "--", process.execPath, fileURLToPath(import.meta.url), ...args],
+        cwd: rootDirectory, env: { ...process.env, STOCK_GAME_WASM_COMBO_SUPERVISED: "1" }, timeoutMs: OUTER_TOTAL_MS, cleanupReserveMs: CLEANUP_RESERVE_MS }, (chunk) => process.stdout.write(chunk));
     } else await main(args);
   } catch (error) { process.stderr.write(`${error.message}\n`); process.exitCode = 1; }
 }

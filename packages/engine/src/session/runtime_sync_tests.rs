@@ -113,7 +113,7 @@ fn ordinary_callback_failure_keeps_old_mirror_and_first_error() {
         description: "私有 candidate 最后 callback 拒绝".to_owned(),
     };
     let failed: Result<(), StepFatal> =
-        game.runtime_step_with_prepared_mirror(&mut driver, |projection, facts| {
+        game.runtime_step_with_prepared_mirror(&mut driver, |mut projection, facts| {
             assert_eq!(projection.tick(), 1, "callback 读取已准备的新拍");
             projection
                 .project_frame(facts)?
@@ -255,7 +255,7 @@ fn day_end_callback_failure_keeps_published_retained_and_old_mirror() {
     };
 
     let failed: Result<((), _), StepFatal> =
-        game.step_frame_and_commit_via_runtime(|projection, facts| {
+        game.step_frame_and_commit_via_runtime(|mut projection, facts| {
             assert_eq!(projection.tick(), 4);
             projection
                 .project_frame(facts)?
@@ -642,7 +642,7 @@ fn delayed_preauction_progress_does_not_create_active_candle() {
     let mut game = GameSession::new(setup, 42).unwrap();
     let mut driver = crate::runtime::drive::RuntimeDriver::from_session(&mut game).unwrap();
     let frame = game
-        .runtime_step_with_prepared_mirror(&mut driver, |projection, facts| {
+        .runtime_step_with_prepared_mirror(&mut driver, |mut projection, facts| {
             projection.project_frame(facts)
         })
         .unwrap();

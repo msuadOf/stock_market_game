@@ -86,8 +86,26 @@ impl PausePreferences {
     }
 }
 
+pub(crate) struct PreparedCivilUpdate {
+    update: CivilUpdate,
+}
+
+impl PreparedCivilUpdate {
+    pub(crate) fn finish(mut self, intraday: Vec<TickFrame>) -> CivilUpdate {
+        self.update.refresh.intraday = intraday;
+        self.update
+    }
+}
+
 impl CivilUpdate {
     pub fn validate(&self) -> Result<(), ProtocolError> {
+        self.validate_with_intraday(self.refresh.intraday.iter())
+    }
+
+    pub(crate) fn validate_with_intraday<'a>(
+        &self,
+        mut intraday: impl Iterator<Item = &'a TickFrame>,
+    ) -> Result<(), ProtocolError> {
         super::facts::validate_facts(&self.facts)?;
         self.boundary.validate(self)?;
         validate_sequence(
@@ -167,15 +185,13 @@ impl CivilUpdate {
             return Err(ProtocolError::CivilBoundary);
         }
         if self.kinds.contains(&CivilUpdateKind::AfterClose) {
-            let history = &self.refresh.intraday;
-            super::validate_frames(history)?;
-            if u64::try_from(history.len()).ok() != Some(self.refresh.ticks_per_day)
-                || history.last().map(|frame| (frame.tick, frame.seq_to))
-                    != Some((self.tick, self.seq_from))
+            let (len, _, last) = super::validate_frame_refs(intraday)?;
+            if u64::try_from(len).ok() != Some(self.refresh.ticks_per_day)
+                || (last.tick, last.seq_to) != (self.tick, self.seq_from)
             {
                 return Err(ProtocolError::CivilBoundary);
             }
-        } else if !self.refresh.intraday.is_empty() {
+        } else if intraday.next().is_some() {
             return Err(ProtocolError::CivilBoundary);
         }
         Ok(())
@@ -236,23 +252,30 @@ impl GameSession {
         Ok(update)
     }
 
+    #[cfg(test)]
     fn validate_civil_intraday(
         &self,
         intraday: &[TickFrame],
+    ) -> Result<crate::session::CivilPhase, SessionError> {
+        self.validate_civil_intraday_refs(intraday.iter())
+    }
+
+    fn validate_civil_intraday_refs<'a>(
+        &self,
+        intraday: impl Iterator<Item = &'a TickFrame>,
     ) -> Result<crate::session::CivilPhase, SessionError> {
         let settled_phase = self.civil_clock().phase();
         let after_close = settled_phase != crate::session::CivilPhase::ClosedDay;
         if after_close {
             // fault3001-3008：借用现有历史校验，不为门禁建立第二份发布事实。
-            super::validate_frames(intraday)
+            let (_, first, last) = super::validate_frame_refs(intraday)
                 .map_err(|error| SessionError::InvalidSave(protocol_save_fault(error)))?;
             let expected_start = self
                 .tick()
                 .checked_sub(self.state.setup.ticks_per_day)
                 .and_then(|tick| tick.checked_add(1));
-            if intraday.first().map(|frame| frame.tick) != expected_start
-                || intraday.last().map(|frame| (frame.tick, frame.seq_to))
-                    != Some((self.tick(), self.seq()))
+            if Some(first.tick) != expected_start
+                || (last.tick, last.seq_to) != (self.tick(), self.seq())
             {
                 // fault3009: civil refresh 必须覆盖完整收盘会话（帧首 tick/末帧 tick+seq 与会话权威不符；
                 // 原文本 "civil refresh requires the complete closing session"）。
@@ -262,6 +285,7 @@ impl GameSession {
         Ok(settled_phase)
     }
 
+    #[cfg(test)]
     fn project_civil_update(
         &self,
         intraday: Vec<TickFrame>,
@@ -270,6 +294,17 @@ impl GameSession {
         report: crate::session::CivilDayEndReport,
         fact_cursor: &SessionFactCursor,
     ) -> Result<CivilUpdate, SessionError> {
+        self.project_civil_update_metadata(settled_phase, seq_from, report, fact_cursor)
+            .map(|prepared| prepared.finish(intraday))
+    }
+
+    fn project_civil_update_metadata(
+        &self,
+        settled_phase: crate::session::CivilPhase,
+        seq_from: u64,
+        report: crate::session::CivilDayEndReport,
+        fact_cursor: &SessionFactCursor,
+    ) -> Result<PreparedCivilUpdate, SessionError> {
         let mut kinds = Vec::new();
         if settled_phase != crate::session::CivilPhase::ClosedDay {
             kinds.push(CivilUpdateKind::AfterClose);
@@ -285,43 +320,45 @@ impl GameSession {
         let facts = fact_cursor
             .assign_session_facts(report.events)
             .map_err(|error| SessionError::InvalidSave(protocol_save_fault(error)))?;
-        Ok(CivilUpdate {
-            boundary: CivilBoundary {
-                settled_date: report.settled_date,
-                settled_phase,
-                next_date: report.next_date,
-                next_status: report.next_status.clone(),
-            },
-            facts,
-            kinds,
-            tick: self.tick(),
-            civil_date: self.civil_date().to_iso(),
-            seq_from,
-            seq_to: self.seq(),
-            refresh: CivilRefresh {
-                ticks_per_day: self.state.setup.ticks_per_day,
-                snapshot: self.snapshot(),
-                securities: self.state.setup.stocks.clone(),
-                intraday,
-                public_publication_ids: self
-                    .state
-                    .library
-                    .all_publication_ids()
-                    // fault3010: 信息域公布 id 重复；ctx[0]=重复的 PublicationId 数值。
-                    // fault3011: InformationError 其余变体兜底（all_publication_ids 当前只产
-                    // DuplicatePublicationId，此臂防御式保留，不静默吞掉未来新增变体）。
-                    .map_err(|error| match error {
-                        crate::information::InformationError::DuplicatePublicationId { id } => {
-                            SessionError::InvalidSave(ValidationFault::new(
-                                3010,
-                                vec![u64::from(id.value())],
-                            ))
-                        }
-                        _ => SessionError::InvalidSave(ValidationFault::bare(3011)),
-                    })?
-                    .into_iter()
-                    .map(|id| id.value().to_string())
-                    .collect(),
+        Ok(PreparedCivilUpdate {
+            update: CivilUpdate {
+                boundary: CivilBoundary {
+                    settled_date: report.settled_date,
+                    settled_phase,
+                    next_date: report.next_date,
+                    next_status: report.next_status.clone(),
+                },
+                facts,
+                kinds,
+                tick: self.tick(),
+                civil_date: self.civil_date().to_iso(),
+                seq_from,
+                seq_to: self.seq(),
+                refresh: CivilRefresh {
+                    ticks_per_day: self.state.setup.ticks_per_day,
+                    snapshot: self.snapshot(),
+                    securities: self.state.setup.stocks.clone(),
+                    intraday: Vec::new(),
+                    public_publication_ids: self
+                        .state
+                        .library
+                        .all_publication_ids()
+                        // fault3010: 信息域公布 id 重复；ctx[0]=重复的 PublicationId 数值。
+                        // fault3011: InformationError 其余变体兜底（all_publication_ids 当前只产
+                        // DuplicatePublicationId，此臂防御式保留，不静默吞掉未来新增变体）。
+                        .map_err(|error| match error {
+                            crate::information::InformationError::DuplicatePublicationId { id } => {
+                                SessionError::InvalidSave(ValidationFault::new(
+                                    3010,
+                                    vec![u64::from(id.value())],
+                                ))
+                            }
+                            _ => SessionError::InvalidSave(ValidationFault::bare(3011)),
+                        })?
+                        .into_iter()
+                        .map(|id| id.value().to_string())
+                        .collect(),
+                },
             },
         })
     }

@@ -27,6 +27,53 @@ fn spawn_world(ticks_per_day: u64) -> World {
     .expect("世界构造")
 }
 
+#[test]
+fn start_snapshot_shares_world_arc_until_tick_install_replaces_it() {
+    let mut world = spawn_world(30);
+    let start_base = world.public_views_arc_for_test();
+
+    world.run_ticks(1).expect("首 tick");
+    let start = world
+        .last_start_snapshot_for_test()
+        .expect("真实 Start snapshot 已捕获");
+    assert!(Arc::ptr_eq(&start.stocks, &start_base));
+    let installed = world.public_views_arc_for_test();
+    assert!(!Arc::ptr_eq(&installed, &start_base));
+    assert!(!Arc::ptr_eq(&installed, &start.stocks));
+    world.shutdown().expect("关停");
+}
+
+#[test]
+fn later_ticks_preserve_old_start_snapshot_and_published_tick() {
+    let mut world = spawn_world(30);
+    world.run_ticks(1).expect("首 tick");
+    let start = world
+        .last_start_snapshot_for_test()
+        .expect("真实 Start snapshot 已捕获");
+    let start_stocks = start.stocks.as_ref().clone();
+    let publication = world.publication();
+    let published = publication.load();
+    let published_views: Vec<_> = published
+        .desks
+        .iter()
+        .map(|shard| (*shard.view).clone())
+        .collect();
+
+    world.run_ticks(2).expect("后续两 tick");
+    assert_eq!(start.stocks.as_ref(), &start_stocks);
+    assert_eq!(published.tick, 1);
+    assert_eq!(
+        published
+            .desks
+            .iter()
+            .map(|shard| (*shard.view).clone())
+            .collect::<Vec<_>>(),
+        published_views
+    );
+    assert!(!Arc::ptr_eq(&published, &publication.load()));
+    world.shutdown().expect("关停");
+}
+
 // ── J4 判据（一致性）：tick 序列与版本内分片一致 ──
 
 #[test]

@@ -2,9 +2,11 @@
 use super::continuous_matching::IncrementalContinuousStockCoordinator;
 #[cfg(test)]
 use super::continuous_matching_adapter::prepare_incremental_continuous_inputs;
+#[cfg(any(test, feature = "verification-harness"))]
+use super::GameSession;
 use super::{
     continuous_matching::ContinuousStockInput, stock_stream::continuous_shards,
-    DecisionResourceSnapshot, GameSession, StepFatal,
+    DecisionResourceSnapshot, StepFatal,
 };
 use crate::StockId;
 use std::collections::BTreeMap;
@@ -24,7 +26,7 @@ pub(in crate::session) struct ReadOnlyStart {
 }
 
 // T3（ADR-0042 §T3）：SpeculativePrepareStash 与投机命中/未中计数器已删除
-// （commit tail 生产块已退役；非投机快速路径保留——can_prepare/prepare）。
+// （commit tail 生产块已退役；非投机快速路径入口仅供测试与 verification harness 消费）。
 #[derive(Clone, Copy)]
 pub(super) enum StartWork {
     ProjectedRow,
@@ -32,6 +34,7 @@ pub(super) enum StartWork {
     CapturedInputs,
 }
 
+#[cfg(any(test, feature = "verification-harness"))]
 pub(super) fn can_prepare(session: &GameSession) -> bool {
     session.phase() == crate::TradingPhase::Continuous
         && session.state.envelope_ledger.iter().next().is_some()
@@ -42,13 +45,14 @@ pub(super) fn can_prepare(session: &GameSession) -> bool {
             .any(|lifecycle| lifecycle.expires_market_minute <= session.current_market_minute())
 }
 
+#[cfg(any(test, feature = "verification-harness"))]
 pub(super) fn prepare(session: &GameSession) -> ReadOnlyStart {
     prepare_with_observer(session, |_| {})
 }
 
 /// 完整 read-only 准备的读视图版本（与 prepare 同构）。Sol 终审·冗余收口：
-/// 生产入口只剩 `prepare`（快照路径）；本读视图入口无生产调用方，仅测试
-/// 消费——收编为 `#[cfg(test)]`，非测试构建不再编译该退役入口。
+/// 快照包装入口 `prepare` 仅供测试与 verification harness 消费；本读视图入口
+/// 无生产调用方，仅测试消费——收编为 `#[cfg(test)]`，非测试构建不再编译该退役入口。
 #[cfg(test)]
 pub(in crate::session::pipeline) fn prepare_on(
     view: &super::npc_split::SessionReadView<'_>,
@@ -131,6 +135,7 @@ fn prepare_on_with_observer(
     }
 }
 
+#[cfg(any(test, feature = "verification-harness"))]
 fn prepare_with_observer(
     session: &GameSession,
     observe: impl Fn(StartWork) + Sync,

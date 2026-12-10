@@ -622,7 +622,9 @@ impl Drop for PlanRootCoordinator {
                                 }
                             }
                         }
-                        Err(mpsc::TryRecvError::Disconnected) if !libos::thread_facade::panicking() => {
+                        Err(mpsc::TryRecvError::Disconnected)
+                            if !libos::thread_facade::panicking() =>
+                        {
                             panic!(
                                 "plan root worker ended without a result（Drop 排空期无标记静默消失）"
                             );

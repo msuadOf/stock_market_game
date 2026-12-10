@@ -479,29 +479,207 @@ fn real_trade_fact_retains_both_receipt_legs_and_t1_delivery() {
 }
 
 #[test]
-fn civil_publication_copies_history_only_for_the_delivery_boundary() {
+fn prepared_projection_shares_runtime_account_and_order_storage() {
+    let game = GameSession::new(two_stock_setup(), 69).unwrap();
+    let snapshot = game.runtime_snapshot();
+    let runtime =
+        GameSession::public_runtime_from_prepared(&snapshot, game.player_working_orders()).unwrap();
+    let mut prepared =
+        crate::session::protocol::commit::PreparedTickProjection { snapshot, runtime };
+    let seq_from = prepared.snapshot.seq;
+    let (_, projected) = crate::session::protocol::commit::TickCandidateProjection::from_prepared(
+        &mut prepared,
+        seq_from,
+    )
+    .project_frame_and_runtime(Vec::new())
+    .unwrap();
+    assert!(
+        projected.test_shares_storage_with(&prepared.runtime),
+        "Prepared 投影必须共享账户与玩家订单存储"
+    );
+    assert!(prepared.snapshot.markets.is_empty());
+    assert!(prepared.snapshot.active_daily_candles.is_empty());
+}
+
+#[test]
+fn prepared_projection_moves_maps_and_preserves_clone_path_parity() {
+    use crate::session::protocol::{TickCandidateProjection, TickFrame};
+
+    let mut game = GameSession::new(two_stock_setup(), 70).unwrap();
+    let frame = game.step_frame().unwrap();
+    frame.validate().unwrap();
+    let mut snapshot = game.runtime_snapshot();
+    snapshot.tick = frame.tick;
+    snapshot.seq = frame.seq_to;
+    snapshot.phase = game.phase();
+    snapshot.mirror_origin = game.runtime_mirror_origin();
+    let expected = TickFrame {
+        facts: frame.facts.clone(),
+        tick: frame.tick,
+        timeseries_payload: crate::session::protocol::project_timeseries(
+            &frame.facts,
+            snapshot.clone(),
+        ),
+        seq_from: frame.seq_from,
+        seq_to: frame.seq_to,
+    };
+    let runtime =
+        GameSession::public_runtime_from_prepared(&snapshot, game.player_working_orders()).unwrap();
+    let expected_runtime = runtime.clone();
+    let metadata = (
+        snapshot.tick,
+        snapshot.seq,
+        snapshot.phase,
+        snapshot.mirror_origin,
+    );
+    let mut prepared =
+        crate::session::protocol::commit::PreparedTickProjection { snapshot, runtime };
+    let (actual, projected_runtime) =
+        TickCandidateProjection::from_prepared(&mut prepared, frame.seq_from)
+            .project_frame_and_runtime(frame.facts.clone())
+            .unwrap();
+
+    assert_eq!(actual, expected, "移动后必须逐字段保持旧 clone 路径结果");
+    assert_eq!(
+        serde_json::to_value(&actual).unwrap(),
+        serde_json::to_value(&expected).unwrap(),
+        "移动后必须保持 TickFrame serde 输出"
+    );
+    assert_eq!(
+        projected_runtime.test_projection(),
+        expected_runtime.test_projection(),
+        "移动后 runtime 字段与 serde 投影必须保持不变"
+    );
+    assert!(projected_runtime.test_shares_storage_with(&prepared.runtime));
+    assert!(prepared.snapshot.markets.is_empty());
+    assert!(prepared.snapshot.active_daily_candles.is_empty());
+    assert_eq!(
+        (
+            prepared.snapshot.tick,
+            prepared.snapshot.seq,
+            prepared.snapshot.phase,
+            prepared.snapshot.mirror_origin,
+        ),
+        metadata,
+        "移动两个 map 后安装校验元数据必须保持可读"
+    );
+}
+
+#[test]
+fn civil_publication_moves_history_without_cloning_for_the_delivery_boundary() {
     use crate::session::protocol::take_frame_clones_for_test;
     let setup = two_stock_setup();
     let frame_count = setup.ticks_per_day as usize;
     let mut session = super::ProtocolSession::new(setup, 68).unwrap();
-    let mut fact_count = 0;
-    for _ in 0..frame_count {
-        fact_count += session.step_frame().unwrap().facts.len();
+    let mut first_facts = None;
+    for index in 0..frame_count {
+        session.step_frame().unwrap();
+        if index == 0 {
+            first_facts = Some(session.state.intraday.last().unwrap().facts.as_ptr() as usize);
+        }
     }
+    let owner = first_facts.unwrap();
     take_frame_clones_for_test();
     let update = session.end_civil_day_update().unwrap();
     assert_eq!(update.refresh.intraday.len(), frame_count);
     assert_eq!(
         take_frame_clones_for_test(),
-        (frame_count, fact_count),
-        "只允许从保留的历史构造一次 owned 交付数组；只读校验及 project 不得复制 Frame/EventFact"
-    );
-    update.validate().unwrap();
-    assert_eq!(
-        take_frame_clones_for_test(),
         (0, 0),
-        "对已经 owned 的 CivilUpdate 重复校验必须零复制"
+        "日结必须移动唯一 history chunk"
     );
+    assert_eq!(update.refresh.intraday[0].facts.as_ptr() as usize, owner);
+    update.validate().unwrap();
+    assert_eq!(take_frame_clones_for_test(), (0, 0));
+}
+
+#[test]
+fn civil_publication_checkpoint_fallback_clones_only_shared_prefix() {
+    use crate::session::protocol::take_frame_clones_for_test;
+    let mut setup = two_stock_setup();
+    setup.ticks_per_day = 8;
+    let mut session = super::ProtocolSession::new(setup, 68).unwrap();
+    let mut prefix_facts = 0;
+    for _ in 0..5 {
+        prefix_facts += session.step_frame().unwrap().facts.len();
+    }
+    let checkpoint = session.checkpoint().unwrap();
+    let prefix: Vec<_> = checkpoint
+        .state
+        .intraday
+        .iter()
+        .map(|frame| frame.facts.as_ptr())
+        .collect();
+    let mut suffix = Vec::new();
+    for _ in 0..3 {
+        session.step_frame().unwrap();
+        suffix.push(session.state.intraday.last().unwrap().facts.as_ptr() as usize);
+    }
+    take_frame_clones_for_test();
+    let update = session.end_civil_day_update().unwrap();
+    assert_eq!(take_frame_clones_for_test(), (5, prefix_facts));
+    for (index, pointer) in prefix.into_iter().enumerate() {
+        assert_ne!(update.refresh.intraday[index].facts.as_ptr(), pointer);
+        assert_eq!(
+            checkpoint
+                .state
+                .intraday
+                .iter()
+                .nth(index)
+                .unwrap()
+                .facts
+                .as_ptr(),
+            pointer
+        );
+    }
+    for (index, pointer) in suffix.into_iter().enumerate() {
+        assert_eq!(
+            update.refresh.intraday[index + 5].facts.as_ptr() as usize,
+            pointer
+        );
+    }
+}
+
+#[test]
+fn civil_publication_empty_history_after_checkpoint_does_not_clone() {
+    use crate::session::protocol::take_frame_clones_for_test;
+    let mut setup = two_stock_setup();
+    setup.start_date = crate::CivilDate::from_iso("2030-01-05").unwrap();
+    let mut session = super::ProtocolSession::new(setup, 68).unwrap();
+    session.checkpoint().unwrap();
+    take_frame_clones_for_test();
+    let update = session.end_civil_day_update().unwrap();
+    assert!(update.refresh.intraday.is_empty());
+    assert_eq!(take_frame_clones_for_test(), (0, 0));
+}
+
+#[test]
+fn civil_publication_rejects_empty_after_close_history_without_cloning() {
+    use crate::session::protocol::take_frame_clones_for_test;
+    let mut session = super::ProtocolSession::new(two_stock_setup(), 68).unwrap();
+    session.checkpoint().unwrap();
+    take_frame_clones_for_test();
+    assert!(session.end_civil_day_update().is_err());
+    assert_eq!(take_frame_clones_for_test(), (0, 0));
+    assert!(session.state.intraday.is_empty());
+}
+
+#[test]
+fn civil_update_rejects_non_after_close_with_nonempty_history() {
+    let mut setup = two_stock_setup();
+    setup.start_date = crate::CivilDate::from_iso("2030-01-05").unwrap();
+    let mut session = super::ProtocolSession::new(setup, 68).unwrap();
+    let mut update = session.end_civil_day_update().unwrap();
+    update
+        .refresh
+        .intraday
+        .push(crate::session::protocol::TickFrame {
+            tick: 1,
+            facts: Vec::new(),
+            timeseries_payload: Default::default(),
+            seq_from: 0,
+            seq_to: 0,
+        });
+    assert!(update.validate().is_err());
 }
 
 #[test]
@@ -525,7 +703,7 @@ fn projection_moves_the_same_record_batch_and_rejected_callback_installs_nothing
         description: "拒绝已构造但未提交的 publication".into(),
     };
     let mut projected = 0;
-    let failure = game.step_frame_and_commit(false, |projection, facts| {
+    let failure = game.step_frame_and_commit(false, |mut projection, facts| {
         assert!(!facts.is_empty());
         let owner = facts.as_ptr();
         let frame = projection.project_frame(facts)?;

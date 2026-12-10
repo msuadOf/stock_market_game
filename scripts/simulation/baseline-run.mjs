@@ -689,7 +689,7 @@ async function collectSimulationGit(exec, repoRoot, deadline) {
   return { ...git, dirty_paths: dirtyPaths };
 }
 
-async function collectSimulationSourceFingerprint(exec, repoRoot, deadline) {
+export async function collectSimulationSourceFingerprint(exec, repoRoot, deadline) {
   const sourceArguments = ["--", ...SIMULATION_SOURCE_INPUTS];
   const committedTree = (await mustSucceed(exec, repoRoot, "git", ["rev-parse", "HEAD^{tree}"], deadline)).trim();
   const dirtyPatch = await mustSucceed(exec, repoRoot, "git", ["diff", "--binary", "--no-ext-diff", "HEAD", ...sourceArguments], deadline);
@@ -1261,7 +1261,7 @@ function simulationBuildRecord(preparedFixture) {
   };
 }
 
-async function prepareSimulationOutput({ outputDir, resume, exec, repoRoot, workspacePaths, prepareFixture, resourcePolicy, prepareTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS }) {
+async function prepareSimulationOutput({ outputDir, resume, exec, repoRoot, workspacePaths, prepareFixture, resourcePolicy, prepareTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS, collectSourceFingerprint = collectSimulationSourceFingerprint }) {
   return withSimulationDeadline({
     childTimeoutMs: Math.min(SIMULATION_CHILD_TIMEOUT_MS, prepareTimeoutMs),
     batchTimeoutMs: prepareTimeoutMs,
@@ -1279,11 +1279,11 @@ async function prepareSimulationOutput({ outputDir, resume, exec, repoRoot, work
   }
   const [git, sourceFingerprint] = await Promise.all([
     collectSimulationGit(exec, repoRoot, deadline),
-    collectSimulationSourceFingerprint(exec, repoRoot, deadline),
+    collectSourceFingerprint(exec, repoRoot, deadline),
   ]);
   const preparedFixture = await prepareFixture({ exec, repoRoot, workspacePaths: resolvedWorkspacePaths, deadline, resourcePolicy, sourceFingerprint });
   validatePreparedSimulationFixture(preparedFixture, resourcePolicy, sourceFingerprint, resolvedWorkspacePaths);
-  const sourceFingerprintAfterBuild = await collectSimulationSourceFingerprint(exec, repoRoot, deadline);
+  const sourceFingerprintAfterBuild = await collectSourceFingerprint(exec, repoRoot, deadline);
   if (sourceFingerprintAfterBuild.digest !== sourceFingerprint.digest) {
     throw new Error("simulation acceptance source fingerprint changed while preparing the fixture binary");
   }
@@ -1393,12 +1393,12 @@ class SimulationBatchContext {
   }
 }
 
-export async function captureAfter({ outputDir, exec = realExec, repoRoot = REPO_ROOT, workspacePaths, timeoutMs = SIMULATION_CHILD_TIMEOUT_MS, batchTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS, prepareTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS, seeds = MATRIX_SEEDS, reportSource = "current_session_setup", primaryNaturalDays = SIMULATION_PRIMARY_NATURAL_DAYS, crossYearNaturalDays = SIMULATION_CROSS_YEAR_NATURAL_DAYS, batchSize = Number.POSITIVE_INFINITY, resume = false, atomicWrite = writeAtomically, prepareFixture = prepareSimulationFixtureExecutable, resourcePolicy, maximumThreadCount = "auto" }) {
+export async function captureAfter({ outputDir, exec = realExec, repoRoot = REPO_ROOT, workspacePaths, timeoutMs = SIMULATION_CHILD_TIMEOUT_MS, batchTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS, prepareTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS, seeds = MATRIX_SEEDS, reportSource = "current_session_setup", primaryNaturalDays = SIMULATION_PRIMARY_NATURAL_DAYS, crossYearNaturalDays = SIMULATION_CROSS_YEAR_NATURAL_DAYS, batchSize = Number.POSITIVE_INFINITY, resume = false, atomicWrite = writeAtomically, prepareFixture = prepareSimulationFixtureExecutable, resourcePolicy, maximumThreadCount = "auto", collectSourceFingerprint = collectSimulationSourceFingerprint }) {
   if (reportSource !== "current_session_setup") throw new Error("after report source must be current_session_setup");
   if (!sameSeedList(seeds, MATRIX_SEEDS)) throw new Error("after seed list must exactly match simulation acceptance seed matrix");
   resourcePolicy ??= await detectSimulationResourcePolicy({ maximumThreadCount });
   validateSimulationResourcePolicy(resourcePolicy);
-  const { git, sourceFingerprint, preparedFixture } = await SimulationBatchContext.prepare({ outputDir, resume, exec, repoRoot, workspacePaths, prepareFixture, resourcePolicy, prepareTimeoutMs });
+  const { git, sourceFingerprint, preparedFixture } = await SimulationBatchContext.prepare({ outputDir, resume, exec, repoRoot, workspacePaths, prepareFixture, resourcePolicy, prepareTimeoutMs, collectSourceFingerprint });
   return withSimulationDeadline({ childTimeoutMs: timeoutMs, batchTimeoutMs }, async (deadline) => {
   const batch = new SimulationBatchContext({ outputDir, exec, repoRoot, deadline, git, sourceFingerprint, preparedFixture, resourcePolicy, batchSize, resume, atomicWrite });
   let [primary, crossYear] = await batch.capture_after_matrices({ seeds, primaryNaturalDays, crossYearNaturalDays });
@@ -1412,13 +1412,13 @@ export async function captureAfter({ outputDir, exec = realExec, repoRoot = REPO
   });
 }
 
-export async function captureSensitivity({ outputDir, exec = realExec, repoRoot = REPO_ROOT, workspacePaths, timeoutMs = SIMULATION_CHILD_TIMEOUT_MS, batchTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS, prepareTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS, behaviorMultipliers = SENSITIVITY_MULTIPLIERS, eventMultipliers = SENSITIVITY_MULTIPLIERS, volumeDenominatorMultipliers = SENSITIVITY_MULTIPLIERS, naturalDays = SIMULATION_PRIMARY_NATURAL_DAYS, batchSize = Number.POSITIVE_INFINITY, resume = false, atomicWrite = writeAtomically, prepareFixture = prepareSimulationFixtureExecutable, resourcePolicy, maximumThreadCount = "auto" }) {
+export async function captureSensitivity({ outputDir, exec = realExec, repoRoot = REPO_ROOT, workspacePaths, timeoutMs = SIMULATION_CHILD_TIMEOUT_MS, batchTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS, prepareTimeoutMs = SIMULATION_BATCH_TIMEOUT_MS, behaviorMultipliers = SENSITIVITY_MULTIPLIERS, eventMultipliers = SENSITIVITY_MULTIPLIERS, volumeDenominatorMultipliers = SENSITIVITY_MULTIPLIERS, naturalDays = SIMULATION_PRIMARY_NATURAL_DAYS, batchSize = Number.POSITIVE_INFINITY, resume = false, atomicWrite = writeAtomically, prepareFixture = prepareSimulationFixtureExecutable, resourcePolicy, maximumThreadCount = "auto", collectSourceFingerprint = collectSimulationSourceFingerprint }) {
   requireSensitivityMatrix(behaviorMultipliers, "behavior");
   requireSensitivityMatrix(eventMultipliers, "event");
   requireSensitivityMatrix(volumeDenominatorMultipliers, "volume denominator assumption");
   resourcePolicy ??= await detectSimulationResourcePolicy({ maximumThreadCount });
   validateSimulationResourcePolicy(resourcePolicy);
-  const { git, sourceFingerprint, preparedFixture } = await SimulationBatchContext.prepare({ outputDir, resume, exec, repoRoot, workspacePaths, prepareFixture, resourcePolicy, prepareTimeoutMs });
+  const { git, sourceFingerprint, preparedFixture } = await SimulationBatchContext.prepare({ outputDir, resume, exec, repoRoot, workspacePaths, prepareFixture, resourcePolicy, prepareTimeoutMs, collectSourceFingerprint });
   return withSimulationDeadline({ childTimeoutMs: timeoutMs, batchTimeoutMs }, async (deadline) => {
   const requests = [
     ...behaviorMultipliers.map((multiplier) => ({ dimension: "behavior", multiplier, behavior: multiplier, event: 1, volumeDenominatorAssumption: 1 })),

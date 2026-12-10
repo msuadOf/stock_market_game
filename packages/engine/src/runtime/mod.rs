@@ -98,6 +98,8 @@ mod calendar_reopen_lifecycle_tests;
 #[cfg(all(test, libos_native))]
 mod candle_retirement_tests;
 #[cfg(all(test, libos_native))]
+mod coordinator_epoch_integration_tests;
+#[cfg(all(test, libos_native))]
 mod day_end_public_views_tests;
 #[cfg(all(test, libos_native))]
 mod day_end_tests;

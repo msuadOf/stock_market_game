@@ -4,7 +4,7 @@ function owned(url: URL, name: string): Worker {
   const worker = new Worker(url, { type: 'module', name });
   const terminate = worker.terminate.bind(worker);
   worker.terminate = () => { observations.postMessage({ type: 'termination', name }); terminate(); };
-  worker.addEventListener('error', event => observations.postMessage({ type: 'nativeError', name, message: event.message }));
+  worker.addEventListener('error', event => observations.postMessage({ type: 'nativeError', name, message: event.message, filename: event.filename, lineno: event.lineno, colno: event.colno }));
   return worker;
 }
 createEngineControlOwner({

@@ -192,10 +192,11 @@ export function oneOf<T extends string>(value: unknown, path: string, variants: 
 
 export function map<T>(value: unknown, path: string, parseKey: (key: string, keyPath: string) => void, parseValue: (nested: unknown, nestedPath: string) => T): Record<string, T> {
   const parsed = record(value, path)
-  const result: [string, T][] = []
-  for (const [key, nested] of Object.entries(parsed)) {
+  const result = Object.create(null) as Record<string, T>
+  for (const key of Object.keys(parsed)) {
     parseKey(key, `${path}.${key}`)
-    result.push([key, parseValue(nested, `${path}.${key}`)])
+    result[key] = parseValue(parsed[key], `${path}.${key}`)
   }
-  return Object.fromEntries(result)
+  Object.setPrototypeOf(result, Object.prototype)
+  return result
 }

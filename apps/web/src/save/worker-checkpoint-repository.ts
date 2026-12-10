@@ -2,6 +2,7 @@
 import { OrderedIndexedDbWrite } from "../../../../packages/libos/browser/ordered-indexeddb-write.ts";
 import { CompressedSaveRepository, type SaveCompressionCodec } from "./save-repository.ts";
 import { QUICK_SAVE_KEY, SAVE_DATABASE, SAVE_OBJECT_STORE } from "./save-storage-keys.ts";
+import type { StrictSaveEnvelope } from "./schema/root.ts";
 
 const LEASE_KEY = QUICK_SAVE_KEY + ":writer";
 type WriterRecord = { readonly lease: string; readonly seq: string };
@@ -43,12 +44,12 @@ export class WorkerCheckpointRepository {
 
   close(): Promise<void> { return this.storage.close(); }
 
-  async write(sequence: bigint, envelope: unknown): Promise<boolean> {
+  async write(sequence: bigint, envelope: StrictSaveEnvelope): Promise<boolean> {
     const codec = new CompressedSaveRepository({
       getItem: () => { throw new Error("归档副实例只写压缩快速槽"); },
       setItem: (_key, gzip) => this.storage.change(LEASE_KEY, previous => chooseCheckpointWrite(previous, this.lease, sequence, gzip, this.allowInitialClaim)),
     }, this.compression, QUICK_SAVE_KEY);
-    const applied = await codec.save(envelope);
+    const applied = await codec.saveParsed(envelope);
     if (applied) this.allowInitialClaim = false;
     return applied;
   }

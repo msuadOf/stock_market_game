@@ -29,8 +29,19 @@ export class CompressedSaveRepository {
   }
 
   async save(slot: unknown, isCurrent: () => boolean = () => true): Promise<boolean> {
+    let parsed: StrictSaveEnvelope
     try {
-      const compressed = await this.codec.encode(JSON.stringify(parseSaveSlot(slot)))
+      parsed = parseSaveSlot(slot)
+    } catch (error) {
+      throw new Error(`写入浏览器存档失败：${error instanceof Error ? error.message : String(error)}`)
+    }
+    return this.saveParsed(parsed, isCurrent)
+  }
+
+  // 调用方须先在边界完成 parseSaveSlot；此处不得再次遍历或校验已解析存档。
+  async saveParsed(slot: StrictSaveEnvelope, isCurrent: () => boolean = () => true): Promise<boolean> {
+    try {
+      const compressed = await this.codec.encode(JSON.stringify(slot))
       if (!isCurrent()) return false;
       return await this.storage.setItem(this.key, `gzip:${compressed}`, isCurrent)
     } catch (error) {

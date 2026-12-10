@@ -40,6 +40,19 @@ type WorldConstructionGuard = worker_lifecycle::ConstructionGuard<
     libos::thread_facade::WorkerHandle<Result<(), RuntimeError>>,
 >;
 
+#[cfg(test)]
+struct WorkerExitProbeGuard {
+    worker_exits: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+#[cfg(test)]
+impl Drop for WorkerExitProbeGuard {
+    fn drop(&mut self) {
+        self.worker_exits
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
 fn join_constructed_worker(
     handle: libos::thread_facade::WorkerHandle<Result<(), RuntimeError>>,
 ) -> Result<(), String> {
@@ -58,14 +71,17 @@ fn worker_join_failure(who: WorkerId, error: &JoinFailure) -> RuntimeError {
 }
 
 use super::coordinator::{
-    broadcast_continue, broadcast_start, converge_round, no_op_validator, GlobalState,
-    RoundOutcome, TickEvidence, Validator,
+    broadcast_continue, no_op_validator, GlobalState, RoundOutcome, TickEvidence, Validator,
 };
+#[cfg(not(test))]
+use super::coordinator::{broadcast_start, converge_round};
 use super::decision::DecisionSetup;
 use super::desk::{desk_main, DeskFinalState, DeskSetup};
 use super::group::{group_main, GroupAccount, GroupFinalState, GroupScript};
 use super::protocol::DayEndDirective;
 use super::protocol::StockPublic;
+#[cfg(test)]
+use super::protocol::TickSnapshot;
 use super::protocol::{DeskMsg, GroupIn, RuntimeError, UpMsg, WorkerId};
 use super::type_aliases::{PlanFactory, RightsComputer};
 use super::watchdog::{recv_deadline, Phase, WatchdogConfig};
@@ -76,10 +92,13 @@ use crate::money::Money;
 use crate::StockExchange;
 use libos::lifecycle::ShutdownWake;
 use libos::thread_facade::{JoinFailure, WorkerHandle};
+use libos::wait::coordinator::{coordinator_channel, CoordinatorReceiver};
 #[cfg(feature = "simulation-diagnostics")]
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+#[cfg(test)]
+use std::sync::mpsc::Receiver;
+use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 #[cfg(any(test, feature = "verification-harness"))]
 use std::time::Duration;
@@ -478,6 +497,12 @@ enum FatalCleanupMode {
     PendingStartBeforeFinal,
 }
 
+#[cfg(test)]
+struct PartialStartBarrierForTest {
+    who: WorkerId,
+    tick: u64,
+}
+
 /// 世界（协调者视角持有全部通道与线程句柄）。
 pub struct World {
     calendar_source: Arc<crate::session::market_calendar_context::MarketCalendarSource>,
@@ -504,8 +529,10 @@ pub struct World {
     pub report_log: Vec<TickRecord>,
     group_txs: Vec<Sender<GroupIn>>,
     desk_txs: Vec<Sender<DeskMsg>>,
-    up_rx: Receiver<UpMsg>,
+    up_rx: CoordinatorReceiver<UpMsg>,
     handles: Vec<(WorkerId, WorkerHandle<Result<(), RuntimeError>>)>,
+    #[cfg(test)]
+    worker_exits: Arc<std::sync::atomic::AtomicUsize>,
     abort: Arc<AtomicBool>,
     /// Sol 终审三审：永久关停标记（sever/Drop/显式 shutdown 置位）——
     /// worker_recv 的退出判定源（与 abort 正交：abort=tick 级回滚语义，
@@ -532,6 +559,12 @@ pub struct World {
     #[cfg(test)]
     start_cleanup_message_for_test: Option<UpMsg>,
     #[cfg(test)]
+    partial_start_barrier_for_test: Option<PartialStartBarrierForTest>,
+    #[cfg(test)]
+    pending_partial_start_messages_for_test: Vec<UpMsg>,
+    #[cfg(test)]
+    last_start_snapshot_for_test: Option<Arc<TickSnapshot>>,
+    #[cfg(test)]
     fatal_cleanup_probe_for_test: Option<Box<dyn Fn(FatalCleanupPhaseForTest) + Send>>,
     watchdog: WatchdogConfig,
     validator: Validator,
@@ -544,9 +577,9 @@ pub struct World {
     dead_worker_results: Vec<(WorkerId, Result<(), RuntimeError>)>,
     dead_reason: Option<String>,
     /// 全股上一收束点公共态（决策观察基；DeskReport 安装更新）。
-    public_views: Vec<StockPublic>,
+    public_views: Arc<Vec<StockPublic>>,
     /// 成功日结的广播基撤销记录；下一真实 Start 关闭窗口，不参与 PublishedTick。
-    day_end_prior_public_views: Option<Vec<StockPublic>>,
+    day_end_prior_public_views: Option<Arc<Vec<StockPublic>>>,
     /// 公司域权益产出（日结注入）。
     rights_computer: Option<RightsComputer>,
     /// 每交易日 tick 数（日界判定）。
@@ -614,7 +647,84 @@ pub struct World {
     publish_generation: u64,
 }
 
+#[cfg(test)]
+fn wait_partial_start_echo_for_test(
+    up_rx: &CoordinatorReceiver<UpMsg>,
+    barrier: &mut Option<PartialStartBarrierForTest>,
+    who: WorkerId,
+    tick: u64,
+    desk_tx: Option<&Sender<DeskMsg>>,
+    group_tx: Option<&Sender<GroupIn>>,
+    pending_messages: &mut Vec<UpMsg>,
+) -> Result<(), RuntimeError> {
+    let Some(armed) = barrier.as_ref() else {
+        return Ok(());
+    };
+    if armed.who != who || armed.tick != tick {
+        return Ok(());
+    }
+    let echo_send = match (who, desk_tx, group_tx) {
+        (WorkerId::Desk(_), Some(tx), _) => {
+            tx.send(DeskMsg::EchoCandles).map_err(|e| e.to_string())
+        }
+        (WorkerId::Group(_), _, Some(tx)) => {
+            tx.send(GroupIn::EchoTickForTest).map_err(|e| e.to_string())
+        }
+        _ => {
+            return Err(RuntimeError::ProtocolInvariant {
+                detail: format!("partial Start 屏障回声通道与目标不匹配：who={who} tick={tick}"),
+            });
+        }
+    };
+    echo_send.map_err(|error| RuntimeError::ProtocolInvariant {
+        detail: format!("partial Start 屏障回声发送失败：who={who} tick={tick} error={error}"),
+    })?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(1);
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(RuntimeError::ProtocolInvariant {
+                detail: format!("partial Start 屏障等待完整处理回声超时：who={who} tick={tick}"),
+            });
+        }
+        match up_rx.recv_timeout(remaining) {
+            Ok(UpMsg::DeskCandles { stock, .. }) if who == WorkerId::Desk(stock) => {
+                *barrier = None;
+                return Ok(());
+            }
+            Ok(UpMsg::GroupTickForTest {
+                group,
+                tick: echoed,
+                ..
+            }) if who == WorkerId::Group(group) && echoed == tick => {
+                *barrier = None;
+                return Ok(());
+            }
+            // 组可能先上报完整处理结果、后响应 EchoTick；先暂存，收束仍按 FIFO 消费。
+            Ok(other) => pending_messages.push(other),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                return Err(RuntimeError::ProtocolInvariant {
+                    detail: format!(
+                        "partial Start 屏障等待完整处理回声超时：who={who} tick={tick}"
+                    ),
+                });
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(RuntimeError::Disconnected {
+                    who: Some(who),
+                    stage: format!("partial Start 屏障回声通道断开：tick={tick}"),
+                });
+            }
+        }
+    }
+}
+
 impl World {
+    #[cfg(test)]
+    pub(crate) fn up_epoch_for_test(&self) -> u32 {
+        self.up_rx.epoch()
+    }
+
     pub(crate) fn mirror_source(&self) -> super::source::WorldMirrorSource {
         let published = self.publication.load();
         super::source::WorldMirrorSource {
@@ -979,7 +1089,12 @@ impl World {
             closing_auction_ticks,
             first_tick,
         ) == super::desk::DeskPhase::Continuous;
-        let public_views = Self::initial_views(&stocks, history_len, cage_on, cage_applies_first_tick)?;
+        let public_views = Arc::new(Self::initial_views(
+            &stocks,
+            history_len,
+            cage_on,
+            cage_applies_first_tick,
+        )?);
         // 任何线程启动前校验完整组集合、唯一账户 writer 与所有 child 引用。
         let roster = root_projection
             .as_ref()
@@ -1042,6 +1157,8 @@ impl World {
             stocks.iter().map(|spec| spec.initial_traded_days).collect();
         let n_stocks = stocks.len();
         let abort = Arc::new(AtomicBool::new(false));
+        #[cfg(test)]
+        let worker_exits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let worker_shutdown = Arc::new(AtomicBool::new(false));
         let capture_slot: std::sync::Arc<
             std::sync::Mutex<crate::verification_evidence::PhaseTimingBinding>,
@@ -1055,7 +1172,7 @@ impl World {
         // 发布）逃逸外包宿主，锁序图见 §10.1.3（capture_slot 只进 (l)
         // 锁叶，临界区 lock→clone→释放——由 wait_ledger_tests 静态钉住
         // 「持锁不 send」）。
-        let (up_tx, up_rx) = channel::<UpMsg>();
+        let (up_tx, up_rx) = coordinator_channel::<UpMsg>();
         let mut belief_seeds_clone = belief_seeds;
         let mut group_rxs = Vec::with_capacity(n_groups);
         let mut group_txs = Vec::with_capacity(n_groups);
@@ -1232,7 +1349,11 @@ impl World {
                 let abort = Arc::clone(&abort);
                 let shutdown = Arc::clone(&worker_shutdown);
                 let capture = std::sync::Arc::clone(&capture_slot);
+                #[cfg(test)]
+                let worker_exits = Arc::clone(&worker_exits);
                 move || {
+                    #[cfg(test)]
+                    let _worker_exit_guard = WorkerExitProbeGuard { worker_exits };
                     group_main(
                         state,
                         desk_txs,
@@ -1310,7 +1431,11 @@ impl World {
                 let shutdown = Arc::clone(&worker_shutdown);
                 let config = Arc::clone(&config);
                 let capture = std::sync::Arc::clone(&capture_slot);
+                #[cfg(test)]
+                let worker_exits = Arc::clone(&worker_exits);
                 move || {
+                    #[cfg(test)]
+                    let _worker_exit_guard = WorkerExitProbeGuard { worker_exits };
                     desk_main(
                         setup,
                         n_groups,
@@ -1428,6 +1553,8 @@ impl World {
             desk_txs,
             up_rx,
             handles,
+            #[cfg(test)]
+            worker_exits,
             abort,
             worker_shutdown,
             shutdown_wake,
@@ -1441,6 +1568,12 @@ impl World {
             day_end_fail_before_group: None,
             #[cfg(test)]
             start_cleanup_message_for_test: None,
+            #[cfg(test)]
+            partial_start_barrier_for_test: None,
+            #[cfg(test)]
+            pending_partial_start_messages_for_test: Vec::new(),
+            #[cfg(test)]
+            last_start_snapshot_for_test: None,
             #[cfg(test)]
             fatal_cleanup_probe_for_test: None,
             watchdog,
@@ -1570,6 +1703,16 @@ impl World {
         self.seal_ack_fail_after_acks = Some(consume_acks);
     }
 
+    /// 一次性等待目标参与者在下一个 Start 入队前完整处理当前 tick。
+    #[cfg(test)]
+    pub fn arm_partial_start_barrier_for_test(&mut self, who: WorkerId, tick: u64) {
+        assert!(
+            self.partial_start_barrier_for_test.is_none(),
+            "partial Start 屏障禁止嵌套 arm"
+        );
+        self.partial_start_barrier_for_test = Some(PartialStartBarrierForTest { who, tick });
+    }
+
     #[cfg(test)]
     pub fn swap_desk_sender_for_test(
         &mut self,
@@ -1595,8 +1738,22 @@ impl World {
     }
 
     #[cfg(test)]
+    pub(crate) fn arm_admin_send_fault_for_test(
+        &mut self,
+        phase: super::protocol::AdminPhase,
+        group: GroupIdx,
+    ) {
+        self.admin_send_fault_for_test = Some((phase, group));
+    }
+
+    #[cfg(test)]
     pub fn live_workers_for_test(&self) -> usize {
         self.handles.len()
+    }
+
+    #[cfg(test)]
+    pub fn worker_exit_probe_for_test(&self) -> Arc<std::sync::atomic::AtomicUsize> {
+        Arc::clone(&self.worker_exits)
     }
 
     /// 仅控制组内已有 sender clone；World 的 Start 广播与健康交易部不受替换。
@@ -1889,7 +2046,22 @@ impl World {
 
     /// 决策观察基读取（测试面）。
     pub fn public_views(&self) -> &[StockPublic] {
-        &self.public_views
+        self.public_views.as_slice()
+    }
+
+    #[cfg(test)]
+    pub fn public_views_arc_for_test(&self) -> Arc<Vec<StockPublic>> {
+        Arc::clone(&self.public_views)
+    }
+
+    #[cfg(test)]
+    pub fn day_end_prior_public_views_for_test(&self) -> Option<Arc<Vec<StockPublic>>> {
+        self.day_end_prior_public_views.clone()
+    }
+
+    #[cfg(test)]
+    pub fn last_start_snapshot_for_test(&self) -> Option<Arc<TickSnapshot>> {
+        self.last_start_snapshot_for_test.clone()
     }
 
     /// 测试控制面（Sol 整改注入通道）：显式强制到期指令下行（组 0——
@@ -2966,6 +3138,8 @@ impl World {
                 detail: format!("TickRangeCrossesCivilDay: n={n}, remaining={remaining}"),
             });
         }
+        #[cfg(test)]
+        let mut partial_start_barrier_for_test = self.partial_start_barrier_for_test.take();
         for _ in 0..n {
             let calendar = match self.pending_calendar_tick.take() {
                 Some(calendar) => calendar,
@@ -2979,7 +3153,9 @@ impl World {
             self.day_end_prior_public_views = None;
             // D4：tick 起点先达交易部（FIFO 保证先于同 tick Ops）——
             // 每 tick 必推进 begin_tick（到期/清算/快照不再依赖 Ops 到达）。
-            for tx in &self.desk_txs {
+            for (_stock, tx) in self.desk_txs.iter().enumerate() {
+                #[cfg(not(test))]
+                let _ = _stock;
                 #[cfg(all(test, libos_native))]
                 crate::session::calendar_entry_cache_tests::record_entry_call(
                     crate::session::calendar_entry_cache_tests::EntryCall::Start,
@@ -2996,16 +3172,56 @@ impl World {
                     };
                     return Err(self.stop_after_start_failure(tick, error));
                 }
+                #[cfg(test)]
+                if let Err(error) = wait_partial_start_echo_for_test(
+                    &self.up_rx,
+                    &mut partial_start_barrier_for_test,
+                    WorkerId::Desk(_stock as StockIdx),
+                    tick,
+                    Some(tx),
+                    None,
+                    &mut self.pending_partial_start_messages_for_test,
+                ) {
+                    return Err(self.stop_after_start_failure(tick, error));
+                }
             }
-            if let Err(error) = broadcast_start(
+            #[cfg(test)]
+            let group_start_result = super::coordinator::broadcast_start_for_test(
                 &self.group_txs,
                 tick,
                 Arc::clone(&calendar),
                 &self.public_views,
                 std::mem::take(&mut self.repurchase_eligibility),
-            ) {
-                return Err(self.stop_after_start_failure(tick, error));
+                |group| {
+                    wait_partial_start_echo_for_test(
+                        &self.up_rx,
+                        &mut partial_start_barrier_for_test,
+                        WorkerId::Group(group),
+                        tick,
+                        None,
+                        self.group_txs.get(usize::from(group)),
+                        &mut self.pending_partial_start_messages_for_test,
+                    )
+                },
+            );
+            #[cfg(not(test))]
+            let group_start_result = broadcast_start(
+                &self.group_txs,
+                tick,
+                Arc::clone(&calendar),
+                &self.public_views,
+                std::mem::take(&mut self.repurchase_eligibility),
+            );
+            let start_snapshot = match group_start_result {
+                Ok(snapshot) => snapshot,
+                Err(error) => return Err(self.stop_after_start_failure(tick, error)),
+            };
+            #[cfg(test)]
+            {
+                self.last_start_snapshot_for_test = Some(Arc::clone(&start_snapshot));
             }
+            #[cfg(not(test))]
+            let _ = start_snapshot;
             let mut rounds = 0u32;
             // Sol 三轮修复 1（Continue 丢早轮事实）：跨轮事实累积器——
             // Continue 链上每一轮的成交/生命周期/回执/组端拒绝/竞价
@@ -3385,7 +3601,15 @@ impl World {
         let injected = self.start_cleanup_message_for_test.take();
         #[cfg(not(test))]
         let injected: Option<UpMsg> = None;
-        for message in injected.into_iter().chain(self.up_rx.try_iter()) {
+        #[cfg(test)]
+        let pending = std::mem::take(&mut self.pending_partial_start_messages_for_test);
+        #[cfg(not(test))]
+        let pending: Vec<UpMsg> = Vec::new();
+        for message in injected
+            .into_iter()
+            .chain(pending)
+            .chain(self.up_rx.try_iter())
+        {
             match message {
                 UpMsg::GroupFinal(final_state) => {
                     let group = usize::from(final_state.group);
@@ -3515,6 +3739,17 @@ impl World {
         round: u32,
         calendar: &Arc<super::MarketTickContext>,
     ) -> Result<TickEvidence, RuntimeError> {
+        #[cfg(test)]
+        let outcome = super::coordinator::converge_round_with_pending_for_test(
+            &self.up_rx,
+            self.n_groups,
+            self.n_stocks,
+            tick,
+            round,
+            &self.watchdog,
+            &mut self.pending_partial_start_messages_for_test,
+        );
+        #[cfg(not(test))]
         let outcome = converge_round(
             &self.up_rx,
             self.n_groups,
@@ -3627,9 +3862,8 @@ impl World {
     ) {
         // tick 成功转正：清除可能残留的全局中止标记（上一次 Abort 已回滚收敛）。
         self.abort.store(false, Ordering::SeqCst);
-        // Q1 分片组装（发布=提交=Abort 窗口关闭——C2）：公共态 move 进
-        // 广播基（public_views）的同时 clone 一份进 DeskShard（P1 v1
-        // 口径：clone 税由 J1 定标，可见再 Arc 化）；resting 计数自观察面。
+        // Q1 分片组装（发布=提交=Abort 窗口关闭——C2）：公共态物化为新 Arc，
+        // DeskShard 直接共享 desk 报告中的每股 Arc；旧广播基由读者继续持有。
         let resting_of = |stock: super::StockIdx| {
             evidence
                 .desk_resting
@@ -3642,14 +3876,12 @@ impl World {
         // 按股索引 move 重排（免逐股 clone）。
         let mut resting_facts = evidence.desk_resting_facts;
         let serial_cursors = evidence.desk_serial_cursors;
+        let mut next_views = self.public_views.as_ref().clone();
         let mut desk_shards: Vec<super::publication::DeskShard> =
             Vec::with_capacity(self.public_views.len());
         for (stock, view) in evidence.desk_views {
-            if let Some(slot) = self.public_views.get_mut(stock as usize) {
-                // 刀 2b：resting 条目已 Arc（desk 报告直通——免整 Vec
-                // 重建包装）；view Arc 直通分片；广播基保持值拷贝（组
-                // 决策输入 &[StockPublic] 切片形态——P1 的"可见再 Arc
-                // 化"面：发布分片与收束收集双 clone 退役）。
+            if let Some(slot) = next_views.get_mut(stock as usize) {
+                *slot = (*view).clone();
                 let facts_for_stock = match resting_facts.get_mut(stock as usize) {
                     Some(buffer) => std::sync::Arc::clone(buffer),
                     None => std::sync::Arc::new(Vec::new()),
@@ -3661,9 +3893,9 @@ impl World {
                     resting: facts_for_stock,
                     next_serial: serial_cursors.get(stock as usize).copied().unwrap_or(0),
                 });
-                *slot = (*view).clone();
             }
         }
+        self.public_views = Arc::new(next_views);
         // 收束到达序不定——发布分片按股序稳定排列（读者按下标=股消费）。
         desk_shards.sort_by_key(|shard| shard.stock);
         self.global.committed_tick = tick;
@@ -4240,17 +4472,9 @@ impl World {
                         final_tick: self.global.committed_tick,
                         stock,
                     };
-                    #[cfg(all(
-                        test,
-                        feature = "simulation-diagnostics",
-                        libos_native
-                    ))]
+                    #[cfg(all(test, feature = "simulation-diagnostics", libos_native))]
                     let mut drained_causal = drained_causal;
-                    #[cfg(all(
-                        test,
-                        feature = "simulation-diagnostics",
-                        libos_native
-                    ))]
+                    #[cfg(all(test, feature = "simulation-diagnostics", libos_native))]
                     super::diagnostics::report_fault_tests::remove_drain_execution_once(
                         stock,
                         &mut drained_causal,
@@ -4280,10 +4504,13 @@ impl World {
                         retail_fragments.push((stock, facts));
                     }
                     if !drained_auction.is_empty() || !drained_trades.is_empty() {
-                        market_fragments.push((stock, DrainedMarketFacts {
-                            auction: drained_auction,
-                            trades: drained_trades,
-                        }));
+                        market_fragments.push((
+                            stock,
+                            DrainedMarketFacts {
+                                auction: drained_auction,
+                                trades: drained_trades,
+                            },
+                        ));
                     }
                     drained += 1;
                 }
@@ -4409,8 +4636,10 @@ impl World {
             .collect::<Result<Vec<_>, _>>()?;
         // 所有 desk 完整、唯一且校验通过后一次安装；旧基准保留到下一 Start。
         // PublishedTick 仍是上一成功 tick 的完整读点，不混装日结账户/事实/行情。
-        self.day_end_prior_public_views =
-            Some(std::mem::replace(&mut self.public_views, next_views));
+        self.day_end_prior_public_views = Some(std::mem::replace(
+            &mut self.public_views,
+            Arc::new(next_views),
+        ));
         // 成功：候选不可变交出；下一 Start 隐式提交（Abort 窗口关闭）。
         self.last_day_end_candidate = Some(candidate);
         self.last_day_end_tick = Some(day_final_tick);
@@ -4710,7 +4939,11 @@ pub(in crate::runtime) fn validate_sparse_echo_reply(
 #[test]
 fn initial_start_uses_desk_history_in_chronological_order() {
     let mut stock = DeskStockSpec::main_board(1000);
-    let first = |stock| World::initial_views(&[stock], 3, false, false).unwrap().remove(0);
+    let first = |stock| {
+        World::initial_views(&[stock], 3, false, false)
+            .unwrap()
+            .remove(0)
+    };
     assert_eq!(first(stock.clone()).recent_prices, [1000]);
     stock.initial_recent_prices = vec![900, 950, 975, 1000];
     assert_eq!(first(stock).recent_prices, [950, 975, 1000]);
@@ -4782,7 +5015,7 @@ mod failed_cleanup_tests {
         );
         // 只置换真实上行的交错：先交付交易部 Failed，再交付同轮真实 GroupReport。
         // 不合成错误或报告，避免依赖 OS 调度偶然命中历史撤退窗口。
-        let (relay_tx, relay_rx) = channel();
+        let (relay_tx, relay_rx) = coordinator_channel();
         let original_rx = std::mem::replace(&mut world.up_rx, relay_rx);
         let relay = std::thread::spawn(move || {
             let mut pending = Vec::new();

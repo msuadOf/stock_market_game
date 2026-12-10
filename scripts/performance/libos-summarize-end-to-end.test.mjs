@@ -30,15 +30,15 @@ function receipt(target, batch = batchId) {
       toolchain: "nightly fixture",
       features: browser ? [] : ["host-parity"],
       profile: "release", cpuSet: [0, 1], workerCount: 3, workloadSha256: hash,
-      warmupTicks: 8, measuredTicks: 52,
+      warmupTicks: 8, measuredTicks: 240,
     },
     samples: runs.map(([pair, p50, index, elapsedNs, startupNs]) => ({
       pairId: `pair-${pair}`, measurementId: `${batch}/cccccccc-cccc-4ccc-accc-cccccccccc${browser ? 2 : 1}${pair}`,
       elapsedNs, startupNs, shutdownNs: 100, cpuNs: 200, memoryPeak: 4,
-      tickNs: [p50 + index + 1, ...Array(24).fill(1), ...Array(2).fill(p50),
-        ...Array(23).fill(p50 + index), p50 + index + 2, p50 + index + 4],
+      tickNs: [...Array(118).fill(1), ...Array(109).fill(p50),
+        p50 + index + 1, ...Array(12).fill(p50 + index + 3)],
       authority: {
-        firstCommittedTick: 9, lastCommittedTick: 60, lastCommittedSeq: 100,
+        firstCommittedTick: 61, lastCommittedTick: 300, lastCommittedSeq: 100,
         readyReceiptSha256: "f".repeat(64), factsSha256: "d".repeat(64),
         activeGroups: 1, deskExchanges: ["Shanghai", "Shenzhen"], playerAccepts: 1, npcOrders: 2,
       },
@@ -58,19 +58,19 @@ test("用最近秩计算每次运行，再比较每侧三对中位数", () => {
   assert.equal(browserCv.toFixed(2), "132.42");
   assert.deepEqual(nativeSummary, {
     runs: [
-      { pairId: "pair-3", p50Ns: 4, p95Ns: 8, throughput: 26_000_000, elapsedNs: 2000, startupNs: 200 },
-      { pairId: "pair-1", p50Ns: 2, p95Ns: 4, throughput: 52_000_000, elapsedNs: 1000, startupNs: 100 },
-      { pairId: "pair-2", p50Ns: 1, p95Ns: 4, throughput: 13_000_000, elapsedNs: 4000, startupNs: 300 },
+      { pairId: "pair-3", p50Ns: 4, p95Ns: 8, throughput: 120_000_000, elapsedNs: 2000, startupNs: 200 },
+      { pairId: "pair-1", p50Ns: 2, p95Ns: 4, throughput: 240_000_000, elapsedNs: 1000, startupNs: 100 },
+      { pairId: "pair-2", p50Ns: 1, p95Ns: 4, throughput: 60_000_000, elapsedNs: 4000, startupNs: 300 },
     ],
-    median: { p50Ns: 2, p95Ns: 4, throughput: 26_000_000, elapsedNs: 2000, startupNs: 200 },
+    median: { p50Ns: 2, p95Ns: 4, throughput: 120_000_000, elapsedNs: 2000, startupNs: 200 },
   });
   assert.deepEqual(browserSummary, {
     runs: [
-      { pairId: "pair-1", p50Ns: 3, p95Ns: 6, throughput: 6_500_000, elapsedNs: 8000, startupNs: 800 },
-      { pairId: "pair-3", p50Ns: 1, p95Ns: 6, throughput: 52_000_000, elapsedNs: 1000, startupNs: 200 },
-      { pairId: "pair-2", p50Ns: 5, p95Ns: 12, throughput: 3_250_000, elapsedNs: 16000, startupNs: 400 },
+      { pairId: "pair-1", p50Ns: 3, p95Ns: 6, throughput: 30_000_000, elapsedNs: 8000, startupNs: 800 },
+      { pairId: "pair-3", p50Ns: 1, p95Ns: 6, throughput: 240_000_000, elapsedNs: 1000, startupNs: 200 },
+      { pairId: "pair-2", p50Ns: 5, p95Ns: 12, throughput: 15_000_000, elapsedNs: 16000, startupNs: 400 },
     ],
-    median: { p50Ns: 3, p95Ns: 6, throughput: 6_500_000, elapsedNs: 8000, startupNs: 400 },
+    median: { p50Ns: 3, p95Ns: 6, throughput: 30_000_000, elapsedNs: 8000, startupNs: 400 },
   });
   assert.deepEqual(summary.browserRelativePct,
     { p50Ns: 50, p95Ns: 50, throughput: -75, elapsedNs: 300, startupNs: 100 });
@@ -173,7 +173,7 @@ test("CLI 的 stdout 可解析为 JSON，stderr 输出带单位的中文报告",
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).banner, heading);
   assert.equal(result.stderr.split("\n")[0], heading);
-  assert.match(result.stderr, /Native pair-1.*p50.*ns.*52[0-9]{6}.*tick\/s/u);
+  assert.match(result.stderr, /Native pair-1.*p50.*ns.*240[0-9]{6}.*tick\/s/u);
   assert.match(result.stderr, /Browser 三对中位数/u);
   assert.match(result.stderr, /Browser 相对 Native.*-75(?:\.0+)?%/u);
 

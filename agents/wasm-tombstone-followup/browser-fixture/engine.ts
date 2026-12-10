@@ -29,7 +29,8 @@ self.onmessage = async ({data}) => {
     glue.facade_slot_init(8);
     const layout = glue.facade_slot_layout();
     installFacadeSlotLayout(layout);
-    glue.init_wasm_wait(0, 0, 100, 1000);
+    const epochMode = fixture === 'watchdog-contract' && (mode === 12 || mode === 13);
+    glue.init_wasm_wait(0, 0, epochMode ? 200000 : 100, epochMode ? 200000 : 1000);
     const waitDeath = glue.wasm_wait_death_layout();
     await handshake.configure({module,memory,layout,diagnostics:false}, undefined, waitDeath);
     handshake.assertPoolConfigured();
@@ -69,12 +70,14 @@ self.onmessage = async ({data}) => {
       return;
     }
     if (fixture === 'watchdog-contract') {
+      let address: number | undefined;
       try {
-        const address = glue.verification_watchdog_wait_prepare(mode);
+        address = glue.verification_watchdog_wait_prepare(mode);
+        if (mode === 12 || mode === 13) self.postMessage({type:'watchdog-wait-prepared',mode,address});
         const detail = glue.verification_watchdog_wait_boundary(mode);
         self.postMessage({type:'verification-result',address,detail});
       } catch (error) {
-        self.postMessage({type:'verification-error',message:String(error)});
+        self.postMessage({type:'verification-error',message:String(error),address});
       }
       return;
     }

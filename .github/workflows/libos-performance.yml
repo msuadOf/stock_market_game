@@ -93,6 +93,19 @@ jobs:
         with:
           version: v0.13.1
 
+      - name: Install locked wasm-bindgen
+        run: |
+          set -euo pipefail
+          remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
+          archive="$RUNNER_TEMP/wasm-bindgen-0.2.122-x86_64-unknown-linux-musl.tar.gz"
+          install_dir="$RUNNER_TEMP/wasm-bindgen-0.2.122"
+          node scripts/run-long-validation.mjs "$remaining" -- curl --fail --location --silent --show-error https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.122/wasm-bindgen-0.2.122-x86_64-unknown-linux-musl.tar.gz --output "$archive"
+          mkdir -p "$install_dir"
+          node scripts/run-long-validation.mjs "$remaining" -- tar -xzf "$archive" -C "$install_dir" --strip-components=1
+          test "$("$install_dir/wasm-bindgen" --version)" = "wasm-bindgen 0.2.122"
+          test "$(sha256sum "$install_dir/wasm-bindgen" | cut -d ' ' -f 1)" = "970c6a0acf10bcdab0fadaae5bac27bbd5f424fd03dab61f5cc59de754115ce8"
+          echo "$install_dir" >> "$GITHUB_PATH"
+
       - name: Install locked Node dependencies
         run: |
           set -euo pipefail
@@ -116,7 +129,7 @@ jobs:
         run: |
           set -euo pipefail
           remaining="$(node scripts/performance/libos-remaining-budget.mjs "$LIBOS_PERF_DEADLINE")"
-          node scripts/run-long-validation.mjs "$remaining" -- pnpm --filter web exec playwright install --with-deps chromium
+          node scripts/run-long-validation.mjs "$remaining" -- pnpm --filter web exec playwright install chromium
 
       - name: Record runner and CPU contract
         run: |

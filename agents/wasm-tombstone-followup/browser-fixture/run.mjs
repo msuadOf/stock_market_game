@@ -8,14 +8,16 @@ import { assertDeferredLifecycleContract, deferredLifecycleModes } from './defer
 import { runJoinLifecycleContract } from './join-lifecycle-contract.mjs';
 import { assertOwnerContract } from './owner-contract.mjs';
 import { assertChildDeathContract } from './child-death-contract.mjs';
+import { assertWatchdogEpochContract } from './watchdog-epoch-contract.mjs';
 const args = process.argv.slice(2);
 const strictDeferredContract = args.length === 1 && args[0] === '--deferred-contract';
 const strictDeferredLifecycle = args.length === 1 && args[0] === '--deferred-lifecycle-contract';
 const joinLifecycleOnly = args.length === 1 && args[0] === '--join-lifecycle-contract';
 const abortContract = args.length === 1 && args[0] === '--abort-contract';
+const watchdogEpochOnly = args.length === 1 && args[0] === '--watchdog-epoch-contract';
 const deferredOnly = strictDeferredContract || strictDeferredLifecycle || (args.length === 1 && args[0] === '--deferred-observation');
-const selectedOnly = deferredOnly || joinLifecycleOnly || abortContract;
-if (args.length !== 0 && !selectedOnly) throw new Error('仅支持 --deferred-contract、--deferred-observation、--deferred-lifecycle-contract、--join-lifecycle-contract、--abort-contract 或不传参数');
+const selectedOnly = deferredOnly || joinLifecycleOnly || abortContract || watchdogEpochOnly;
+if (args.length !== 0 && !selectedOnly) throw new Error('仅支持 --deferred-contract、--deferred-observation、--deferred-lifecycle-contract、--join-lifecycle-contract、--abort-contract、--watchdog-epoch-contract 或不传参数');
 const pkg = process.env.WASM_PKG;
 if (!pkg || !path.isAbsolute(pkg)) throw new Error('WASM_PKG 必须指向绝对路径的验证构建目录');
 const link = 'agents/wasm-tombstone-followup/browser-fixture/pkg';
@@ -32,9 +34,11 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   // R+C 池会在页面线程预检绑定所有权；验证制品的同步初始化大于 Chromium 默认 8MiB 限额。
-  browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_BIN,args:['--enable-features=WebAssemblyUnlimitedSyncCompilation']});
-  if (!deferredOnly) await runJoinLifecycleContract(browser, 'http://127.0.0.1:4179/');
-  for (const [mode,pending] of deferredOnly || joinLifecycleOnly ? [] : [[0,false],[1,false],[2,false],[0,true],[1,true],[2,true]]) {
+  const browserArgs = ['--enable-features=WebAssemblyUnlimitedSyncCompilation'];
+  if (!selectedOnly || watchdogEpochOnly) browserArgs.push('--js-flags=--allow-natives-syntax');
+  browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_BIN,args:browserArgs});
+  if (!deferredOnly && !watchdogEpochOnly) await runJoinLifecycleContract(browser, 'http://127.0.0.1:4179/');
+  for (const [mode,pending] of deferredOnly || joinLifecycleOnly || watchdogEpochOnly ? [] : [[0,false],[1,false],[2,false],[0,true],[1,true],[2,true]]) {
     const page = await browser.newPage();
     page.on('pageerror', error => console.error('页面错误',error));
     await page.goto(`http://127.0.0.1:4179/agents/wasm-tombstone-followup/browser-fixture/?mode=${mode}&pending=${Number(pending)}`);
@@ -48,11 +52,12 @@ try {
     assertChildDeathContract(result, mode);
     await page.close();
   }
-  const groups = joinLifecycleOnly || abortContract ? [] : strictDeferredLifecycle ? [['deferred-lifecycle', Object.values(deferredLifecycleModes)]] :
+  const groups = watchdogEpochOnly ? [['watchdog-contract', [12,13]]] :
+    joinLifecycleOnly || abortContract ? [] : strictDeferredLifecycle ? [['deferred-lifecycle', Object.values(deferredLifecycleModes)]] :
     deferredOnly ? [['deferred-drop', [0]]] : [
     ['world-stop', [0, 1, 2, 3, 4]],
     ['watchdog', [0, 1, 2]],
-    ['watchdog-contract', [1, 2, 4, 5, 11]],
+    ['watchdog-contract', [1, 2, 4, 5, 11, 12, 13]],
     ['deferred-drop', [0]],
     ['deferred-lifecycle', Object.values(deferredLifecycleModes)],
   ];
@@ -60,7 +65,7 @@ try {
     const cases = await Promise.allSettled(modes.map(async mode => {
       const page = await browser.newPage();
       page.on('pageerror', error => console.error('合同页面错误', error));
-      page.on('console', message => { if (message.type() === 'error') console.error('合同 Worker console', message.text(), message.location()); });
+      page.on('console', message => { if (message.type() === 'error') console.error('合同 console', message.text(), message.location()); });
       page.on('response', response => { if (response.status() >= 400) console.error('合同 HTTP 错误', response.status(), response.url()); });
       try {
         const pending = fixture === 'deferred-lifecycle' && mode === deferredLifecycleModes.consumerPanic;
@@ -101,6 +106,7 @@ try {
           assert.deepEqual(result.observation.slice(8, 12), [0, 1, 65536, 65537]);
           assert.equal(observed, mode === 4 ? 1 : 0);
         } else if (fixture === 'watchdog') assert.equal(observed, 2, '真实 watchdog 必须按 FIFO 收到两个消息');
+        else if (fixture === 'watchdog-contract' && (mode === 12 || mode === 13)) assertWatchdogEpochContract(result, mode);
       } finally {
         await page.close();
       }

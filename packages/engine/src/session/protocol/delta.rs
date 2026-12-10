@@ -2,6 +2,7 @@ use super::{PlayerWorkingOrder, ProtocolError, TickBatch, TickFrame};
 use crate::session::StepFatal;
 use crate::{AccountId, AccountSnap, GameSession, Side, TradingPhase};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize, ts_rs::TS)]
 #[serde(deny_unknown_fields)]
@@ -41,8 +42,8 @@ pub struct PublicRuntimeState {
     day: u32,
     phase: TradingPhase,
     mirror_origin: crate::RuntimeMirrorOrigin,
-    accounts: BTreeMap<AccountId, AccountSnap>,
-    working_orders: BTreeMap<u64, PlayerWorkingOrder>,
+    accounts: Arc<BTreeMap<AccountId, AccountSnap>>,
+    working_orders: Arc<BTreeMap<u64, PlayerWorkingOrder>>,
 }
 
 #[cfg(test)]
@@ -58,6 +59,11 @@ impl PublicRuntimeState {
             &self.working_orders,
         ))
         .unwrap()
+    }
+
+    pub(in crate::session) fn test_shares_storage_with(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.accounts, &other.accounts)
+            && Arc::ptr_eq(&self.working_orders, &other.working_orders)
     }
 }
 
@@ -216,8 +222,8 @@ impl GameSession {
             day: snapshot.day,
             phase: snapshot.phase,
             mirror_origin: snapshot.mirror_origin,
-            accounts: snapshot.accounts.clone(),
-            working_orders,
+            accounts: Arc::new(snapshot.accounts.clone()),
+            working_orders: Arc::new(working_orders),
         })
     }
 

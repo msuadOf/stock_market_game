@@ -4,6 +4,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc,
+    },
 };
 use syn::{
     punctuated::Punctuated,
@@ -61,25 +65,38 @@ impl<'ast> Visit<'ast> for TestRegions {
     visit_gated!(visit_expr_method_call, ExprMethodCall);
 }
 
-fn module_files(file: &Path, gated: bool, seen: &mut BTreeSet<(PathBuf, bool)>) {
-    let file = file.canonicalize().unwrap();
-    if !seen.insert((file.clone(), gated)) {
-        return;
+struct ParsedSource {
+    source: String,
+    ast: syn::File,
+}
+
+fn parse_source(file: &Path) -> ParsedSource {
+    let source = fs::read_to_string(file).unwrap();
+    let ast = syn::parse_file(&source).unwrap();
+    ParsedSource { source, ast }
+}
+
+fn module_requests(
+    file: &Path,
+    gated: bool,
+    cache: &mut BTreeMap<PathBuf, ParsedSource>,
+) -> Vec<(PathBuf, bool)> {
+    if !cache.contains_key(file) {
+        cache.insert(file.to_owned(), parse_source(file));
     }
-    let ast = syn::parse_file(&fs::read_to_string(&file).unwrap()).unwrap();
     fn walk(
         items: &[Item],
         dir: &Path,
         path_base: &Path,
         gated: bool,
-        seen: &mut BTreeSet<(PathBuf, bool)>,
+        requests: &mut Vec<(PathBuf, bool)>,
     ) {
         for item in items {
             let Item::Mod(m) = item else { continue };
             let gated = gated || test_only(&m.attrs);
             let child = dir.join(m.ident.to_string());
             if let Some((_, items)) = &m.content {
-                walk(items, &child, &child, gated, seen);
+                walk(items, &child, &child, gated, requests);
                 continue;
             }
             let explicit = m.attrs.iter().find(|a| a.path().is_ident("path")).map(|a| {
@@ -102,7 +119,7 @@ fn module_files(file: &Path, gated: bool, seen: &mut BTreeSet<(PathBuf, bool)>) 
                     child.join("mod.rs")
                 }
             });
-            module_files(&path, gated, seen);
+            requests.push((path, gated));
         }
     }
     let parent = file.parent().unwrap();
@@ -112,13 +129,79 @@ fn module_files(file: &Path, gated: bool, seen: &mut BTreeSet<(PathBuf, bool)>) 
     } else {
         parent.join(stem)
     };
+    let parsed = &cache[file];
+    let mut requests = Vec::new();
     walk(
-        &ast.items,
+        &parsed.ast.items,
         &dir,
         parent,
-        gated || test_only(&ast.attrs),
-        seen,
+        gated || test_only(&parsed.ast.attrs),
+        &mut requests,
     );
+    requests
+}
+
+fn module_files(
+    file: &Path,
+    gated: bool,
+    seen: &mut BTreeSet<(PathBuf, bool)>,
+    cache: &mut BTreeMap<PathBuf, ParsedSource>,
+) {
+    let file = file.canonicalize().unwrap();
+    if !seen.insert((file.clone(), gated)) {
+        return;
+    }
+    for (path, gated) in module_requests(&file, gated, cache) {
+        module_files(&path, gated, seen, cache);
+    }
+}
+
+struct TestDir(PathBuf);
+
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn module_files_reuses_cached_ast_across_gated_paths() {
+    static NEXT_ID: AtomicU64 = AtomicU64::new(0);
+    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("platform-free-guard-{}-{id}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let cleanup = TestDir(dir.clone());
+    let lib = dir.join("lib.rs");
+    let child = dir.join("child.rs");
+    fs::write(&lib, "mod child;\n").unwrap();
+    fs::write(&child, "pub fn child() {}\n").unwrap();
+
+    let mut seen = BTreeSet::new();
+    let mut cache = BTreeMap::new();
+    module_files(&lib, false, &mut seen, &mut cache);
+
+    let child = child.canonicalize().unwrap();
+    let cached_child: Vec<_> = cache
+        .iter()
+        .filter(|(path, _)| **path == child)
+        .map(|(_, parsed)| parsed)
+        .collect();
+    assert_eq!(cached_child.len(), 1);
+    let ast = &cached_child[0].ast as *const syn::File;
+    module_files(&child, true, &mut seen, &mut cache);
+
+    assert!(seen.contains(&(child.clone(), false)));
+    assert!(seen.contains(&(child.clone(), true)));
+    assert_eq!(cache.len(), 2);
+    let cached_child: Vec<_> = cache
+        .iter()
+        .filter(|(path, _)| **path == child)
+        .map(|(_, parsed)| parsed)
+        .collect();
+    assert_eq!(cached_child.len(), 1);
+    assert_eq!(&cached_child[0].ast as *const syn::File, ast);
+    drop(cleanup);
+    assert!(!dir.exists());
 }
 
 fn forbidden_path(path: &[String]) -> bool {
@@ -156,8 +239,12 @@ fn punct(token: Option<&TokenTree>, expected: char) -> bool {
 
 fn check(source: &str, production: bool) -> Vec<String> {
     let ast = syn::parse_file(source).unwrap();
+    check_with_ast(source, &ast, production)
+}
+
+fn check_with_ast(source: &str, ast: &syn::File, production: bool) -> Vec<String> {
     let mut regions = TestRegions::default();
-    regions.visit_file(&ast);
+    regions.visit_file(ast);
     let mut errors = Vec::new();
     fn scan(stream: TokenStream, regions: &TestRegions, prod: bool, errors: &mut Vec<String>) {
         let tokens: Vec<_> = stream.into_iter().collect();
@@ -337,44 +424,158 @@ fn engine_is_platform_free() {
     assert!(manifest_ok(
         &fs::read_to_string(root.join("Cargo.toml")).unwrap()
     ));
-    let mut graph = BTreeSet::new();
-    module_files(&root.join("src/lib.rs"), false, &mut graph);
-    let mut sources = BTreeMap::new();
-    fn collect(dir: &Path, prod: bool, files: &mut BTreeMap<PathBuf, bool>) {
-        if !dir.exists() {
-            return;
+    enum Job {
+        Graph(PathBuf, bool),
+        Check {
+            index: usize,
+            file: PathBuf,
+            production: bool,
+        },
+    }
+    enum WorkResult {
+        Graph(Vec<(PathBuf, bool)>),
+        Check(usize, Vec<String>),
+    }
+
+    let graph = BTreeSet::new();
+    let workers = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(8);
+    let (result_tx, result_rx) = mpsc::channel();
+    let mut senders = Vec::new();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::new();
+        for _ in 0..workers {
+            let (tx, rx) = mpsc::channel();
+            senders.push(tx);
+            let result_tx = result_tx.clone();
+            handles.push(scope.spawn(move || {
+                let mut cache = BTreeMap::new();
+                while let Ok(job) = rx.recv() {
+                    match job {
+                        Job::Graph(file, gated) => {
+                            let requests = module_requests(&file, gated, &mut cache);
+                            result_tx.send(WorkResult::Graph(requests)).unwrap();
+                        }
+                        Job::Check {
+                            index,
+                            file,
+                            production,
+                        } => {
+                            let parsed = cache
+                                .entry(file.clone())
+                                .or_insert_with(|| parse_source(&file));
+                            let errors = check_with_ast(&parsed.source, &parsed.ast, production)
+                                .into_iter()
+                                .map(|error| format!("{}:{error}", file.display()))
+                                .collect();
+                            result_tx.send(WorkResult::Check(index, errors)).unwrap();
+                        }
+                    }
+                }
+            }));
         }
-        for e in fs::read_dir(dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                collect(&p, prod, files)
-            } else if p.extension().is_some_and(|s| s == "rs") {
-                files.insert(p.canonicalize().unwrap(), prod);
+        drop(result_tx);
+
+        let (graph, mut owners, mut next_owner) = {
+            let mut graph = graph;
+            let mut owners = BTreeMap::new();
+            let mut next_owner = 0;
+            let mut schedule = |file: PathBuf, gated: bool| {
+                if !graph.insert((file.clone(), gated)) {
+                    return 0;
+                }
+                let owner = match owners.get(&file) {
+                    Some(owner) => *owner,
+                    None => {
+                        let owner = next_owner % workers;
+                        next_owner += 1;
+                        owners.insert(file.clone(), owner);
+                        owner
+                    }
+                };
+                senders[owner].send(Job::Graph(file, gated)).unwrap();
+                1
+            };
+            let mut outstanding = schedule(root.join("src/lib.rs").canonicalize().unwrap(), false);
+            while outstanding > 0 {
+                match result_rx.recv().unwrap() {
+                    WorkResult::Graph(requests) => {
+                        outstanding -= 1;
+                        for (file, gated) in requests {
+                            outstanding += schedule(file.canonicalize().unwrap(), gated);
+                        }
+                    }
+                    WorkResult::Check(..) => panic!("unexpected check result during graph walk"),
+                }
+            }
+            (graph, owners, next_owner)
+        };
+
+        let mut sources = BTreeMap::new();
+        fn collect(dir: &Path, prod: bool, files: &mut BTreeMap<PathBuf, bool>) {
+            if !dir.exists() {
+                return;
+            }
+            for e in fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    collect(&p, prod, files)
+                } else if p.extension().is_some_and(|s| s == "rs") {
+                    files.insert(p.canonicalize().unwrap(), prod);
+                }
             }
         }
-    }
-    for (dir, prod) in [
-        ("src", true),
-        ("benches", true),
-        ("examples", true),
-        ("tests", false),
-        ("test-support", true),
-    ] {
-        collect(&root.join(dir), prod, &mut sources);
-    }
-    sources.insert(root.join("build.rs").canonicalize().unwrap(), true);
-    let mut errors = Vec::new();
-    for (file, prod) in sources {
-        if file.ends_with("tests/platform_free_guard.rs") {
-            continue;
+        for (dir, prod) in [
+            ("src", true),
+            ("benches", true),
+            ("examples", true),
+            ("tests", false),
+            ("test-support", true),
+        ] {
+            collect(&root.join(dir), prod, &mut sources);
         }
-        let only_test =
-            graph.contains(&(file.clone(), true)) && !graph.contains(&(file.clone(), false));
-        for error in check(&fs::read_to_string(&file).unwrap(), prod && !only_test) {
-            errors.push(format!("{}:{error}", file.display()));
+        sources.insert(root.join("build.rs").canonicalize().unwrap(), true);
+        let sources: Vec<_> = sources
+            .into_iter()
+            .filter(|(file, _)| !file.ends_with("tests/platform_free_guard.rs"))
+            .collect();
+        let source_count = sources.len();
+        let mut results = vec![None; source_count];
+        for (index, (file, prod)) in sources.into_iter().enumerate() {
+            let only_test =
+                graph.contains(&(file.clone(), true)) && !graph.contains(&(file.clone(), false));
+            let owner = match owners.get(&file) {
+                Some(owner) => *owner,
+                None => {
+                    let owner = next_owner % workers;
+                    next_owner += 1;
+                    owners.insert(file.clone(), owner);
+                    owner
+                }
+            };
+            senders[owner]
+                .send(Job::Check {
+                    index,
+                    file,
+                    production: prod && !only_test,
+                })
+                .unwrap();
         }
-    }
-    assert!(errors.is_empty(), "{}", errors.join("\n"));
+        drop(senders);
+        for _ in 0..source_count {
+            match result_rx.recv().unwrap() {
+                WorkResult::Check(index, errors) => results[index] = Some(errors),
+                WorkResult::Graph(_) => panic!("unexpected graph result during checks"),
+            }
+        }
+        let errors = results.into_iter().flatten().flatten().collect::<Vec<_>>();
+        assert!(errors.is_empty(), "{}", errors.join("\n"));
+        for handle in handles {
+            handle.join().unwrap();
+        }
+    });
 }
 
 #[test]

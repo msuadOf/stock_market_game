@@ -10,7 +10,7 @@ import { resolveWorkspaceRoot } from "./workspace-paths.mjs";
 import { runBoundedCommand } from "./run-with-deadline.mjs";
 import * as regression from "./run-full-regression.mjs";
 
-import { CARGO_BUILD_JOBS_ENV, createSealedFixture, resealInventory } from "./full-regression-test-support.mjs";
+import { CARGO_BUILD_JOBS_ENV, createSealedFixture, resealInventory, testRegressionEnv } from "./full-regression-test-support.mjs";
 
 it("fake build/execute 的 Cargo jobs 与所有预算日志一致且保留执行并发", { timeout: 10000 }, async () => {
   const logs = [];
@@ -47,10 +47,16 @@ it("fake build/execute 的 Cargo jobs 与所有预算日志一致且保留执行
         return { file_count: 1 };
       },
       run: async ({ command, args, env }) => {
+          const isDoctest = command === "cargo" && args.includes("--doc");
         assert.equal(env[CARGO_BUILD_JOBS_ENV], "8");
         if (command === "cargo") {
-          assert.equal(env.CARGO_BUILD_JOBS, "8");
-          assert.equal(args.at(-1), "--test-threads=95");
+          if (isDoctest) {
+            assert.equal(env.CARGO_BUILD_JOBS, "1");
+            assert.equal(args.at(-1), "--test-threads=1");
+          } else {
+            assert.equal(env.CARGO_BUILD_JOBS, "8");
+            assert.equal(args.at(-1), "--test-threads=95");
+          }
         }
         return { stdout: args.includes("--list")
           ? (args.includes("--exact")
@@ -76,7 +82,7 @@ it("reports Cargo build progress before a real timed-out child is killed", async
   try {
     await assert.rejects(buildFullRegressionArtifacts({
       cwd: process.cwd(), inventoryPath,
-      cpuCount: 4, baseEnv: {},
+      cpuCount: 4, baseEnv: testRegressionEnv(),
       collectFingerprint: async () => ({ algorithm: "test", algorithm_version: 1, files: [], digest: "a".repeat(64) }),
       log: (line) => logs.push(JSON.parse(line)),
       writeDiagnostic: (chunk) => diagnostics.push(chunk.toString()),
@@ -107,6 +113,7 @@ it("reports bounded rendered Cargo errors from a real failing child", async () =
   try {
     await assert.rejects(buildFullRegressionArtifacts({
       cwd: process.cwd(), inventoryPath,
+      baseEnv: testRegressionEnv(),
       collectFingerprint: async () => ({ algorithm: "test", algorithm_version: 1, files: [], digest: "a".repeat(64) }),
       log: (line) => logs.push(JSON.parse(line)),
       writeDiagnostic: () => undefined,
@@ -131,6 +138,7 @@ it("keeps the timeout reason when Cargo leaves an incomplete JSON line", async (
   try {
     await assert.rejects(buildFullRegressionArtifacts({
       cwd: process.cwd(), inventoryPath,
+      baseEnv: testRegressionEnv(),
       collectFingerprint: async () => ({ algorithm: "test", algorithm_version: 1, files: [], digest: "a".repeat(64) }),
       log: (line) => logs.push(JSON.parse(line)),
       writeDiagnostic: () => undefined,
@@ -220,7 +228,7 @@ it("accepts a correctly sealed reordered inventory with extras and duplicate art
     await writeFile(fixture.inventoryPath, JSON.stringify(reordered));
     let ordinaryExecutions = 0;
     await assert.rejects(executeFullRegression({
-      cpuCount: 1,
+      cpuCount: 1, baseEnv: testRegressionEnv(),
       inventoryPath: fixture.inventoryPath,
       collectFingerprint: async () => fixture.fingerprint,
       run: async ({ command, args }) => {
@@ -269,6 +277,7 @@ it("preserves deeply nested JSON extras accepted by the inventory wire format", 
     let calls = 0;
     const webBatches = [];
     await executeFullRegression({
+      baseEnv: testRegressionEnv(),
       runScripts: async () => ({ file_count: 0 }),
       runWeb: async ({ batchIndex }) => { webBatches.push(batchIndex); },
       inventoryPath: fixture.inventoryPath,
@@ -324,6 +333,7 @@ it("rejects missing identity fields and changed seals before starting any test",
       mutate(record);
       await writeFile(fixture.inventoryPath, JSON.stringify(reseal ? resealInventory(record) : record));
       await assert.rejects(executeFullRegression({
+        baseEnv: testRegressionEnv(),
         inventoryPath: fixture.inventoryPath,
         collectFingerprint: async () => fixture.fingerprint,
         run: async () => { runs += 1; },

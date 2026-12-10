@@ -25,10 +25,10 @@ pub(crate) struct PreparedRuntimeProgress {
 }
 
 impl PreparedRuntimeCommit {
-    pub(super) fn projection(&self) -> &protocol::PreparedTickProjection {
+    pub(super) fn projection_mut(&mut self) -> &mut protocol::PreparedTickProjection {
         match self {
-            Self::Mirror(value) => &value.projection,
-            Self::Progress(value) => &value.projection,
+            Self::Mirror(value) => &mut value.projection,
+            Self::Progress(value) => &mut value.projection,
         }
     }
     #[cfg(test)]
@@ -153,6 +153,8 @@ impl GameSession {
         if published.tick != tick || published.generation != source.generation {
             return Err("逐拍事实与当前发布版本不一致".to_owned());
         }
+        let emit_continuous = input.emit_price_tick
+            && input.calendar.market_phase_before() == Some(TradingPhase::Continuous);
         let mut current_markets = BTreeMap::new();
         let mut active = BTreeMap::new();
         let mut events = input.events;
@@ -199,26 +201,22 @@ impl GameSession {
                 .iter()
                 .map(|(price, qty)| (Money::from_cents(*price), *qty))
                 .collect();
-            current_markets.insert(
-                code,
-                MarketSnap {
-                    last_price: last,
-                    last_close: self.state.markets[&code].last_close(),
-                    best_bid: bids.first().map(|row| row.0),
-                    best_ask: asks.first().map(|row| row.0),
-                    bids: bids.clone(),
-                    asks: asks.clone(),
-                },
-            );
+            let market = |bids: Vec<(Money, u64)>, asks: Vec<(Money, u64)>| MarketSnap {
+                last_price: last,
+                last_close: self.state.markets[&code].last_close(),
+                best_bid: bids.first().map(|row| row.0),
+                best_ask: asks.first().map(|row| row.0),
+                bids,
+                asks,
+            };
             let day_tick = tick % self.state.setup.ticks_per_day;
             let before_open_match = day_tick != 0
                 && day_tick < self.state.setup.auction_ticks - self.state.setup.auction_ticks / 3;
             if !before_open_match {
                 active.insert(code, candle.clone());
             }
-            if input.emit_price_tick
-                && input.calendar.market_phase_before() == Some(TradingPhase::Continuous)
-            {
+            if emit_continuous {
+                current_markets.insert(code, market(bids.clone(), asks.clone()));
                 // driver 游标仅在全部当前股读面捕获后分配，避免与不可变 World 借用交叉。
                 events.push(Event::PriceTick {
                     seq: 0,
@@ -229,6 +227,8 @@ impl GameSession {
                     bids,
                     asks,
                 });
+            } else {
+                current_markets.insert(code, market(bids, asks));
             }
         }
         for event in &mut events {
@@ -294,15 +294,12 @@ impl GameSession {
             (None, None)
         };
         let seq = driver.next_seq();
-        let mut snapshot = self.runtime_snapshot();
+        let mut snapshot = self.snapshot_from_market_data(false, false, current_markets, active);
         snapshot.tick = tick;
         snapshot.seq = seq;
         snapshot.phase = self.phase_at_tick(tick);
         let runtime = Self::public_runtime_from_prepared(&snapshot, self.player_working_orders())
             .map_err(|error| error.to_string())?;
-        // TickFrame 的时序事实保持当前；账户及簿读面仍标上次 mirror_origin。
-        snapshot.markets = current_markets;
-        snapshot.active_daily_candles = active;
         let (receipts, receipt_watermark) = self.prepare_runtime_receipts(driver)?;
         let mut retail = super::retail_lifecycle::Candidate {
             events: Vec::new(),
@@ -448,6 +445,42 @@ impl GameSession {
                 driver.finish_tick_fact_install();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod publication_source_guard_tests {
+    #[test]
+    fn runtime_progress_reuses_prebuilt_market_and_candle_maps() {
+        let source = include_str!("runtime_progress.rs");
+        let discarded_snapshot = concat!("let mut snapshot = self.", "runtime_snapshot();");
+        assert!(
+            !source.contains(discarded_snapshot),
+            "逐拍发布不得先构造完整 runtime_snapshot 再覆盖 markets/active_daily_candles"
+        );
+        let constructor_call = concat!("snapshot_from_market_", "data(");
+        assert!(
+            source.contains(constructor_call),
+            "逐拍发布必须把已构造的 markets/active_daily_candles 交给内部 Snapshot 构造函数"
+        );
+    }
+
+    #[test]
+    fn runtime_progress_clones_depth_only_for_continuous_price_ticks() {
+        let source = include_str!("runtime_progress.rs");
+        let unconditional_depth_clone = concat!(
+            "bids: bids.clone(),\n",
+            "                    asks: asks.clone(),"
+        );
+        assert!(
+            !source.contains(unconditional_depth_clone),
+            "非连续相位必须把 bids/asks 直接 move 进 MarketSnap，不能无条件 clone"
+        );
+        let emit_flag = concat!("let emit_", "continuous =");
+        assert!(
+            source.contains(emit_flag),
+            "深度归属必须由同一次 emit_continuous 判定同时控制 MarketSnap 与 PriceTick"
+        );
     }
 }
 
