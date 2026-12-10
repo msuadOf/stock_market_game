@@ -382,6 +382,145 @@ fn run_case(
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
+const SHUTDOWN_WAKE_PAIRS: usize = 512;
+#[cfg(not(target_family = "wasm"))]
+const SHUTDOWN_WAKE_BLOCK_PAIRS: usize = 4;
+#[cfg(not(target_family = "wasm"))]
+const SHUTDOWN_WAKE_ORDER: [&str; SHUTDOWN_WAKE_BLOCK_PAIRS] = [
+    "direct-facade",
+    "facade-direct",
+    "facade-direct",
+    "direct-facade",
+];
+#[cfg(not(target_family = "wasm"))]
+const SHUTDOWN_WAKE_PLAN_JSON: &str = r#"{"pairCount":512,"blockCount":128,"slotsPerBlock":4,"order":["direct-facade","facade-direct","facade-direct","direct-facade"]}"#;
+
+#[cfg(not(target_family = "wasm"))]
+struct ShutdownWakeWarmupSample {
+    order: &'static str,
+    direct_ns: f64,
+    facade_ns: f64,
+}
+
+#[cfg(not(target_family = "wasm"))]
+struct ShutdownWakeCalibrationCandidate {
+    operations: u32,
+    segments: u32,
+    minimum_batch_ns: f64,
+    minimum_arm_ns: f64,
+    samples: Vec<ShutdownWakeWarmupSample>,
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn shutdown_wake_slot(pair: usize) -> usize {
+    pair % SHUTDOWN_WAKE_BLOCK_PAIRS
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn shutdown_wake_calibration_witness(
+    candidates: &[ShutdownWakeCalibrationCandidate],
+    resolution: f64,
+) -> String {
+    let rows = candidates
+        .iter()
+        .map(|candidate| {
+            let samples = candidate
+                .samples
+                .iter()
+                .map(|sample| {
+                    assert!(sample.direct_ns.is_finite() && sample.facade_ns.is_finite());
+                    format!(
+                        r#"{{"order":"{}","directNs":{},"facadeNs":{}}}"#,
+                        sample.order, sample.direct_ns, sample.facade_ns
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(
+                r#"{{"operations":{},"segments":{},"minimumBatchNs":{},"minimumArmNs":{},"samples":[{}]}}"#,
+                candidate.operations,
+                candidate.segments,
+                candidate.minimum_batch_ns,
+                candidate.minimum_arm_ns,
+                samples
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let final_candidate = candidates.last().expect("校准候选不能为空");
+    format!(
+        r#"{{"mode":"independent-abba-warmup","order":["direct-facade","facade-direct","facade-direct","direct-facade"],"observedResolutionNs":{resolution},"selection":"first-candidate-meeting-minimum-batch","candidates":[{rows}],"finalOperations":{},"finalSegments":{}}}"#,
+        final_candidate.operations, final_candidate.segments
+    )
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn run_shutdown_wake_case(mut batch: impl FnMut(bool, u32) -> f64, resolution: f64) {
+    let mut operations = 16_u32;
+    let mut candidates = Vec::new();
+    loop {
+        let segments = operations;
+        let minimum_batch_ns = 2_000_000.0_f64.max(200.0 * resolution * f64::from(segments));
+        let mut samples = Vec::with_capacity(SHUTDOWN_WAKE_BLOCK_PAIRS);
+        for order in SHUTDOWN_WAKE_ORDER {
+            let (direct_ns, facade_ns) = if order == "direct-facade" {
+                (batch(false, operations), batch(true, operations))
+            } else {
+                let facade_ns = batch(true, operations);
+                (batch(false, operations), facade_ns)
+            };
+            samples.push(ShutdownWakeWarmupSample {
+                order,
+                direct_ns,
+                facade_ns,
+            });
+        }
+        let minimum_arm_ns = samples
+            .iter()
+            .flat_map(|sample| [sample.direct_ns, sample.facade_ns])
+            .fold(f64::INFINITY, f64::min);
+        candidates.push(ShutdownWakeCalibrationCandidate {
+            operations,
+            segments,
+            minimum_batch_ns,
+            minimum_arm_ns,
+            samples,
+        });
+        if minimum_arm_ns >= minimum_batch_ns {
+            break;
+        }
+        assert!(
+            operations < MAX_BATCH,
+            "shutdown-wake 无法在有界 batch 中超出计时分辨率"
+        );
+        operations *= 2;
+    }
+    let segments = operations;
+    let calibration = shutdown_wake_calibration_witness(&candidates, resolution);
+    // 校准候选已独立完成；正式 512 对只执行固定 plan，不再根据样本调整操作数。
+    for pair in 0..SHUTDOWN_WAKE_PAIRS {
+        let slot = shutdown_wake_slot(pair);
+        let order = SHUTDOWN_WAKE_ORDER[slot];
+        let (direct_ns, facade_ns) = if order == "direct-facade" {
+            (batch(false, operations), batch(true, operations))
+        } else {
+            let facade_ns = batch(true, operations);
+            (batch(false, operations), facade_ns)
+        };
+        let calibration_field = if pair == 0 {
+            calibration.as_str()
+        } else {
+            "null"
+        };
+        println!(
+            "{{\"case\":\"shutdown-wake\",\"pairId\":\"pair-{}\",\"blockId\":\"block-{}\",\"slot\":{slot},\"plan\":{SHUTDOWN_WAKE_PLAN_JSON},\"calibration\":{calibration_field},\"order\":\"{order}\",\"operations\":{operations},\"segments\":{segments},\"directNs\":{direct_ns},\"facadeNs\":{facade_ns},\"observedResolutionNs\":{resolution}}}",
+            pair + 1,
+            pair / SHUTDOWN_WAKE_BLOCK_PAIRS + 1
+        );
+    }
+}
+
 #[cfg(all(not(target_family = "wasm"), feature = "verification-harness"))]
 fn run_queued_drop_case(name: &str, mut batch: impl FnMut(bool, u32) -> f64, resolution: f64) {
     assert!(matches!(
@@ -459,12 +598,7 @@ fn main() {
         resolution,
         None,
     );
-    run_case(
-        "shutdown-wake",
-        native_lifecycle::shutdown_wake,
-        resolution,
-        Some(1),
-    );
+    run_shutdown_wake_case(native_lifecycle::shutdown_wake, resolution);
     #[cfg(feature = "verification-harness")]
     {
         for (name, completion) in [
@@ -484,6 +618,46 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shutdown_wake_plan_has_128_complete_abba_blocks() {
+        for pair in 0..SHUTDOWN_WAKE_PAIRS {
+            assert_eq!(shutdown_wake_slot(pair), pair % 4);
+            assert_eq!(
+                SHUTDOWN_WAKE_ORDER[shutdown_wake_slot(pair)],
+                [
+                    "direct-facade",
+                    "facade-direct",
+                    "facade-direct",
+                    "direct-facade"
+                ][pair % 4]
+            );
+        }
+        let direct_first = (0..SHUTDOWN_WAKE_PAIRS)
+            .filter(|pair| SHUTDOWN_WAKE_ORDER[shutdown_wake_slot(*pair)] == "direct-facade")
+            .count();
+        let facade_first = SHUTDOWN_WAKE_PAIRS - direct_first;
+        assert_eq!(direct_first, 256);
+        assert_eq!(facade_first, 256);
+    }
+
+    #[test]
+    fn shutdown_wake_formal_samples_never_recalibrate() {
+        let mut calls = 0_usize;
+        run_shutdown_wake_case(
+            |_facade, operations| {
+                calls += 1;
+                assert_eq!(operations, if calls <= 8 { 16 } else { 32 });
+                if calls <= 8 {
+                    100.0
+                } else {
+                    2_000_000.0
+                }
+            },
+            1.0,
+        );
+        assert_eq!(calls, 8 + 8 + SHUTDOWN_WAKE_PAIRS * 2);
+    }
 
     #[test]
     fn queued_drop_return_skips_timing_calibration_but_checks_both_arms() {

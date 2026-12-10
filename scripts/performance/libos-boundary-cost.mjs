@@ -21,6 +21,18 @@ export const BROWSER_BOUNDARY_IMPORTS = Object.freeze([
   "env:memory:memory", "env:host_clock_now:function", "env:pal_blocking_worker:function",
   "env:benchmark_relative_now:function",
 ]);
+export const STANDARD_BOUNDARY_PLAN = Object.freeze({
+  pairCount: 31,
+  blockCount: null,
+  slotsPerBlock: null,
+  order: Object.freeze(["direct-facade", "facade-direct"]),
+});
+export const SHUTDOWN_WAKE_BOUNDARY_PLAN = Object.freeze({
+  pairCount: 512,
+  blockCount: 128,
+  slotsPerBlock: 4,
+  order: Object.freeze(["direct-facade", "facade-direct", "facade-direct", "direct-facade"]),
+});
 
 export function validateBrowserBoundaryImports(imports) {
   const entries = imports.map(({ module, name, kind }) => [module, name, kind].join(":"));
@@ -34,14 +46,71 @@ export function validateBrowserBoundaryImports(imports) {
 const ALL_CASES = new Set(["clock-now", "buffered-recv", "idle-deadline", "spawn-join",
   "message-handoff", "shutdown-wake", "queued-drop-return", "queued-drop-complete"]);
 
-export function summarizeBoundarySamples(pairs, resolutionNs) {
-  assert.ok(Array.isArray(pairs) && pairs.length === 31, "需要 31 对固定样本");
+export function validateShutdownWakeSamples(samples) {
+  const plan = SHUTDOWN_WAKE_BOUNDARY_PLAN;
+  assert.ok(Array.isArray(samples) && samples.length === plan.pairCount, "shutdown-wake 需要 512 对固定样本");
+  const calibration = samples[0]?.calibration;
+  assert.ok(calibration && typeof calibration === "object" && !Array.isArray(calibration),
+    "shutdown-wake 缺少 calibration witness");
+  samples.forEach((row, index) => {
+    assert.equal(row.case, "shutdown-wake", "shutdown-wake 样本操作漂移");
+    assert.equal(row.pairId, `pair-${index + 1}`, "shutdown-wake pairId 缺失、重复或乱序");
+    assert.equal(row.blockId, `block-${Math.floor(index / plan.slotsPerBlock) + 1}`,
+      "shutdown-wake blockId 缺失、重复或乱序");
+    assert.equal(row.slot, index % plan.slotsPerBlock, "shutdown-wake slot 缺失或乱序");
+    assert.deepEqual(row.plan, plan, "shutdown-wake plan 漂移");
+    assert.equal(row.order, plan.order[row.slot], "shutdown-wake 正式采样顺序漂移");
+    assert.equal(row.operations, calibration.finalOperations, "shutdown-wake 正式操作数与校准 witness 不一致");
+    assert.equal(row.segments, calibration.finalSegments, "shutdown-wake 正式计时段数与校准 witness 不一致");
+    assert.equal(row.observedResolutionNs, calibration.observedResolutionNs,
+      "shutdown-wake 正式计时分辨率与校准 witness 不一致");
+    assert.ok(Number.isFinite(row.directNs) && Number.isFinite(row.facadeNs) &&
+      Math.min(row.directNs, row.facadeNs) >= 0, "shutdown-wake 原始计时无效");
+    if (index > 0) assert.equal(row.calibration, null, "shutdown-wake calibration witness 只能记录一次");
+  });
+  assert.equal(calibration.mode, "independent-abba-warmup", "shutdown-wake 校准模式无效");
+  assert.deepEqual(calibration.order, plan.order, "shutdown-wake 校准 ABBA 顺序漂移");
+  assert.equal(calibration.selection, "first-candidate-meeting-minimum-batch", "shutdown-wake 校准选择规则漂移");
+  assert.ok(Array.isArray(calibration.candidates) && calibration.candidates.length > 0,
+    "shutdown-wake 校准候选为空");
+  calibration.candidates.forEach((candidate, index, candidates) => {
+    assert.ok(Number.isSafeInteger(candidate.operations) && candidate.operations > 0,
+      "shutdown-wake 校准操作数无效");
+    assert.equal(candidate.operations, index === 0 ? 16 : candidates[index - 1].operations * 2,
+      "shutdown-wake 校准候选未按固定倍增顺序记录");
+    assert.equal(candidate.segments, candidate.operations, "shutdown-wake 校准计时段数无效");
+    const minimumBatchNs = Math.max(2_000_000, 200 * calibration.observedResolutionNs * candidate.segments);
+    assert.equal(candidate.minimumBatchNs, minimumBatchNs, "shutdown-wake 校准量化下界漂移");
+    assert.ok(Array.isArray(candidate.samples) && candidate.samples.length === plan.slotsPerBlock,
+      "shutdown-wake 每次校准必须保留完整 ABBA 预热");
+    candidate.samples.forEach((sample, slot) => {
+      assert.equal(sample.order, plan.order[slot], "shutdown-wake calibration witness 校准预热顺序漂移");
+      assert.ok(Number.isFinite(sample.directNs) && Number.isFinite(sample.facadeNs) &&
+        Math.min(sample.directNs, sample.facadeNs) >= 0, "shutdown-wake 校准预热原始计时无效");
+    });
+    const minimumArmNs = Math.min(...candidate.samples.flatMap((sample) => [sample.directNs, sample.facadeNs]));
+    assert.equal(candidate.minimumArmNs, minimumArmNs, "shutdown-wake 校准最小臂耗时漂移");
+    if (index === candidates.length - 1) {
+      assert.ok(minimumArmNs >= minimumBatchNs, "shutdown-wake 最终校准候选未达到量化下界");
+    } else {
+      assert.ok(minimumArmNs < minimumBatchNs, "shutdown-wake 校准在首个合格候选之后继续运行");
+    }
+  });
+  const finalCandidate = calibration.candidates.at(-1);
+  assert.equal(calibration.finalOperations, finalCandidate.operations, "shutdown-wake 最终校准操作数漂移");
+  assert.equal(calibration.finalSegments, finalCandidate.segments, "shutdown-wake 最终校准计时段数漂移");
+  return { plan, calibration };
+}
+
+export function summarizeBoundarySamples(pairs, resolutionNs, plan = STANDARD_BOUNDARY_PLAN) {
+  assert.ok(Array.isArray(pairs) && pairs.length === plan.pairCount,
+    `需要 ${plan.pairCount} 对固定样本`);
   assert.ok(Number.isFinite(resolutionNs) && resolutionNs > 0, "缺少正的实测分辨率");
   const { operations, segments } = pairs[0];
   assert.ok(Number.isSafeInteger(operations) && operations > 0, "操作数无效");
   assert.ok(Number.isSafeInteger(segments) && segments > 0 && segments <= operations, "计时段数无效");
   const checked = pairs.map(({ order, operations: count, segments: segmentCount, directNs, facadeNs }, index) => {
-    assert.equal(order, index % 2 === 0 ? "direct-facade" : "facade-direct", "两侧需要交错配对顺序");
+    assert.equal(order, plan.order[index % plan.order.length], "两侧需要按固定 plan 交错配对顺序");
     assert.equal(count, operations, "固定操作数不一致");
     assert.equal(segmentCount, segments, "固定计时段数不一致");
     assert.ok(Number.isFinite(directNs) && Number.isFinite(facadeNs) &&
@@ -67,6 +136,7 @@ export function summarizeBoundarySamples(pairs, resolutionNs) {
   const highRank = Math.ceil(pairs.length * 0.95) - 1;
   return {
     pairs: pairs.length, operationsPerArm: operations, segmentsPerArm: segments, observedResolutionNs: resolutionNs,
+    samplingPlan: plan,
     medianDirectNsPerOperation: sorted("direct")[mid],
     medianFacadeNsPerOperation: sorted("facade")[mid],
     medianDeltaNsPerOperation: deltas[mid],
@@ -200,12 +270,21 @@ async function main(args) {
   const cases = BOUNDARY_CASES[target];
   assert.ok(Array.isArray(samples) && samples.every(({ case: name }) => ALL_CASES.has(name)), "未知探针操作");
   const selectedSamples = samples.filter(({ case: name }) => cases.includes(name));
-  assert.equal(selectedSamples.length, 31 * cases.length, "缺少规定操作的完整分组");
+  const expectedSamples = cases.reduce((count, name) =>
+    count + (target === "native" && name === "shutdown-wake" ? SHUTDOWN_WAKE_BOUNDARY_PLAN.pairCount : 31), 0);
+  assert.equal(selectedSamples.length, expectedSamples, "缺少规定操作的完整分组");
   const operations = Object.fromEntries(cases.map((name) => {
     const rows = selectedSamples.filter(({ case: which }) => which === name);
     const resolution = rows[0]?.observedResolutionNs;
     assert.ok(rows.every(({ observedResolutionNs }) => Object.is(observedResolutionNs, resolution)),
       "同一操作应在同一计时分辨率下执行");
+    if (target === "native" && name === "shutdown-wake") {
+      const { calibration } = validateShutdownWakeSamples(rows);
+      return [name, {
+        ...summarizeBoundarySamples(rows, resolution, SHUTDOWN_WAKE_BOUNDARY_PLAN),
+        calibrationWitness: calibration,
+      }];
+    }
     return [name, summarizeBoundarySamples(rows, resolution)];
   }));
   const report = {

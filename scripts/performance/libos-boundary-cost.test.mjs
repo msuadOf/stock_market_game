@@ -5,6 +5,7 @@ import {
   BOUNDARY_CASES, BROWSER_BOUNDARY_IMPORTS, evaluateBoundaryCosts, summarizeBoundarySamples,
   validateBrowserBoundaryImports,
 } from "./libos-boundary-cost.mjs";
+import * as boundary from "./libos-boundary-cost.mjs";
 
 const actualFailedImports = [
   { module: "env", name: "memory", kind: "memory" },
@@ -42,6 +43,46 @@ const samples = (direct = 2000, facade = 2002) => Array.from({ length: 31 }, (_,
   operations: 100, segments: 1, directNs: direct, facadeNs: facade,
 }));
 
+const shutdownPlan = {
+  pairCount: 512,
+  blockCount: 128,
+  slotsPerBlock: 4,
+  order: ["direct-facade", "facade-direct", "facade-direct", "direct-facade"],
+};
+const shutdownCalibration = () => ({
+  mode: "independent-abba-warmup",
+  order: shutdownPlan.order,
+  observedResolutionNs: 1,
+  selection: "first-candidate-meeting-minimum-batch",
+  candidates: [16, 32, 64, 128, 256].map((operations) => ({
+    operations,
+    segments: operations,
+    minimumBatchNs: 2_000_000,
+    minimumArmNs: operations * 10_000,
+    samples: shutdownPlan.order.map((order) => ({
+      order,
+      directNs: operations * 10_000,
+      facadeNs: operations * 10_002,
+    })),
+  })),
+  finalOperations: 256,
+  finalSegments: 256,
+});
+const shutdownSamples = () => Array.from({ length: 512 }, (_, index) => ({
+  case: "shutdown-wake",
+  pairId: `pair-${index + 1}`,
+  blockId: `block-${Math.floor(index / 4) + 1}`,
+  slot: index % 4,
+  plan: shutdownPlan,
+  calibration: index === 0 ? shutdownCalibration() : null,
+  order: shutdownPlan.order[index % 4],
+  operations: 256,
+  segments: 256,
+  directNs: 5_120_000,
+  facadeNs: 5_120_512,
+  observedResolutionNs: 1,
+}));
+
 test("给出配对中位数区间与显式计时量化裕量", () => {
   const report = summarizeBoundarySamples(samples(), 1);
   assert.equal(report.pairs, 31);
@@ -55,6 +96,72 @@ test("拒绝同向测量、次数不均以及接近分辨率的样本", () => {
   assert.throws(() => summarizeBoundarySamples(samples(), 100), /量化/);
   assert.throws(() => summarizeBoundarySamples(samples().slice(1), 1), /31/);
   assert.throws(() => summarizeBoundarySamples(samples().map((row, i) => ({ ...row, operations: row.operations + i })), 1), /操作数/);
+});
+
+test("Native shutdown-wake 固定为 512 对、128 个完整 ABBA 块", () => {
+  const rows = shutdownSamples();
+  assert.equal(rows.length, 512);
+  assert.equal(new Set(rows.map((row) => row.blockId)).size, 128);
+  assert.deepEqual(rows.slice(0, 4).map((row) => row.order), shutdownPlan.order);
+  assert.deepEqual(rows.slice(4, 8).map((row) => row.order), shutdownPlan.order);
+  assert.equal(rows.filter((row) => row.order === "direct-facade").length, 256);
+  assert.equal(rows.filter((row) => row.order === "facade-direct").length, 256);
+});
+
+test("shutdown-wake 汇总保留 512 个原始配对并使用原符号区间算法", () => {
+  const report = summarizeBoundarySamples(shutdownSamples(), 1, shutdownPlan);
+  assert.equal(report.pairs, 512);
+  assert.deepEqual(report.samplingPlan, shutdownPlan);
+  assert.equal(report.p95DirectBatchMeanNsPerOperation, 20_000);
+  assert.equal(report.p95FacadeBatchMeanNsPerOperation, 20_002);
+  assert.equal(report.timerGuardNsPerOperation, 2);
+  assert.ok(report.signIntervalCoverage >= .95);
+});
+
+test("shutdown-wake collector 拒绝缺样、重复 pairId 和乱序", () => {
+  assert.throws(() => boundary.validateShutdownWakeSamples(shutdownSamples().slice(1)), /512/);
+  const duplicate = shutdownSamples();
+  duplicate[1].pairId = duplicate[0].pairId;
+  assert.throws(() => boundary.validateShutdownWakeSamples(duplicate), /pairId/);
+  const reordered = shutdownSamples();
+  [reordered[1], reordered[2]] = [reordered[2], reordered[1]];
+  assert.throws(() => boundary.validateShutdownWakeSamples(reordered), /pairId|顺序/);
+});
+
+test("shutdown-wake collector 校验 blockId、slot 与固定 plan", () => {
+  const wrongBlock = shutdownSamples();
+  wrongBlock[4].blockId = "block-1";
+  assert.throws(() => boundary.validateShutdownWakeSamples(wrongBlock), /blockId/);
+  const wrongSlot = shutdownSamples();
+  wrongSlot[3].slot = 0;
+  assert.throws(() => boundary.validateShutdownWakeSamples(wrongSlot), /slot/);
+  const wrongPlan = shutdownSamples();
+  wrongPlan[0].plan = { ...shutdownPlan, pairCount: 511 };
+  assert.throws(() => boundary.validateShutdownWakeSamples(wrongPlan), /plan/);
+});
+
+test("shutdown-wake 校准 witness 独立于正式样本且不可缺失或漂移", () => {
+  const rows = shutdownSamples();
+  const validated = boundary.validateShutdownWakeSamples(rows);
+  assert.equal(validated.calibration.mode, "independent-abba-warmup");
+  assert.equal(validated.calibration.finalOperations, 256);
+  assert.equal(rows.filter((row) => row.calibration !== null).length, 1);
+  const changedFormal = shutdownSamples();
+  changedFormal[511].directNs += 1;
+  assert.deepEqual(
+    boundary.validateShutdownWakeSamples(changedFormal).calibration,
+    validated.calibration,
+    "正式样本不得参与校准 witness",
+  );
+  const missing = shutdownSamples();
+  missing[0].calibration = null;
+  assert.throws(() => boundary.validateShutdownWakeSamples(missing), /calibration|witness/);
+  const wrongOrder = shutdownSamples();
+  wrongOrder[0].calibration.candidates[0].samples[1].order = "direct-facade";
+  assert.throws(() => boundary.validateShutdownWakeSamples(wrongOrder), /calibration|witness/);
+  const wrongFinal = shutdownSamples();
+  wrongFinal[0].calibration.finalOperations = 128;
+  assert.throws(() => boundary.validateShutdownWakeSamples(wrongFinal), /calibration|witness/);
 });
 
 test("多段计时累计每一段量化裕量", () => {
