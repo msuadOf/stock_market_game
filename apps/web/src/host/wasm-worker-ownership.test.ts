@@ -1,6 +1,7 @@
 import { catalogWorkerFixture } from "./catalog-test-fixture.ts";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { MessagePort as NodeMessagePort, receiveMessageOnPort } from "node:worker_threads";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { commandDayEndArchiveFixture } from "../app/command-host-test-fixture.ts";
@@ -243,10 +244,14 @@ async function createFixture(
   business.port1.postMessage = (value: unknown) => {
     const message = value as Message;
     if (message.type === failingPost) throw new DOMException("发送失败", "DataCloneError");
-    posted.push(message);
+    // 按 owner 实际收到的 structured clone 断言，同时保留同步发送顺序。
+    actualPost(value);
+    assert.ok(business.port2 instanceof NodeMessagePort);
+    const received = receiveMessageOnPort(business.port2);
+    assert.ok(received, "业务消息必须送达 owner 端口");
+    posted.push(received.message as Message);
     if (["ready", "failure", "shutdownCompleted", "operationError"].includes(message.type)) ownerTrace.push(`business:${message.type}`);
     if (message.type === "ready" || message.type === "failure") initialized();
-    actualPost(value);
   };
   business.port1.start();
   const send = (message: Message) => { business.port1.dispatchEvent(new MessageEvent("message", { data: message })); };
