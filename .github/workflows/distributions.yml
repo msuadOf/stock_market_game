@@ -75,6 +75,17 @@ jobs:
           version: v0.13.1
       - name: Verify wasm-pack version
         run: test "$(wasm-pack --version)" = 'wasm-pack 0.13.1'
+      - name: 安装锁定版本的 wasm-bindgen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="wasm-bindgen-0.2.122-x86_64-unknown-linux-musl.tar.gz"
+          install_dir="$RUNNER_TEMP/wasm-bindgen-0.2.122"
+          mkdir -p "$install_dir"
+          gh release download 0.2.122 --repo wasm-bindgen/wasm-bindgen --pattern "$archive" --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$install_dir" --strip-components=1
+          test "$("$install_dir/wasm-bindgen" --version)" = "wasm-bindgen 0.2.122"
+          echo "$install_dir" >> "$GITHUB_PATH"
       - name: Build shared production UI
         run: node scripts/frontend-build.mjs --jobs ${{ env.CARGO_BUILD_JOBS }}
       - name: Upload current-run frontend
@@ -154,6 +165,9 @@ jobs:
         product: ${{ fromJSON(inputs.product == 'all' && '["desktop", "webui-server"]' || inputs.product == 'webui-server' && '["webui-server"]' || '["desktop"]') }}
     runs-on: ${{ matrix.os }}
     steps: &native-steps
+      - name: 启用 Windows Git 长路径
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
       - name: Checkout
         uses: actions/checkout@v4
       - name: Install pinned native Rust

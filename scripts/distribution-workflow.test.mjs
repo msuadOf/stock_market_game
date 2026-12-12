@@ -114,3 +114,15 @@ test("Desktop builds only the Rust library linked into its executable, not unuse
   const library = manifest.split("[lib]")[1].split(/\n\[/)[0];
   assert.match(library, /crate-type\s*=\s*\["rlib"\]/);
 });
+
+test("Windows 原生任务在检出历史长路径之前启用 Git 长路径", () => {
+  const steps = workflow().split("steps: &native-steps")[1];
+  const beforeCheckout = steps.split("uses: actions/checkout@v4")[0];
+  assert.match(beforeCheckout, /if: runner.os == 'Windows'\s+run: git config --global core.longpaths true/);
+});
+
+test("全新 Linux runner 在前端构建前安装锁定版 wasm-bindgen", () => {
+  const setup = workflow().split("  frontend:")[1].split("run: node scripts/frontend-build.mjs")[0];
+  assert.ok(setup.includes("wasm-bindgen-0.2.122-x86_64-unknown-linux-musl.tar.gz"));
+  assert.ok(setup.includes('echo "$install_dir" >> "$GITHUB_PATH"'));
+});
