@@ -1,6 +1,6 @@
 # MEMORY.md
 
-- [协作分工模式](feedback_collaboration_mode.md) — 主 agent 只对话协调，开发交给 subagent；层级最深四级（禁五级）
+- [协作分工模式](feedback_collaboration_mode.md) — 当前 agent 直接实施、验证和自查，禁止调用子代理
 - [engine 1000x 性能主线](project_engine_perf_1000x.md) — 现状：std-thread 迁移已完成+性能恢复战役 A 1358/B 118.7-121.1（~28×）第14任续推；里程碑 tag 链已打；收尾队列在文件内
 - [不用 /tmp](feedback_no_tmp_dir.md) — 产物放工作区 .tmp/（perf 主线：.worktree/engine-max-performance/.tmp/）
 - [大白话汇报](feedback_plain_language.md) — 结论要让外行看懂："通过什么方式达成什么结果"，不堆术语
@@ -14,7 +14,7 @@
 - [并行参数不写死](feedback_no_hardcoded_parallelism.md) — worker 数按负载自适应（扩到 50~100 股/128 核），任务交 OS 调度，不许经验魔数
 - [并发撮合规则](project_concurrent_matching_policy.md) — 取消价格优先与固定赢家；跨 tick 同价老单先后待对照测量
 - [同价赢家分层](project_same_price_winner_policy.md) — tick内任意（已定）/组间FIFO组=1~N tick（默认）/完全任意（严重修改需批准）
-- [否定前先验证](feedback_verify_before_reject.md) — 并行失败≠方向死，先用 fresh subagent 交叉验证代码和测试，深究并发模型
+- [否定前先验证](feedback_verify_before_reject.md) — 并行失败≠方向死，先交叉验证代码和测试，深究并发模型
 - [资源实体模型](project_resource_entity_model.md) — 现金/持仓做可转移实体，NPC→交易部→NPC 所有权流动，消除共享写
 - [带数据来决策](feedback_data_driven_decisions.md) — 需要用户拍板时先做实验拿数据，不空口问；实验做完不停
 - [长跑agent轮换](feedback_long_run_agent_rotation.md) — 实现 agent 连跑 10+ 增量出现报告失实即换人；报告逐条注出处日志

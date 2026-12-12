@@ -12,4 +12,4 @@ Agent 产生的临时产物、诊断输出、复制的 binary 等一律放工作
 
 **Why:** 用户 2026-10-06 明确要求"别用/tmp，用工作区的.tmp/目录"。/tmp 重启即失、散落难追溯；工作区 .tmp/ 被 gitignore 但随工作区持久，且与既有 perf 工件（冻结 binary、日志）集中一处。
 
-**How to apply:** 所有 subagent brief 中涉及产物路径的写 `.worktree/engine-max-performance/.tmp/<子目录>/`（或当前活跃工作区的 .tmp/）；运行 cwd 需要隔离时也用它。相关：[[engine-perf-1000x]]
+**How to apply:** 工作记录中的产物路径写 `.worktree/engine-max-performance/.tmp/<子目录>/`（或当前活跃工作区的 .tmp/）；运行 cwd 需要隔离时也用它。相关：[[engine-perf-1000x]]
