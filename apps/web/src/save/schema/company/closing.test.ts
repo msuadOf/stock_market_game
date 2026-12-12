@@ -23,8 +23,11 @@ test("历史completed SaveSlot保留原件，当前契约显式拒绝缺少runti
 
 test("当前Rust producer生成的更正日结完整SaveSlot保持raw无损消费", { timeout: 10000 }, () => {
   const bytes = readFileSync(currentCompletedSaveUrl);
-  assert.equal(createHash("sha256").update(bytes).digest("hex"), "88db89bb78a2599fbb9f1caf1407d06e6d0a3b2719ea35e72dbc943a49a3176c");
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), "e6a1e8c3f9c458cf730e6ccf4b5ac282ca8464f2e7f1410ca2c69b184b6e69aa");
   const text = bytes.toString("utf8");
+  // 85aac22e 只改变零到达率的数字表示。旧摘要另验，解析仍使用当前原文。
+  const previous = text.replace('"arrival_rate":0,', '"arrival_rate":0.0,');
+  assert.equal(createHash("sha256").update(previous).digest("hex"), "88db89bb78a2599fbb9f1caf1407d06e6d0a3b2719ea35e72dbc943a49a3176c");
   const parsed = parseSaveJson(text);
   assert.deepEqual(parsed, JSON.parse(text));
   assert.equal(parsed.setup.runtime_sync_policy, "every_tick");

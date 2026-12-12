@@ -229,7 +229,7 @@ fn projection_digest(projection: &[Vec<u8>]) -> u64 {
         })
 }
 
-fn assert_complete_projection(auction_ticks: u64, expected: u64) {
+fn assert_complete_projection(auction_ticks: u64, previous: u64, expected: u64) {
     // Current-contract anchors after ADR-0021/0022, not historical equivalence
     // evidence. In particular the saved projection explicitly records the price
     // cage switch and every market's historical book cursor. Each anchor covers
@@ -285,10 +285,21 @@ fn assert_complete_projection(auction_ticks: u64, expected: u64) {
     // 另有 from_parts 重算 digest、来源非空与规范顺序断言；旧锚全部保留。
     // 依据：agents/fix-projection-regression/projection-diff.md 与
     // agents/calendar-2026-official-20261102/evidence.md。
-    assert_eq!(
-        projection_digest(&complete_projection(auction_ticks, 42, 20)),
-        expected
-    );
+    let projection = complete_projection(auction_ticks, 42, 20);
+    assert_eq!(projection_digest(&projection), expected);
+
+    // c8040690 将零到达率写成 JSON 整数。每拍只还原这一处表示，
+    // 仍须精确命中旧摘要，防止重钉当前摘要时夹带其他字段变化。
+    let previous_projection: Vec<_> = projection
+        .iter()
+        .map(|frame| {
+            let current = std::str::from_utf8(frame).expect("投影必须是 UTF-8 JSON");
+            let old = current.replace(r#""arrival_rate":0,"#, r#""arrival_rate":0.0,"#);
+            assert_eq!(old.len(), current.len() + 2, "每拍应恰有一个零到达率");
+            old.into_bytes()
+        })
+        .collect();
+    assert_eq!(projection_digest(&previous_projection), previous);
 }
 
 // Keep each complete-day fixture independently bounded and runnable in parallel.
@@ -309,7 +320,7 @@ fn characterization_complete_projection_without_opening_auction() {
     // 2026 官方覆盖 + policy_digest 表示锚（依据同上）；
     // 旧锚保留：14_515_314_912_140_190_070。
     // 884bd5ad 原锚：16_039_080_022_122_580_669；当前锚由旧 raw 前向独立推导。
-    assert_complete_projection(0, 7_902_364_060_655_783_278);
+    assert_complete_projection(0, 7_902_364_060_655_783_278, 3_427_766_992_500_494_370);
 }
 
 #[test]
@@ -320,7 +331,7 @@ fn characterization_complete_projection_with_three_auction_ticks() {
     // 2026 官方覆盖 + policy_digest 表示锚（依据同上）；
     // 旧锚保留：1_528_640_566_612_864_764。
     // 884bd5ad 原锚：7_734_365_835_074_963_189；当前锚由旧 raw 前向独立推导。
-    assert_complete_projection(3, 13_359_828_032_896_992_400);
+    assert_complete_projection(3, 13_359_828_032_896_992_400, 8_126_027_197_516_534_096);
 }
 
 #[test]
@@ -331,7 +342,7 @@ fn characterization_complete_projection_with_six_auction_ticks() {
     // 2026 官方覆盖 + policy_digest 表示锚（依据同上）；
     // 旧锚保留：571_153_393_436_025_933。
     // 884bd5ad 原锚：6_825_886_869_182_669_854；当前锚由旧 raw 前向独立推导。
-    assert_complete_projection(6, 4_756_588_382_933_877_897);
+    assert_complete_projection(6, 4_756_588_382_933_877_897, 17_273_152_829_839_893_001);
 }
 
 #[test]
