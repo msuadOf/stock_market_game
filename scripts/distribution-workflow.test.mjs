@@ -134,3 +134,9 @@ test("发行构建分开执行 WASM 编译和优化，原生包避免跨 crate �
   assert.match(text, /env: &native-env\s+CARGO_PROFILE_RELEASE_LTO: "false"/);
   assert.match(text, /env: \*native-env\s+steps: \*native-steps/);
 });
+
+test("Windows 用系统自带的 PowerShell 解压 Tauri CLI", () => {
+  const setup = workflow().split("- name: Install pinned Tauri CLI")[1].split("- name:")[0];
+  assert.match(setup, /Windows[\s\S]*pwsh .*Expand-Archive/);
+  assert.match(setup, /cargo-tauri" --version/);
+});

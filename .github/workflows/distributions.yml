@@ -169,6 +169,7 @@ jobs:
     # 保留 release 优化，避免跨 crate 的 ThinLTO 耗尽原生链接时限。
     env: &native-env
       CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
     steps: &native-steps
       - name: 启用 Windows Git 长路径
         if: runner.os == 'Windows'
@@ -243,7 +244,11 @@ jobs:
             *) echo 'Unsupported native Tauri platform' >&2; exit 1 ;;
           esac
           gh release download tauri-cli-v2.12.1 --repo tauri-apps/tauri --pattern "cargo-tauri-${NATIVE_TARGET}.${extension}" --dir "$tools"
-          if [ "$extension" = zip ]; then unzip "$tools/"*.zip -d "$tools"; else tar -xzf "$tools/"*.tgz -C "$tools"; fi
+          case "$RUNNER_OS" in
+            Windows) pwsh -NoProfile -Command 'Expand-Archive -LiteralPath "$env:RUNNER_TEMP/tauri-cli/cargo-tauri-$env:NATIVE_TARGET.zip" -DestinationPath "$env:RUNNER_TEMP/tauri-cli"' ;;
+            macOS) unzip "$tools/"*.zip -d "$tools" ;;
+            Linux) tar -xzf "$tools/"*.tgz -C "$tools" ;;
+          esac
           echo "$tools" >> "$GITHUB_PATH"
           "$tools/cargo-tauri" --version
       - name: Build pure Server (Unix, no Node build)
