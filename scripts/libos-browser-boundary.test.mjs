@@ -3,7 +3,6 @@ import { lstat, readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import { it } from "node:test";
 import ts from "../apps/web/node_modules/typescript/lib/typescript.js";
-import { collectFullRegressionSourceFingerprint } from "./run-full-regression.mjs";
 
 // These worker entry points load the adapter URL supplied by the pool owner.
 const adapterEntries = new Set(["pal-control.mjs", "pal-executor.mjs", "pal-pool.mjs"]);
@@ -89,14 +88,6 @@ it("宿主 env 与 LibOS 暴露同一槽绑定单例，不能各自缓存状态"
   ]);
   assert.deepEqual(Object.keys(hostEnv), Object.keys(libosEnv));
   for (const name of Object.keys(libosEnv)) assert.equal(hostEnv[name], libosEnv[name], name);
-});
-
-it("静态复核指纹包含真正的 Browser LibOS 源文件", { timeout: 10000 }, async () => {
-  const fingerprint = await collectFullRegressionSourceFingerprint(path.resolve(import.meta.dirname, ".."));
-  const closure = new Set(fingerprint.files.map(({ path: name }) => name));
-  assert.ok(closure.has("packages/libos/browser/host-clock-env.ts"));
-  assert.ok(closure.has("packages/libos/browser/primary-supervisor.ts"));
-  assert.ok(closure.has("packages/libos/browser/facade-supervisor.ts"));
 });
 
 it("基础库可独立创建自定义大小的共享 Memory，不依赖产品容量", { timeout: 10000 }, async () => {

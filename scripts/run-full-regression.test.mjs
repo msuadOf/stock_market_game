@@ -4,17 +4,16 @@ import { it } from "node:test";
 
 import path from "node:path";
 
-import { buildRustTestExecutionPolicy, executeRustTestBinaries, FULL_REGRESSION_SOURCE_INPUTS, fullRegressionSteps, parseRustTestCases, runFullRegression } from "./run-full-regression.mjs";
+import { buildRustTestExecutionPolicy, executeRustTestBinaries, fullRegressionSteps, parseRustTestCases, runFullRegression } from "./run-full-regression.mjs";
 
 import { runBoundedCommand } from "./run-with-deadline.mjs";
 import * as regression from "./run-full-regression.mjs";
 
 import { CARGO_BUILD_JOBS_ENV } from "./full-regression-test-support.mjs";
 
-it("根回归纳入完整 scripts 发现入口及其源码指纹", { timeout: 10000 }, () => {
+it("根回归纳入完整 scripts 发现入口", { timeout: 10000 }, () => {
   const steps = fullRegressionSteps(4, process.cwd(), {});
   assert.ok(steps.some((step) => step.kind === "script-test-batch"));
-  assert.ok(FULL_REGRESSION_SOURCE_INPUTS.includes("scripts"));
 });
 
 it("Cargo 独立 jobs 只改变 build/doctest，保留总 CPU 与其他 step 契约", () => {

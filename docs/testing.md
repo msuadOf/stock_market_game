@@ -98,14 +98,14 @@ POSIX 帮助脚本进行 `.nvmrc` 诊断。CI 或隔离环境可将 `NODE_BIN` �
 - 可并行测试必须使用真实多进程或多线程，资源预算需显式记录并避免超卖；长测试不得单核串跑。
 - 构建耗时与测试执行耗时分开记录。冷编译超过 10 秒不应伪装成测试耗时；必要构建同样使用多核并受 5 分钟硬上限约束。
 - 根目录完整回归是明确的两阶段长验收。`scripts/run-full-regression.mjs build --inventory <workspace-.tmp-path>`
-  在独立 300000ms 硬期限内完成多核冷构建，从 Cargo JSON 取得 test executables，并把源码指纹、产物相对路径、大小与 SHA-256 原子发布到 workspace `.tmp` 下的密封 inventory；构建前后源码指纹不同则拒绝发布。
+  在独立 300000ms 硬期限内运行多核 Cargo 构建，从 Cargo JSON 取得测试标签和可执行文件相对路径，将清单原子写入 workspace 的 `.tmp`。
   构建实时输出 Cargo stderr，并记录阶段、累计耗时、配置的 CPU jobs 及每 30 秒的编译进度；
   `last_completed_target` 仅表示最近完成的目标，不代表正在阻塞的 crate 或实际活跃线程数。
   超时前已输出的进度保留在 CI 日志中，用于定位后续瓶颈；增加诊断本身不表示 Windows 构建超时已经解决。
-  source fingerprint 不包含 `docs/`；仅更新文档不会使已密封的源码指纹或最终 r2 回归失效，
-  但非 docs 源码、测试与工具改动仍必须重新构建并执行完整回归。
+  完整回归不扫描源码或读取二进制内容来判断是否需要重建。修改 Rust 代码后，请重新运行 build，或直接运行 all 让 Cargo 判断增量编译范围。
+  LibOS README 的 Rust 示例由 workspace doctest 编译并执行。
 - `scripts/run-full-regression.mjs execute --inventory <workspace-.tmp-path>` 另起独立 300000ms
-  硬期限；先验证 inventory 自校验、当前源码指纹和每个二进制哈希，再按 `os.availableParallelism()`
+  硬期限，检查清单格式、工作目录和测试文件路径，再按 `os.availableParallelism()`
   的可用 CPU 预算最多并发 8 个预构建 Rust test binaries 的 case 清单查询；分别读取完整清单与 ignored 清单，取差集，不运行 ignored 普通 case。
   每个普通 case 用独立进程执行 `--exact --test-threads=1`，进程外 watchdog 为 `min(10000ms, 批次剩余时间)`；
   `ts-rs` 自动导出 case 各用独立的 `TS_RS_EXPORT_DIR`，目录由 case 进程按需创建并受十秒 watchdog 约束；每批的 export root 在 Linux 上位于 tmpfs `/dev/shm/rust-export-*`，其他平台位于系统临时目录，以隔离共享慢盘上的逐文件 `sync_all` 争用；`/dev/shm` 不可用时批次显式失败，不静默回退到共享工作区磁盘。批次结束前由独立清理进程删除该 export root，清理最多使用剩余期限中的 1000ms，失败会使批次显式失败并报告可能残留的目录。失败收尾会按 case token 清理所有仍登记 case（包括 watchdog 已判定过期者），覆盖已 detach 的孙进程。扫描对列举到的每个 PID 都读取 environ：`execve` 不改变 starttime，旧进程也可能在 launcher 启动后 exec 到带精确 token 的新映像，因此不能按出生时间跳过；归属仍由同 birth 内双读 environ 确认，environ 的 EACCES/EPERM 必须显式失败；但若同 birth 的进程已释放地址空间（`/proc/<pid>/statm` 全 0）且尚未确认 token，则按同 birth 等待 Z/X/消失（受共享期限约束），不把单次快照当作终态；地址空间恢复且 environ 仍 EACCES 时回到显式失败，environ 恢复可读时按原 token 流程处理。整机扫描按 32 项分批并让出事件循环，避免一次发起全部 `/proc` 读取。若整个阶段被外层 supervisor 强制终止，进程无法执行清理，残留目录只会在该批次 export root 或 `TMPDIR` 下，不会进入源码或正式生成目录。正式类型生成仍使用 `types:generate`。
@@ -124,11 +124,10 @@ POSIX 帮助脚本进行 `.nvmrc` 诊断。CI 或隔离环境可将 `NODE_BIN` �
   `--test-timeout=10000`，整文件进程树仍受 `min(10000ms, 执行阶段剩余时间)` 门禁。
   按 `os.availableParallelism()` 最多并发 4 个文件 worker，文件清单排序、拒绝空集、
   重复路径和 symbolic link；失败立即停止队列、取消在途 siblings，等待清理并汇总
-  实际失败，不用强制退出掩盖泄漏。根 inventory 的源码指纹覆盖整个 `scripts/`，
-  新增深层测试或修改工具也会使旧 inventory 失效。
+  实际失败，不用强制退出掩盖泄漏。执行时重新发现 `scripts/` 下的测试文件。
   `corepack pnpm test:scripts` 是独立开发入口：聚合属于长验收，整批由进程外
   300000ms supervisor 约束，每文件和 case 的 10000ms 上限不变。
-  手动开发 CI 通过现有 sealed `execute` 阶段纳入同一入口，无需另起一批测试；
+  手动开发 CI 通过现有 `execute` 阶段纳入同一入口，无需另起一批测试；
   普通 commit、产品编译和标签发布仍不运行测试。
 - 无参数的 `scripts/run-full-regression.mjs` 仅为便利编排，依次启动 build 与 execute
   两个阶段。正式验收必须分别运行两个独立 300000ms 批次：先
@@ -143,7 +142,7 @@ POSIX 帮助脚本进行 `.nvmrc` 诊断。CI 或隔离环境可将 `NODE_BIN` �
   `node scripts/run-long-validation.mjs 300000 -- node scripts/run-full-regression.mjs execute --inventory <workspace-.tmp-path> --target-dir <absolute-existing-real-dir>`。
   指定目录必须已存在、可写，目标与祖先均不得为 symbolic link；不会自动创建。build 与
   execute 必须指定同一 canonical target，漏传或改换目录会因 inventory 绑定不符而拒绝；
-  artifact 的路径限制、大小及 SHA-256 校验不变，process TMP 与 inventory 仍位于原
+  可执行文件须位于指定的 Cargo target 内，process TMP 与 inventory 仍位于原
   workspace `.tmp`。两个进程外 supervisor 各自只约束对应的 build 或 execute 批次。
 - 模拟验收的 `before` 语料已密封，只保留明确用于历史证据读取的解析层；它不属于当前游戏存档兼容；CLI 明确拒绝重跑，不将它当作当前长验收。
 - 当前模拟验收先在独立 300000ms 构建 deadline 内构建一次 fixture，再由 after/sensitivity 在各自的 300000ms 总 deadline 内直接执行预构建二进制；每个模拟验收批次遵循 299000ms 执行/发布 + 1000ms 收尾预留。二进制哈希和编译时嵌入的源指纹必须与当前密封源一致，否则在启动矩阵前失败。
@@ -160,7 +159,7 @@ POSIX 帮助脚本进行 `.nvmrc` 诊断。CI 或隔离环境可将 `NODE_BIN` �
 ASCII 正整数字符串，且为 safe integer、不超过可用 CPU 数；非法值明确报错，不截断或回退。
 doctest 步骤虽由同一配置初始化，但 execute 阶段明确覆盖为 `CARGO_BUILD_JOBS=1` 和
 `--test-threads=1`，以降低 rustdoc 内存峰值；这不是普通 Rust case 的并发设置。
-hash workers 使用总可用 CPU 预算；执行阶段的 Rust case、Web shards 与 scripts workers
+执行阶段的 Rust case、Web shards 与 scripts workers
 使用各自链的 CPU 预算。
 
 POSIX shell 可分别为两个正式批次设置同一配置：
@@ -206,34 +205,34 @@ Linux 的 `runBoundedCommand` 为每次真实命令分配独立的随机环境�
 
 2026-10-02 标签冷启动实测中，Windows 四核原生依赖和测试二进制的合并冷编译
 触及原 300000ms 上限，编译持续推进且未报告 compiler error。Windows CI 因此在
-恢复密封 Cargo 缓存后增加独立的原生 workspace 库预编译阶段：默认生产 features、
+恢复 Cargo 缓存后增加独立的原生 workspace 库预编译阶段：默认生产 features、
 同一 target-dir、同一工具链与 DEBUG0，并显式使用 CPU jobs；外部进程树上限仍为
 300000ms。测试额外启用的 dev features 不强塞进生产库，不保证完整 feature 图
-命中，也不把预编译库直接放入密封 inventory。
+命中，也不把预编译库直接放入 inventory。
 
-随后原始密封测试构建和执行阶段各保留 300000ms 上限，源码/二进制校验、全部测试、
+随后测试构建和执行阶段各保留 300000ms 上限，全部测试、
 Clippy 与 E2E 均不减少。Windows 总编译预算确实增加一个独立阶段，不宣称冷编译
 总时限仍为五分钟；根目录 runner 的 build/execute 两阶段契约本身不改变。
-预编译与密封构建串行使用同一 Cargo 目录，避免互相争用；每阶段内部仍为多核。
+预编译与测试构建串行使用同一 Cargo 目录，避免互相争用；每阶段内部仍为多核。
 预编译失败停止后续测试，仅保存已存在的编译进度，不冒充验收通过。
 
-workspace 的 test profile 默认省略调试符号，以减少本地完整回归的链接与哈希开销；
+workspace 的 test profile 默认省略调试符号，以减少本地完整回归的链接开销；
 测试断言、溢出检查和测试范围保持不变。Windows / Ubuntu CI 省略 native dev/test 调试符号（`CARGO_PROFILE_DEV_DEBUG=0`、
 `CARGO_PROFILE_TEST_DEBUG=0`），减少测试二进制链接与缓存开销；调试断言、溢出检查和测试范围保持不变。
 所有 Cargo 构建显式使用 runner 的可用 CPU 数，WASM、Clippy 和服务端 release 构建各受
 300000ms 进程外期限约束；长命令在此期限内预留 1000ms 终止和清理进程树。
-密封 Cargo 缓存优先匹配当前 manifest，再回退到同系统/架构的构建缓存；Cargo 仍实际
-检查并重建失效产物，且本轮重新密封源码与二进制，不缓存或复用验收结果。
+Cargo 缓存优先匹配当前 manifest，再回退到同系统/架构的构建缓存；Cargo 仍实际
+检查并重建失效产物，不缓存或复用验收结果。
 ts-rs 格式化器仅作为 engine 测试依赖启用；WASM 和服务端生产构建保留 derives，
 不编译只供类型导出使用的格式化器。Rust 测试执行时才导出类型，因此生成目录检查必须
-放在密封回归执行之后。
+放在完整回归执行之后。
 `scripts/ci-workflow.test.mjs` 检查这几个工作流约束，不能替代双平台实际 Actions 验收。
 
 Windows Tauri 的库测试同样需要 Common Controls v6 activation manifest：dialog 插件调用
 `TaskDialogIndirect`，缺失 manifest 时程序在进入测试前以 `0xC0000139` 退出。
 桌面 build script 使用已有传递依赖 `embed-resource` 作为 Windows 专属直接构建依赖，
 将与 Tauri 默认内容相同的 manifest 链接到全部目标；Tauri 继续负责图标和版本资源，
-并关闭其仅链接到 bin 的默认 manifest，避免重复资源。密封回归实际运行桌面测试验证此启动契约。
+并关闭其仅链接到 bin 的默认 manifest，避免重复资源。完整回归实际运行桌面测试验证此启动契约。
 构建脚本同时跟踪生成的 `gen/schemas`；干净检出恢复 Cargo 缓存但缺少 ACL 文件时，
 Cargo 必须重新执行脚本生成权限契约，不得让缓存命中掩盖缺失构建输出。
 
@@ -365,7 +364,7 @@ Action 未重跑与 5% boundary `not-asserted` 两个外部红门：
   `ce5fc476994619ed3dc73318efce2e35be9857dc13d15abcddbf42ab0b9d88d4`，见
   build 运行结果（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/build/run-result.json`）
   与execute 后核对（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/execute/postflight-checks.txt`）。
-  完整回归 source fingerprint 不包含 `docs/`，最终文档更新不会使该回归失效；非 docs
+  当时的回归工具不扫描 `docs/`。该次非 docs
   源码与 WS2/lint 快照
   `aaa640625055dc90f3aa2ab778dd3453d052239069693448919eb5a7b2af2133` 逐项一致。
   独立复核（`agents/libos-closure-20261204/remaining-gates-20261208/final-full-regression-current-tree-r2/independent-review.md`） PASS。execute doctest 固定 `CARGO_BUILD_JOBS=1` 与 `--test-threads=1`，

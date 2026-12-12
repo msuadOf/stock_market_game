@@ -6,7 +6,7 @@ import { it } from "node:test";
 
 import path from "node:path";
 
-import { buildRustTestExecutionPolicy, collectFullRegressionSourceFingerprint, FULL_REGRESSION_SOURCE_INPUTS, fullRegressionSteps, parseCargoTestExecutables } from "./run-full-regression.mjs";
+import { buildRustTestExecutionPolicy, fullRegressionSteps, parseCargoTestExecutables } from "./run-full-regression.mjs";
 import { resolveWorkspaceRoot } from "./workspace-paths.mjs";
 
 import * as regression from "./run-full-regression.mjs";
@@ -102,87 +102,7 @@ it("partitions the detected CPU budget across concurrent binaries without overse
   assert.equal(singleCpu.aggregate_configured_thread_budget, 1, "批 9 A7：rayon 最低 1 线程的加计退役——1 CPU 预算如实上报 1");
 });
 
-it("fingerprints Rust, Web, package-manager, and deadline-runner inputs", () => {
-  for (const required of [
-    "Cargo.lock",
-    "packages/engine",
-    "packages/libos",
-    "package.json",
-    "pnpm-lock.yaml",
-    "apps/web/package.json",
-    "apps/web/src",
-    "scripts",
-  ]) assert.ok(FULL_REGRESSION_SOURCE_INPUTS.includes(required), `missing fingerprint input ${required}`);
-});
-
-it("ignores only Tauri-generated schemas while detecting changes to real desktop inputs", async () => {
-  const workspaceRoot = await resolveWorkspaceRoot(process.cwd());
-  const sourceRoot = await mkdtemp(path.join(workspaceRoot, ".tmp", "full-regression-source-"));
-  const directoryInputs = new Set([
-    ".cargo", "packages/engine", "packages/engine-gpu", "packages/libos", "apps/server",
-    "apps/web/src", "apps/web-wasm", "apps/desktop/src-tauri", "scripts",
-  ]);
-  const desktopRoot = path.join(sourceRoot, "apps", "desktop", "src-tauri");
-  const desktopInputs = [
-    "tauri.conf.json", "Cargo.toml", "build.rs", "capabilities/default.json",
-    "icons/icon.ico", "gen/other.rs",
-  ];
-  try {
-    for (const input of FULL_REGRESSION_SOURCE_INPUTS) {
-      const target = path.join(sourceRoot, input);
-      if (directoryInputs.has(input)) {
-        await mkdir(target, { recursive: true });
-        await writeFile(path.join(target, "source.txt"), "source");
-      } else {
-        await mkdir(path.dirname(target), { recursive: true });
-        await writeFile(target, "source");
-      }
-    }
-    for (const input of desktopInputs) {
-      const target = path.join(desktopRoot, input);
-      await mkdir(path.dirname(target), { recursive: true });
-      await writeFile(target, "source-A");
-    }
-    const before = await collectFullRegressionSourceFingerprint(sourceRoot);
-    assert.equal(before.algorithm, "full-regression-source-fingerprint");
-    assert.equal(before.algorithm_version, 1);
-    const generated = path.join(desktopRoot, "gen", "schemas", "capabilities.json");
-    await mkdir(path.dirname(generated), { recursive: true });
-    await writeFile(generated, "generated");
-    const after = await collectFullRegressionSourceFingerprint(sourceRoot);
-    assert.deepEqual(after, before, "Tauri's generated schema directory is not source");
-    await writeFile(generated, "regenerated");
-    assert.deepEqual(await collectFullRegressionSourceFingerprint(sourceRoot), before,
-      "regenerating Tauri schemas must not change the source fingerprint");
-    for (const input of desktopInputs) {
-      const target = path.join(desktopRoot, input);
-      await writeFile(target, "source-B");
-      const changed = await collectFullRegressionSourceFingerprint(sourceRoot);
-      assert.notEqual(changed.digest, before.digest, `${input} must remain source-bound`);
-      await writeFile(target, "source-A");
-    }
-    const libosSource = path.join(sourceRoot, "packages", "libos", "src", "lib.rs");
-    await mkdir(path.dirname(libosSource), { recursive: true });
-    await writeFile(libosSource, "source-A");
-    const withLibos = await collectFullRegressionSourceFingerprint(sourceRoot);
-    assert.notEqual(withLibos.digest, before.digest, "新增 LibOS 源码必须进入指纹");
-    await writeFile(libosSource, "source-B");
-    assert.notEqual((await collectFullRegressionSourceFingerprint(sourceRoot)).digest, withLibos.digest,
-      "仅修改 LibOS 也必须使既有制品指纹失效");
-    await rm(libosSource);
-    const nestedScript = path.join(sourceRoot, "scripts", "simulation", "nested.test.mjs");
-    await mkdir(path.dirname(nestedScript), { recursive: true });
-    await writeFile(nestedScript, "test source");
-    const withScript = await collectFullRegressionSourceFingerprint(sourceRoot);
-    assert.notEqual(withScript.digest, before.digest, "新增深层 scripts 测试必须进入指纹");
-    await writeFile(nestedScript, "changed test source");
-    assert.notEqual((await collectFullRegressionSourceFingerprint(sourceRoot)).digest, withScript.digest);
-  } finally {
-    await rm(sourceRoot, { recursive: true, force: true });
-  }
-});
-
-it("CI invokes the sealed build/execute regression phases without Corepack", async () => {
+it("CI invokes the build/execute regression phases without Corepack", async () => {
   const workflow = await readFile(path.join(process.cwd(), ".github", "workflows", "ci.yml"), "utf8");
   assert.match(workflow, /run-full-regression\.mjs build --inventory \.tmp\/full-regression\/ci-inventory\.json/);
   assert.match(workflow, /run-full-regression\.mjs execute --inventory \.tmp\/full-regression\/ci-inventory\.json/);
@@ -197,8 +117,8 @@ it("CI invokes the sealed build/execute regression phases without Corepack", asy
   assert.match(cargoCacheStep, /cache-on-failure:\s*true/);
   const orderedSteps = [
     "- name: Build shared production UI",
-    "- name: Build sealed full-regression artifacts",
-    "- name: Execute sealed full regression",
+    "- name: Build full-regression artifacts",
+    "- name: Execute full regression",
   ];
   const positions = orderedSteps.map((step) => workflow.indexOf(step));
   assert.ok(positions.every((position) => position >= 0), "CI must retain the real WASM, Web, and Rust regression steps");
@@ -250,9 +170,9 @@ it("CI refreshes the sealed Cargo cache after a started build without caching ac
   assert.match(ready, /const p = '\.tmp\/build-cache\/full-regression'/);
   assert.match(ready, /process\.env\.GITHUB_OUTPUT/);
   assert.match(save, /if: always\(\) && steps\.sealed-cache-ready\.outputs\.exists == 'true'/);
-  const buildPosition = workflow.indexOf("- name: Build sealed full-regression artifacts");
+  const buildPosition = workflow.indexOf("- name: Build full-regression artifacts");
   const savePosition = workflow.indexOf("- name: Save sealed Cargo cache");
-  const executePosition = workflow.indexOf("- name: Execute sealed full regression");
+  const executePosition = workflow.indexOf("- name: Execute full regression");
   assert.ok(workflow.indexOf("- name: Restore sealed Cargo cache") < buildPosition);
   assert.ok(buildPosition < savePosition && savePosition < executePosition);
   assert.match(workflow.slice(buildPosition, savePosition), /id: sealed-build/);

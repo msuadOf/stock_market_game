@@ -169,10 +169,10 @@ jobs:
         run: node scripts/frontend-build.mjs --jobs ${{ env.CARGO_BUILD_JOBS }}
 
       # =============================================================
-      # 5) 密封两阶段全回归与 Rust 静态检查
+      # 5) 两阶段全回归与 Rust 静态检查
       # =============================================================
       # 每轮保存新的 Cargo 缓存，失败构建也能留下已完成编译的产物。
-      # 缓存只用于加速；源码绑定、构建与验收仍须在本轮实际执行。
+      # 缓存只用于加速，构建与验收仍须在本轮实际执行。
       - name: Restore sealed Cargo cache
         id: sealed-cargo-cache
         uses: actions/cache/restore@v4
@@ -188,7 +188,7 @@ jobs:
         if: runner.os == 'Windows'
         run: node scripts/run-long-validation.mjs 300000 -- cargo build --workspace --lib --target-dir .tmp/build-cache/full-regression --jobs ${{ env.CARGO_BUILD_JOBS }}
 
-      - name: Build sealed full-regression artifacts (5 minute deadline)
+      - name: Build full-regression artifacts (5 minute deadline)
         id: sealed-build
         run: node scripts/run-full-regression.mjs build --inventory .tmp/full-regression/ci-inventory.json
 
@@ -204,7 +204,7 @@ jobs:
           path: .tmp/build-cache/full-regression
           key: ${{ steps.sealed-cargo-cache.outputs.cache-primary-key }}
 
-      - name: Execute sealed full regression (5 minute deadline)
+      - name: Execute full regression (5 minute deadline)
         run: node scripts/run-full-regression.mjs execute --inventory .tmp/full-regression/ci-inventory.json
 
       # Cargo has fetched the locked dependency graph during the native and WASM builds.

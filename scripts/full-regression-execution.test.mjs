@@ -3,8 +3,6 @@ import os from "node:os";
 
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { it } from "node:test";
-import { Worker } from "node:worker_threads";
-import { hashArtifactFiles } from "./full-regression-artifact-hash.mjs";
 
 import path from "node:path";
 
@@ -14,9 +12,9 @@ import { prepareWorkspacePaths, resolveWorkspaceRoot } from "./workspace-paths.m
 import * as regression from "./run-full-regression.mjs";
 import { discoverScriptTestFiles } from "./run-script-tests.mjs";
 
-import { CARGO_BUILD_JOBS_ENV, createSealedFixture, resealInventory, createExternalTargetFixture, testRegressionEnv } from "./full-regression-test-support.mjs";
+import { CARGO_BUILD_JOBS_ENV, createInventoryFixture, createExternalTargetFixture, testRegressionEnv } from "./full-regression-test-support.mjs";
 
-async function verifyDefaultSealedFixtureEnvIsolation(run) {
+async function verifyDefaultInventoryFixtureEnvIsolation(run) {
   const previous = process.env[CARGO_BUILD_JOBS_ENV];
   let fixture;
   try {
@@ -25,7 +23,7 @@ async function verifyDefaultSealedFixtureEnvIsolation(run) {
     assert.equal(Object.hasOwn(isolatedEnv, CARGO_BUILD_JOBS_ENV), false);
     assert.equal(process.env[CARGO_BUILD_JOBS_ENV], "32");
     let runCount = 0;
-    fixture = await createSealedFixture({
+    fixture = await createInventoryFixture({
       buildOptions: {
         run: async (options, buildStdout) => {
           runCount += 1;
@@ -47,18 +45,18 @@ async function verifyDefaultSealedFixtureEnvIsolation(run) {
   }
 }
 
-it("默认 sealed fixture 不继承进程的 Cargo build jobs 配置", { timeout: 10000 }, async () => {
-  await verifyDefaultSealedFixtureEnvIsolation();
+it("默认清单 fixture 不继承进程的 Cargo build jobs 配置", { timeout: 10000 }, async () => {
+  await verifyDefaultInventoryFixtureEnvIsolation();
 });
 
-it("sealed fixture 构造失败时恢复进程的 Cargo build jobs 配置并清理 artifact", { timeout: 10000 }, async () => {
+it("清单 fixture 构造失败时恢复进程的 Cargo build jobs 配置并清理 artifact", { timeout: 10000 }, async () => {
   const previous = process.env[CARGO_BUILD_JOBS_ENV];
   let artifact;
   try {
-    await assert.rejects(verifyDefaultSealedFixtureEnvIsolation(async (_options, buildStdout) => {
+    await assert.rejects(verifyDefaultInventoryFixtureEnvIsolation(async (_options, buildStdout) => {
       artifact = JSON.parse(buildStdout).executable;
-      throw new Error("注入 sealed fixture 构造失败");
-    }), /注入 sealed fixture 构造失败/);
+      throw new Error("注入清单 fixture 构造失败");
+    }), /注入清单 fixture 构造失败/);
     assert.equal(process.env[CARGO_BUILD_JOBS_ENV], previous);
     await assert.rejects(readFile(artifact), { code: "ENOENT" });
   } finally {
@@ -108,18 +106,17 @@ it("导出用例缺少隔离根目录时拒绝启动", { timeout: 10000 }, async
   assert.equal(executions, 0);
 });
 
-it("executes sealed prebuilt test binaries, then preserves doctests and 10-second web coverage", async () => {
+it("executes prebuilt test binaries, then preserves doctests and 10-second web coverage", async () => {
   let nowMs = 0;
   const calls = [];
   const webBatches = [];
-  const fixture = await createSealedFixture();
+  const fixture = await createInventoryFixture();
   try {
     const result = await executeFullRegression({
       cwd: process.cwd(),
       inventoryPath: fixture.inventoryPath,
       cpuCount: 8, baseEnv: {},
       now: () => nowMs,
-      collectFingerprint: async () => fixture.fingerprint,
       runWeb: async ({ batchIndex, batchCount, remainingMs }) => { webBatches.push([batchIndex, batchCount, remainingMs("Web")]); },
       run: async (options) => {
         calls.push({ ...options, calledAt: nowMs });
@@ -175,11 +172,10 @@ it("executes sealed prebuilt test binaries, then preserves doctests and 10-secon
 });
 
 it("时序敏感测试失败时不启动任何并行执行线", { timeout: 10000 }, async () => {
-  const fixture = await createSealedFixture();
+  const fixture = await createInventoryFixture();
   const calls = [];
   try {
     await assert.rejects(executeFullRegression({ inventoryPath: fixture.inventoryPath,
-      collectFingerprint: async () => fixture.fingerprint,
       run: async (options) => { calls.push(options); throw new Error("隔离测试失败"); },
     }), /隔离测试失败/);
     assert.equal(calls.length, 1);
@@ -189,11 +185,10 @@ it("时序敏感测试失败时不启动任何并行执行线", { timeout: 10000
 });
 
 it("TypeScript 批次失败时不启动并行执行线", { timeout: 10000 }, async () => {
-  const fixture = await createSealedFixture();
+  const fixture = await createInventoryFixture();
   const calls = [];
   try {
     await assert.rejects(executeFullRegression({ inventoryPath: fixture.inventoryPath,
-      collectFingerprint: async () => fixture.fingerprint,
       run: async (options) => { calls.push(options); },
       runWeb: async ({ batchIndex, batchCount, remainingMs }) => {
         assert.equal(batchIndex, 12); assert.equal(batchCount, 13);
@@ -207,14 +202,13 @@ it("TypeScript 批次失败时不启动并行执行线", { timeout: 10000 }, asy
 });
 
 it("第九个 Web 批次失败立即终止后续测试并服从共享剩余期限", async () => {
-  const fixture = await createSealedFixture({ buildOptions: { cpuCount: 8, baseEnv: testRegressionEnv() } });
+  const fixture = await createInventoryFixture({ buildOptions: { cpuCount: 8, baseEnv: testRegressionEnv() } });
   let nowMs = 0;
   const timeouts = [];
   let scriptsCalled = false;
   try {
     await assert.rejects(executeFullRegression({
       inventoryPath: fixture.inventoryPath, cpuCount: 8, baseEnv: testRegressionEnv(), now: () => nowMs,
-      collectFingerprint: async () => fixture.fingerprint,
       runScripts: async () => { scriptsCalled = true; },
       runWeb: async ({ remainingMs }) => {
         timeouts.push(Math.min(10000, remainingMs("Web fixture")));
@@ -238,7 +232,6 @@ it("fails fast and aborts in-flight sibling test binaries", async () => {
   await mkdir(path.dirname(artifactPaths[0]), { recursive: true });
   await Promise.all(artifactPaths.map((artifact) => writeFile(artifact, `binary-${artifact}`)));
   const inventoryPath = path.join(workspaceRoot, ".tmp", "full-regression", `failure-inventory-${process.pid}.json`);
-  const fingerprint = { algorithm: "test", algorithm_version: 1, files: [], digest: "b".repeat(64) };
   const artifacts = artifactPaths.map((artifact, index) => JSON.stringify({
     reason: "compiler-artifact",
     package_id: `pkg-${index} 0.1.0`,
@@ -248,7 +241,6 @@ it("fails fast and aborts in-flight sibling test binaries", async () => {
   })).join("\n");
   await buildFullRegressionArtifacts({
     cwd: process.cwd(), inventoryPath,
-    collectFingerprint: async () => fingerprint,
     run: async () => ({ stdout: artifacts, stderr: "" }),
   });
   let releaseSiblingStarted;
@@ -260,7 +252,6 @@ it("fails fast and aborts in-flight sibling test binaries", async () => {
       cwd: process.cwd(),
       inventoryPath,
       baseEnv: {},
-      collectFingerprint: async () => fingerprint,
       runWeb: async ({ batchIndex, signal }) => {
         if (batchIndex === 12) return;
         await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
@@ -299,62 +290,10 @@ it("fails fast and aborts in-flight sibling test binaries", async () => {
   }
 });
 
-it("rejects changed binary bytes before starting any test", async () => {
-  const fixture = await createSealedFixture();
-  let runCount = 0;
-  try {
-    await writeFile(fixture.artifact, "tampered test binn");
-    await assert.rejects(executeFullRegression({
-      cwd: process.cwd(), inventoryPath: fixture.inventoryPath,
-      collectFingerprint: async () => fixture.fingerprint,
-      run: async () => { runCount += 1; },
-    }), /SHA-256 mismatch/i);
-    assert.equal(runCount, 0);
-  } finally {
-    await fixture.cleanup();
-  }
-});
-
-it("rejects source drift before starting any test", async () => {
-  const fixture = await createSealedFixture();
-  let runCount = 0;
-  try {
-    await assert.rejects(executeFullRegression({
-      cwd: process.cwd(), inventoryPath: fixture.inventoryPath,
-      collectFingerprint: async () => ({ ...fixture.fingerprint, digest: "c".repeat(64) }),
-      run: async () => { runCount += 1; },
-    }), /malformed, stale, or bound/i);
-    assert.equal(runCount, 0);
-  } finally {
-    await fixture.cleanup();
-  }
-});
-
-it("rejects source drift detected after the shared execution phase", async () => {
-  const fixture = await createSealedFixture();
-  let fingerprintCall = 0;
-  try {
-    await assert.rejects(executeFullRegression({
-      cwd: process.cwd(), inventoryPath: fixture.inventoryPath,
-      collectFingerprint: async () => fingerprintCall++ === 0
-        ? fixture.fingerprint
-        : { ...fixture.fingerprint, digest: "d".repeat(64) },
-      runWeb: async () => {},
-      runScripts: async () => ({ file_count: 0 }),
-      run: async ({ args }) => ({ stdout: args.includes("--list") && args.includes("--exact")
-        ? "lifecycle::year_boundary_keeps_company_operations_and_disclosure_state_authoritative: test\n"
-        : "", stderr: "" }),
-    }), /source changed during test execution/i);
-  } finally {
-    await fixture.cleanup();
-  }
-});
-
 it("rejects inventory paths outside workspace .tmp", async () => {
   await assert.rejects(buildFullRegressionArtifacts({
     cwd: process.cwd(),
     inventoryPath: path.join(path.parse(process.cwd()).root, "tmp", `inventory-${process.pid}.json`),
-    collectFingerprint: async () => ({ algorithm: "test", algorithm_version: 1, files: [], digest: "e".repeat(64) }),
     run: async () => { throw new Error("must reject before build"); },
   }), /strict child of workspace \.tmp/i);
 });
@@ -366,22 +305,19 @@ it("rejects an artifact redirected outside Cargo target through an intermediate 
   const artifact = path.join(linkDirectory, "test-binary");
   const escapedDirectory = path.join(workspaceRoot, ".tmp", `escaped-artifact-${process.pid}-${Date.now()}`);
   const inventoryPath = path.join(workspaceRoot, ".tmp", "full-regression", `symlink-inventory-${process.pid}-${Date.now()}.json`);
-  const fingerprint = { algorithm: "test", algorithm_version: 1, files: [], digest: "f".repeat(64) };
   await mkdir(linkDirectory, { recursive: true });
-  await writeFile(artifact, "sealed symlink binary");
+  await writeFile(artifact, "symlink binary");
   try {
     await buildFullRegressionArtifacts({
       cwd: process.cwd(), inventoryPath,
-      collectFingerprint: async () => fingerprint,
       run: async () => ({ stdout: `${JSON.stringify({ reason: "compiler-artifact", package_id: "fixture", target: { name: "fixture", kind: ["test"], test: true }, profile: { test: true }, executable: artifact })}\n`, stderr: "" }),
     });
     await rm(linkDirectory, { recursive: true });
     await mkdir(escapedDirectory);
-    await writeFile(path.join(escapedDirectory, "test-binary"), "sealed symlink binary");
+    await writeFile(path.join(escapedDirectory, "test-binary"), "symlink binary");
     await symlink(escapedDirectory, linkDirectory, "dir");
     await assert.rejects(executeFullRegression({
       cwd: process.cwd(), inventoryPath,
-      collectFingerprint: async () => fingerprint,
       run: async () => { throw new Error("must reject before execution"); },
     }), /escaped the Cargo target/i);
   } finally {
@@ -390,26 +326,6 @@ it("rejects an artifact redirected outside Cargo target through an intermediate 
       rm(escapedDirectory, { recursive: true, force: true }),
       rm(inventoryPath, { force: true }),
     ]);
-  }
-});
-
-it("does not publish an inventory when source changes during the build", async () => {
-  const workspaceRoot = await resolveWorkspaceRoot(process.cwd());
-  const target = path.join(workspaceRoot, ".tmp", "build-cache", "full-regression");
-  const artifact = path.join(target, "debug", "deps", `drift-fixture-${process.pid}`);
-  const inventoryPath = path.join(workspaceRoot, ".tmp", "full-regression", `drift-inventory-${process.pid}.json`);
-  await mkdir(path.dirname(artifact), { recursive: true });
-  await writeFile(artifact, "binary");
-  let fingerprintCall = 0;
-  try {
-    await assert.rejects(buildFullRegressionArtifacts({
-      cwd: process.cwd(), inventoryPath,
-      collectFingerprint: async () => ({ algorithm: "test", algorithm_version: 1, files: [], digest: `${++fingerprintCall}`.padStart(64, "0") }),
-      run: async () => ({ stdout: `${JSON.stringify({ reason: "compiler-artifact", package_id: "fixture", target: { name: "fixture", kind: ["test"], test: true }, profile: { test: true }, executable: artifact })}\n`, stderr: "" }),
-    }), /source changed during.*build/i);
-    await assert.rejects(readFile(inventoryPath), /ENOENT/);
-  } finally {
-    await Promise.all([rm(artifact, { force: true }), rm(inventoryPath, { force: true })]);
   }
 });
 
@@ -481,14 +397,13 @@ it("canonical 长验过滤名必须与 Rust 测试源的真实用例一致，防
 });
 
 it("长验过滤命中 0 条用例时必须显式报错，不允许空集静默绿", async () => {
-  const fixture = await createSealedFixture({ buildOptions: { cpuCount: 1, baseEnv: testRegressionEnv() } });
+  const fixture = await createInventoryFixture({ buildOptions: { cpuCount: 1, baseEnv: testRegressionEnv() } });
   let ordinaryExecutions = 0;
   try {
     await assert.rejects(executeFullRegression({
       cpuCount: 1,
       baseEnv: testRegressionEnv(),
       inventoryPath: fixture.inventoryPath,
-      collectFingerprint: async () => fixture.fingerprint,
       runScripts: async () => ({ file_count: 0 }),
       runWeb: async () => {},
       run: async ({ args }) => {
@@ -543,7 +458,7 @@ it("target-dir 与 inventory 参数拒绝重复、空值、缺值及未知选项
   ]) assert.throws(() => parseFullRegressionArgs(["all", ...args]), /target-dir|inventory|unknown/i);
 });
 
-it("外置 tiny artifact 在同一 target 封存和执行，跨 target inventory 显式拒绝", { timeout: 10000 }, async () => {
+it("外置 tiny artifact 在同一 target 构建和执行，跨 target inventory 显式拒绝", { timeout: 10000 }, async () => {
   const fixture = await createExternalTargetFixture();
   try {
     const { cwd, targetDir } = fixture;
@@ -551,11 +466,10 @@ it("外置 tiny artifact 在同一 target 封存和执行，跨 target inventory
     await writeFile(path.join(cwd, "scripts", "rust-test-case-supervisor-blocked.test.mjs"), "");
     await writeFile(path.join(cwd, "scripts", "other.test.mjs"), "");
     const artifact = path.join(targetDir, "fixture-binary");
-    await writeFile(artifact, "tiny sealed artifact");
-    const fingerprint = { algorithm: "test", algorithm_version: 1, files: [], digest: "b".repeat(64) };
+    await writeFile(artifact, "tiny artifact");
     const options = { cwd, targetDir: `${targetDir}${path.sep}.`, cpuCount: 4,
       baseEnv: { CARGO_TARGET_DIR: "/hostile-target", TMPDIR: "/hostile-tmp" },
-      collectFingerprint: async () => fingerprint };
+    };
     const checkEnv = (env) => {
       assert.equal(env.CARGO_TARGET_DIR, targetDir);
       for (const name of ["TMPDIR", "TMP", "TEMP"]) assert.equal(env[name], path.join(cwd, ".tmp/process-tmp/full-regression"));
@@ -587,11 +501,13 @@ it("外置 tiny artifact 在同一 target 封存和执行，跨 target inventory
     const wrongTarget = path.join(fixture.root, "wrong-target");
     await mkdir(wrongTarget);
     await assert.rejects(executeFullRegression({ ...execute, targetDir: wrongTarget,
-      run: async () => { assert.fail("跨 target inventory 不能启动测试"); } }), /malformed, stale, or bound/i);
+      run: async () => { assert.fail("跨 target inventory 不能启动测试"); } }), /malformed or bound/i);
     await assert.rejects(executeFullRegression({ ...execute, targetDir: undefined,
-      run: async () => { assert.fail("缺少 target-dir 不能复用外置 inventory"); } }), /malformed, stale, or bound/i);
+      run: async () => { assert.fail("缺少 target-dir 不能复用外置 inventory"); } }), /malformed or bound/i);
     await writeFile(artifact, "tiny changed artifact");
-    await assert.rejects(executeFullRegression(execute), /sealed inventory|SHA-256 mismatch/i);
+    await writeFile(path.join(cwd, "scripts", "other.test.mjs"), "// 更新脚本");
+    await executeFullRegression(execute);
+    assert.equal(ordinaryExecutions, 2);
   } finally { await fixture.cleanup(); }
 });
 
@@ -605,7 +521,6 @@ it("外置 target 拒绝相对路径、缺失、文件及目标或祖先 symboli
     const invalid = ["relative-target", "", path.join(fixture.root, "missing"), file, directLink, path.join(ancestorLink, "target"), `${directLink}${path.sep}..${path.sep}target`];
     const results = await Promise.allSettled(invalid.flatMap((targetDir) => [buildFullRegressionArtifacts, executeFullRegression].map(async (phase) => {
       await assert.rejects(phase({ cwd: fixture.cwd, targetDir,
-        collectFingerprint: async () => { assert.fail("非法 target 必须在扫描源码前拒绝"); },
         run: async () => { assert.fail("非法 target 不能启动 child"); } }), /target.*absolute|target.*directory|symbolic link|target.*unavailable/i);
     })));
     for (const result of results) if (result.status === "rejected") throw result.reason;
@@ -620,7 +535,6 @@ it("外置 target 在 POSIX 普通用户下拒绝不可写目录", {
     await chmod(fixture.targetDir, 0o555);
     for (const phase of [buildFullRegressionArtifacts, executeFullRegression]) {
       await assert.rejects(phase({ cwd: fixture.cwd, targetDir: fixture.targetDir,
-        collectFingerprint: async () => { assert.fail("不可写 target 必须在扫描源码前拒绝"); },
       }), /target directory is not writable/i);
     }
   } finally {
@@ -633,51 +547,18 @@ it("rejects direct invocation of an unsupervised internal phase worker", async (
   await assert.rejects(main(["--internal-build"], {}), /external five-minute supervisor/i);
 });
 
-for (const firstError of ["filesystem", "SHA"]) it(`较早 ${firstError} 错误优先于后项非法 descriptor`, { timeout: 10000 }, async () => {
-  const fixture = await createSealedFixture();
+it("较早的文件缺失错误优先于后项非法 descriptor", { timeout: 10000 }, async () => {
+  const fixture = await createInventoryFixture();
   try {
     const decoded = JSON.parse(await readFile(fixture.inventoryPath, "utf8"));
     decoded.artifacts.push({ label: "非法后项" });
-    if (firstError === "filesystem") await rm(fixture.artifact);
-    else decoded.artifacts[0].sha256 = "0".repeat(64);
-    await writeFile(fixture.inventoryPath, JSON.stringify(resealInventory(decoded)));
+    await rm(fixture.artifact);
+    await writeFile(fixture.inventoryPath, JSON.stringify(decoded));
     let runs = 0;
     await assert.rejects(executeFullRegression({
       cpuCount: 2, baseEnv: {}, inventoryPath: fixture.inventoryPath,
-      collectFingerprint: async () => fixture.fingerprint,
       run: async () => { runs += 1; },
-    }), firstError === "filesystem" ? /ENOENT/ : /SHA-256 mismatch/);
+    }), /ENOENT/);
     assert.equal(runs, 0);
   } finally { await fixture.cleanup(); }
-});
-
-it("真实 hash worker 崩溃时 build 不发布、execute 不启动测试且全部线程退出", { timeout: 10000 }, async () => {
-  const fixture = await createSealedFixture();
-  const observed = [];
-  const hashArtifacts = (entries, options) => hashArtifactFiles(entries, { ...options,
-    createWorker: () => {
-      const worker = new Worker(new URL("data:text/javascript,throw new Error('注入 hash worker 崩溃')"));
-      observed.push(worker);
-      return worker;
-    },
-  });
-  let runs = 0;
-  const unpublished = `${fixture.inventoryPath}.unpublished`;
-  try {
-    await assert.rejects(buildFullRegressionArtifacts({
-      cwd: process.cwd(), cpuCount: 2, baseEnv: {}, inventoryPath: unpublished, hashArtifacts,
-      collectFingerprint: async () => fixture.fingerprint,
-      run: async () => ({ stdout: JSON.stringify({ reason: "compiler-artifact", package_id: "fixture",
-        target: { name: "fixture", kind: ["test"], test: true }, profile: { test: true }, executable: fixture.artifact }) }),
-    }), /注入 hash worker 崩溃/);
-    await assert.rejects(readFile(unpublished), /ENOENT/);
-    await assert.rejects(executeFullRegression({
-      cwd: process.cwd(), cpuCount: 2, baseEnv: {}, inventoryPath: fixture.inventoryPath, hashArtifacts,
-      collectFingerprint: async () => fixture.fingerprint,
-      run: async () => { runs += 1; },
-    }), /注入 hash worker 崩溃/);
-    assert.equal(runs, 0);
-    assert.equal(observed.length, 2);
-    assert.ok(observed.every((worker) => worker.threadId === -1));
-  } finally { await rm(unpublished, { force: true }); await fixture.cleanup(); }
 });

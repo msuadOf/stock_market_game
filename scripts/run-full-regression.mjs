@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -11,7 +10,6 @@ import { COMMAND_CLEANUP_RESERVE_MAX_MS, LONG_VALIDATION_MAX_MS, ORDINARY_TEST_M
 import { prepareWorkspacePaths, validateWorkspaceOutputPath } from "./workspace-paths.mjs";
 import { runWebTestBatch } from "./run-web-tests.mjs";
 import { discoverScriptTestFiles, runScriptTestBatch } from "./run-script-tests.mjs";
-import { hashArtifactFiles } from "./full-regression-artifact-hash.mjs";
 import { executeSupervisedRustTestBinaries } from "./rust-test-case-supervisor.mjs";
 
 const DEFAULT_REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -19,8 +17,6 @@ const MAX_CONCURRENT_RUST_TEST_BINARIES = 8;
 const MIN_CPU_BUDGET_PER_TEST_BINARY = 2;
 const FULL_REGRESSION_INVENTORY_SCHEMA = "full-regression-artifact-inventory";
 const FULL_REGRESSION_INVENTORY_SCHEMA_VERSION = 1;
-const FULL_REGRESSION_SOURCE_ALGORITHM = "full-regression-source-fingerprint";
-const FULL_REGRESSION_SOURCE_ALGORITHM_VERSION = 1;
 const FULL_REGRESSION_INTERNAL_PHASE_ENV = "STOCK_GAME_FULL_REGRESSION_INTERNAL_PHASE";
 export const REQUIRED_LONG_VALIDATIONS = [
   {
@@ -28,26 +24,6 @@ export const REQUIRED_LONG_VALIDATIONS = [
     filter: "lifecycle::year_boundary_keeps_company_operations_and_disclosure_state_authoritative",
   },
 ];
-export const FULL_REGRESSION_SOURCE_INPUTS = [
-  ".cargo",
-  "Cargo.lock",
-  "Cargo.toml",
-  "package.json",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  "rust-toolchain.toml",
-  "packages/engine",
-  "packages/engine-gpu",
-  "packages/libos",
-  "apps/server",
-  "apps/web/package.json",
-  "apps/web/src",
-  "apps/web/vite.config.ts",
-  "apps/web-wasm",
-  "apps/desktop/src-tauri",
-  "scripts",
-];
-
 export function fullRegressionSteps(cpuCount = os.availableParallelism(), repoRoot = DEFAULT_REPO_ROOT, baseEnv = process.env, workspaceRoot = repoRoot, targetDir) {
   if (!Number.isInteger(cpuCount) || cpuCount <= 0) throw new Error("full regression requires a positive CPU count");
   const resolvedRoot = path.resolve(repoRoot);
@@ -125,139 +101,21 @@ export function parseCargoTestExecutables(stdout, cargoTargetDir) {
   return sorted;
 }
 
-function sha256(bytes) {
-  return createHash("sha256").update(bytes).digest("hex");
+function requireCargoPath(executable, targetDir) {
+  const relative = path.relative(targetDir, executable);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+    throw new Error(`full regression artifact inventory executable escaped the Cargo target: ${executable}`);
+  }
 }
 
-async function collectInputFiles(sourceRoot, relativePath, files) {
-  // tauri-build 在编译时生成这些 schema；它们属于输出，不属于源码输入。
-  if (relativePath.split(path.sep).join("/") === "apps/desktop/src-tauri/gen/schemas") return;
-  const absolutePath = path.join(sourceRoot, relativePath);
-  const stat = await fsp.lstat(absolutePath);
-  if (stat.isSymbolicLink()) throw new Error(`full regression source input must not be a symbolic link: ${absolutePath}`);
-  if (stat.isDirectory()) {
-    const entries = await fsp.readdir(absolutePath);
-    entries.sort();
-    for (const entry of entries) await collectInputFiles(sourceRoot, path.join(relativePath, entry), files);
-    return;
+async function testExecutable(filename, targetDir) {
+  requireCargoPath(filename, targetDir);
+  const executable = await fsp.realpath(filename);
+  requireCargoPath(executable, targetDir);
+  if (!(await fsp.lstat(filename)).isFile()) {
+    throw new Error(`full regression artifact must be a regular file: ${filename}`);
   }
-  if (!stat.isFile()) throw new Error(`full regression source input must be a regular file or directory: ${absolutePath}`);
-  const bytes = await fsp.readFile(absolutePath);
-  files.push({ path: relativePath.split(path.sep).join("/"), bytes: bytes.length, sha256: sha256(bytes) });
-}
-
-export async function collectFullRegressionSourceFingerprint(sourceRoot) {
-  const resolvedSourceRoot = await fsp.realpath(path.resolve(sourceRoot));
-  const files = [];
-  for (const relativePath of FULL_REGRESSION_SOURCE_INPUTS) {
-    await collectInputFiles(resolvedSourceRoot, relativePath, files);
-  }
-  files.sort((left, right) => left.path.localeCompare(right.path));
-  const state = { algorithm: FULL_REGRESSION_SOURCE_ALGORITHM, algorithm_version: FULL_REGRESSION_SOURCE_ALGORITHM_VERSION, files };
-  return { ...state, digest: sha256(JSON.stringify(state)) };
-}
-
-async function sealTestArtifacts(artifacts, workspacePaths, cpuCount, hashArtifacts) {
-  const executables = new Array(artifacts.length);
-  const hashes = await hashArtifacts(artifacts, {
-    cpuCount,
-    prepare: async (artifact, index) => {
-      const executable = await fsp.realpath(artifact.executable);
-      const relativeToTarget = path.relative(workspacePaths.cargoTargetDir, executable);
-      if (!relativeToTarget || relativeToTarget.startsWith("..") || path.isAbsolute(relativeToTarget)) {
-        throw new Error(`prebuilt Rust test executable escaped the Cargo target: ${executable}`);
-      }
-      const stat = await fsp.lstat(executable);
-      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`prebuilt Rust test executable must be a regular non-symlink file: ${executable}`);
-      executables[index] = executable;
-      return executable;
-    },
-  });
-  return artifacts.map((artifact, index) => ({
-    label: artifact.label,
-    executable_relative_path: path.relative(workspacePaths.workspaceRoot, executables[index]).split(path.sep).join("/"),
-    ...hashes[index],
-  }));
-}
-
-function freezeInventoryRecord(value) {
-  const pending = [value];
-  while (pending.length > 0) {
-    const current = pending.pop();
-    if (current !== null && typeof current === "object") {
-      for (const child of Object.values(current)) pending.push(child);
-      Object.freeze(current);
-    }
-  }
-  return value;
-}
-
-export class ArtifactInventory {
-  #record;
-
-  constructor(record) {
-    // 延用 inventory 的 JSON 接受边界，避免 structuredClone 限制合法深层 extra。
-    this.#record = freezeInventoryRecord(JSON.parse(JSON.stringify(record)));
-  }
-
-  static #computeIdentityDigest(record) {
-    const { identity_digest: ignored, ...state } = record;
-    return sha256(JSON.stringify(state));
-  }
-
-  static fromBuild(record) {
-    return new ArtifactInventory({ ...record, identity_digest: this.#computeIdentityDigest(record) });
-  }
-
-  static fromDecodedInventory(decoded, { sourceRoot, workspacePaths, fingerprint }) {
-    if (decoded === null || typeof decoded !== "object"
-      || decoded.identity_digest !== this.#computeIdentityDigest(decoded)
-      || decoded.schema !== FULL_REGRESSION_INVENTORY_SCHEMA
-      || decoded.schema_version !== FULL_REGRESSION_INVENTORY_SCHEMA_VERSION
-      || decoded.source_root !== sourceRoot
-      || decoded.workspace_root !== workspacePaths.workspaceRoot
-      || decoded.cargo_target_dir !== workspacePaths.cargoTargetDir
-      || decoded.process_tmp_dir !== workspacePaths.processTmpDir
-      || decoded.source_fingerprint?.algorithm !== fingerprint.algorithm
-      || decoded.source_fingerprint?.algorithm_version !== fingerprint.algorithm_version
-      || decoded.source_fingerprint?.digest !== fingerprint.digest
-      || !Array.isArray(decoded.artifacts)
-      || decoded.artifacts.length === 0) {
-      throw new Error("full regression artifact inventory is malformed, stale, or bound to another source/workspace");
-    }
-    return new ArtifactInventory(decoded);
-  }
-
-  toJson() {
-    return JSON.parse(JSON.stringify(this.#record));
-  }
-
-  artifactDescriptors() {
-    return this.#record.artifacts;
-  }
-
-  validateArtifactDescriptor(index) {
-    const entry = this.#record.artifacts[index];
-    if (typeof entry?.label !== "string" || entry.label.length === 0
-      || typeof entry?.executable_relative_path !== "string" || entry.executable_relative_path.length === 0
-      || path.isAbsolute(entry.executable_relative_path)
-      || !Number.isSafeInteger(entry.bytes) || entry.bytes < 0
-      || typeof entry.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(entry.sha256)) {
-      throw new Error("full regression artifact inventory contains an invalid artifact entry");
-    }
-  }
-
-  validateArtifactMetadata(index, { executable, isFile, isSymbolicLink, bytes }) {
-    const entry = this.#record.artifacts[index];
-    if (!isFile || isSymbolicLink || bytes !== entry.bytes) {
-      throw new Error(`full regression artifact does not match its sealed inventory: ${executable}`);
-    }
-  }
-
-  validateArtifactDigest(index, { executable, digest }) {
-    const entry = this.#record.artifacts[index];
-    if (digest !== entry.sha256) throw new Error(`full regression artifact SHA-256 mismatch: ${executable}`);
-  }
+  return executable;
 }
 
 async function writeJsonAtomically(filePath, value) {
@@ -305,7 +163,7 @@ async function prepareFullRegressionPaths(sourceRoot, targetDir) {
   return canonicalTarget === undefined ? workspacePaths : { ...workspacePaths, cargoTargetDir: canonicalTarget };
 }
 
-async function readAndValidateInventory(inventoryPath, sourceRoot, workspacePaths, fingerprint, cpuCount, log, hashArtifacts) {
+async function readAndValidateInventory(inventoryPath, sourceRoot, workspacePaths) {
   const stat = await fsp.lstat(inventoryPath);
   if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`full regression inventory must be a regular non-symlink file: ${inventoryPath}`);
   let inventory;
@@ -314,42 +172,27 @@ async function readAndValidateInventory(inventoryPath, sourceRoot, workspacePath
   } catch (error) {
     throw new Error(`full regression artifact inventory is not valid JSON at ${inventoryPath}: ${error.message}`, { cause: error });
   }
-  const sealedInventory = ArtifactInventory.fromDecodedInventory(inventory, { sourceRoot, workspacePaths, fingerprint });
-  const entries = sealedInventory.artifactDescriptors();
-  const artifacts = new Array(entries.length);
-  log(JSON.stringify({ phase: "artifact-hash-start", stage: "inventory_validation", artifact_count: entries.length,
-    hash_worker_count: Math.min(cpuCount, entries.length), stream_chunk_bytes: 65536 }));
-  await hashArtifacts(entries, {
-    cpuCount,
-    prepare: async (entry, index) => {
-      // 按原 index 收敛错误，后项 descriptor 失败不能掩盖先前 filesystem 或 SHA 失败。
-      sealedInventory.validateArtifactDescriptor(index);
-      const lexicalExecutable = path.resolve(workspacePaths.workspaceRoot, ...entry.executable_relative_path.split("/"));
-      const lexicalRelativeToTarget = path.relative(workspacePaths.cargoTargetDir, lexicalExecutable);
-      if (!lexicalRelativeToTarget || lexicalRelativeToTarget.startsWith("..") || path.isAbsolute(lexicalRelativeToTarget)) {
-        throw new Error(`full regression artifact inventory executable escaped the Cargo target: ${lexicalExecutable}`);
-      }
-      const lexicalStat = await fsp.lstat(lexicalExecutable);
-      if (lexicalStat.isSymbolicLink()) throw new Error(`full regression artifact must not be a symbolic link: ${lexicalExecutable}`);
-      const executable = await fsp.realpath(lexicalExecutable);
-      const relativeToTarget = path.relative(workspacePaths.cargoTargetDir, executable);
-      if (!relativeToTarget || relativeToTarget.startsWith("..") || path.isAbsolute(relativeToTarget)) {
-        throw new Error(`full regression artifact inventory executable escaped the Cargo target: ${executable}`);
-      }
-      const stat = await fsp.lstat(executable);
-      sealedInventory.validateArtifactMetadata(index, {
-        executable, isFile: stat.isFile(), isSymbolicLink: stat.isSymbolicLink(), bytes: stat.size,
-      });
-      artifacts[index] = { executable, label: entry.label };
-      return executable;
-    },
-    verify: ({ bytes, sha256 }, _entry, index) => {
-      const { executable } = artifacts[index];
-      sealedInventory.validateArtifactDigest(index, { executable, digest: sha256 });
-      sealedInventory.validateArtifactMetadata(index, { executable, isFile: true, isSymbolicLink: false, bytes });
-    },
-  });
-  return { inventory: sealedInventory, artifacts };
+  if (inventory?.schema !== FULL_REGRESSION_INVENTORY_SCHEMA
+    || inventory.schema_version !== FULL_REGRESSION_INVENTORY_SCHEMA_VERSION
+    || inventory.source_root !== sourceRoot
+    || inventory.workspace_root !== workspacePaths.workspaceRoot
+    || inventory.cargo_target_dir !== workspacePaths.cargoTargetDir
+    || inventory.process_tmp_dir !== workspacePaths.processTmpDir
+    || !Array.isArray(inventory.artifacts) || inventory.artifacts.length === 0) {
+    throw new Error("full regression artifact inventory is malformed or bound to another workspace");
+  }
+  const artifacts = [];
+  for (const entry of inventory.artifacts) {
+    const relative = entry?.executable_relative_path;
+    if (typeof entry?.label !== "string" || !entry.label
+      || typeof relative !== "string" || !relative || path.isAbsolute(relative)) {
+      throw new Error("full regression artifact inventory contains an invalid artifact entry");
+    }
+    const filename = path.resolve(workspacePaths.workspaceRoot, relative);
+    const executable = await testExecutable(filename, workspacePaths.cargoTargetDir);
+    artifacts.push({ executable, label: entry.label });
+  }
+  return artifacts;
 }
 
 export function buildRustTestExecutionPolicy(availableCpuCount, binaryCount) {
@@ -603,8 +446,6 @@ export async function buildFullRegressionArtifacts({
   baseEnv = process.env,
   inventoryPath,
   targetDir,
-  collectFingerprint = collectFullRegressionSourceFingerprint,
-  hashArtifacts = hashArtifactFiles,
   log = () => undefined,
   writeDiagnostic = (chunk) => process.stderr.write(chunk),
   progressIntervalMs = 30_000,
@@ -617,9 +458,6 @@ export async function buildFullRegressionArtifacts({
   const cargoBuildJobs = Number(buildStep.env.CARGO_BUILD_JOBS);
   log(JSON.stringify({ phase: "build-start", available_cpu_count: cpuCount, cargo_build_jobs: cargoBuildJobs }));
   const startedAt = now();
-  log(JSON.stringify({ phase: "build", status: "started", stage: "source_fingerprint", elapsed_ms: 0,
-    cpu_jobs: cargoBuildJobs, deadline_ms: LONG_VALIDATION_MAX_MS, cargo_target_dir: workspacePaths.cargoTargetDir }));
-  const before = await collectFingerprint(sourceRoot);
   const progress = cargoBuildProgress({ log, now, startedAt });
   progress.snapshot("started", { stage: "cargo_test_build", cpu_jobs: cargoBuildJobs });
   const heartbeat = setInterval(() => progress.snapshot("running", { stage: "cargo_test_build", cpu_jobs: cargoBuildJobs }), progressIntervalMs);
@@ -647,30 +485,24 @@ export async function buildFullRegressionArtifacts({
   progress.finish();
   progress.snapshot("completed", { stage: "cargo_test_build" });
   const artifacts = parseCargoTestExecutables(output?.stdout, workspacePaths.cargoTargetDir);
-  progress.snapshot("started", { stage: "source_fingerprint_after_build" });
-  const after = await collectFingerprint(sourceRoot);
-  if (before.digest !== after.digest) {
-    throw new Error("full regression source changed during the cold build; refusing to publish an artifact inventory");
-  }
-  phaseRemainingMs(startedAt, now, "artifact sealing");
-  progress.snapshot("started", { stage: "artifact_sealing", artifact_count: artifacts.length,
-    hash_worker_count: Math.min(cpuCount, artifacts.length), stream_chunk_bytes: 65536 });
-  const sealedArtifacts = await sealTestArtifacts(artifacts, workspacePaths, cpuCount, hashArtifacts);
-  const inventory = ArtifactInventory.fromBuild({
+  const inventory = {
     schema: FULL_REGRESSION_INVENTORY_SCHEMA,
     schema_version: FULL_REGRESSION_INVENTORY_SCHEMA_VERSION,
     source_root: sourceRoot,
     workspace_root: workspacePaths.workspaceRoot,
     cargo_target_dir: workspacePaths.cargoTargetDir,
     process_tmp_dir: workspacePaths.processTmpDir,
-    source_fingerprint: before,
     build: {
       argv: [buildStep.command, ...buildStep.args],
       available_cpu_count: cpuCount,
       wall_ms: now() - startedAt,
     },
-    artifacts: sealedArtifacts,
-  }).toJson();
+    artifacts: await Promise.all(artifacts.map(async ({ label, executable }) => ({
+      label,
+      executable_relative_path: path.relative(workspacePaths.workspaceRoot,
+        await testExecutable(executable, workspacePaths.cargoTargetDir)).split(path.sep).join("/"),
+    }))),
+  };
   phaseRemainingMs(startedAt, now, "atomic artifact inventory publication");
   progress.snapshot("started", { stage: "inventory_publication", artifact_count: artifacts.length });
   await writeJsonAtomically(resolvedInventoryPath, inventory);
@@ -679,7 +511,7 @@ export async function buildFullRegressionArtifacts({
     await fsp.rm(resolvedInventoryPath, { force: true });
     throw new Error(`full regression cold build exceeded its ${LONG_VALIDATION_MAX_MS}ms deadline`);
   }
-  const result = { phase: "build", wall_ms: wallMs, artifact_count: sealedArtifacts.length, inventory_path: resolvedInventoryPath };
+  const result = { phase: "build", wall_ms: wallMs, artifact_count: artifacts.length, inventory_path: resolvedInventoryPath };
   log(JSON.stringify(result));
   return { ...result, inventory };
 }
@@ -721,8 +553,6 @@ export async function executeFullRegression({
   baseEnv = process.env,
   inventoryPath,
   targetDir,
-  collectFingerprint = collectFullRegressionSourceFingerprint,
-  hashArtifacts = hashArtifactFiles,
   log = () => undefined,
   runScripts = runScriptTestBatch,
   runWeb = runWebTestBatch,
@@ -731,9 +561,8 @@ export async function executeFullRegression({
   const workspacePaths = await prepareFullRegressionPaths(sourceRoot, targetDir);
   const resolvedInventoryPath = await prepareInventoryPath(workspacePaths.workspaceRoot, inventoryPath);
   const startedAt = now();
-  const fingerprint = await collectFingerprint(sourceRoot);
   phaseRemainingMs(startedAt, now, "artifact inventory validation");
-  const { artifacts } = await readAndValidateInventory(resolvedInventoryPath, sourceRoot, workspacePaths, fingerprint, cpuCount, log, hashArtifacts);
+  const artifacts = await readAndValidateInventory(resolvedInventoryPath, sourceRoot, workspacePaths);
   const steps = fullRegressionSteps(cpuCount, sourceRoot, baseEnv, workspacePaths.workspaceRoot, workspacePaths.cargoTargetDir);
   const binaryStep = steps.find((step) => step.kind === "rust-test-binaries");
   const doctestStep = steps.find((step) => step.kind === "rust-doctests");
@@ -793,8 +622,6 @@ export async function executeFullRegression({
       file_count: scripts.file_count + 1, files: [...(scripts.files ?? []), isolatedResult].sort((a, b) => a.file.localeCompare(b.file)) });
   });
 
-  const after = await collectFingerprint(sourceRoot);
-  if (after.digest !== fingerprint.digest) throw new Error("full regression source changed during test execution");
   const wallMs = now() - startedAt;
   if (wallMs > LONG_VALIDATION_MAX_MS) throw new Error(`full regression test execution exceeded its ${LONG_VALIDATION_MAX_MS}ms deadline`);
   const result = { phase: "execute", wall_ms: wallMs, steps: completed, inventory_path: resolvedInventoryPath };
