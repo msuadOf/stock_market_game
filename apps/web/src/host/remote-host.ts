@@ -30,7 +30,7 @@ import { parseRemoteMessage, type RemoteMessage } from "./remote-wire.ts";
 import { ReportQueryContext } from "./report-query-context.ts";
 import { RemoteCommandRegistry } from "./remote-command-registry.ts";
 import { RemotePublisherState } from "./remote-publisher-state.ts";
-import { normalizePublicReportById, normalizePublicReportPage } from "./serde-normalize.ts";
+import { parsePublicReport, parsePublicReportPage } from "./public-report-normalize.ts";
 import { assertValidSpeedMultiplier, parseSpeedMetrics } from "./speed.ts";
 import { normalizePlayerWorkingOrders, type PlayerWorkingOrder } from "./player-working-orders.ts";
 import { parseNpcDecisionDiagnostics, type NpcDecisionTraceRecord } from "./npc-decision-trace.ts";
@@ -996,7 +996,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
       const params = new URLSearchParams({ session_id: sessionId });
       if (query.cursor !== null) params.set("cursor", String(query.cursor));
       if (query.page_size !== null) params.set("limit", String(query.page_size));
-      const page = normalizePublicReportPage(await requestJson(`${baseUrl}/api/companies/${encodeURIComponent(String(query.company_id))}/reports?${params}`, { method: "GET", headers: { authorization: `Bearer ${token}` } }));
+      const page = parsePublicReportPage(await requestJson(`${baseUrl}/api/companies/${encodeURIComponent(String(query.company_id))}/reports?${params}`, { method: "GET", headers: { authorization: `Bearer ${token}` } }));
       reports.acceptPage(query.company_id, queryEpoch, page);
       return page;
     },
@@ -1004,7 +1004,7 @@ async function connectRemoteHost(baseUrl: string, token: string, sessionId: stri
       const queryEpoch = reports.captureEpoch();
       const companyId = reports.companyFor(id);
       const params = new URLSearchParams({ session_id: sessionId });
-      const report = normalizePublicReportById(await requestJson(`${baseUrl}/api/companies/${encodeURIComponent(String(companyId))}/reports/${encodeURIComponent(id)}?${params}`, { method: "GET", headers: { authorization: `Bearer ${token}` } }));
+      const report = parsePublicReport(await requestJson(`${baseUrl}/api/companies/${encodeURIComponent(String(companyId))}/reports/${encodeURIComponent(id)}?${params}`, { method: "GET", headers: { authorization: `Bearer ${token}` } }));
       reports.validateReport(queryEpoch, companyId, id, report);
       return report;
     },
