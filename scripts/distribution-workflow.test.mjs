@@ -126,3 +126,11 @@ test("全新 Linux runner 在前端构建前安装锁定版 wasm-bindgen", () =>
   assert.ok(setup.includes("wasm-bindgen-0.2.122-x86_64-unknown-linux-musl.tar.gz"));
   assert.ok(setup.includes('echo "$install_dir" >> "$GITHUB_PATH"'));
 });
+
+test("发行构建分开执行 WASM 编译和优化，原生包避免跨 crate 链接优化", () => {
+  const text = workflow();
+  const phases = [...text.matchAll(/run: node scripts\/frontend-build\.mjs --jobs \$\{\{ env.CARGO_BUILD_JOBS \}\} --phase (\w+)/g)];
+  assert.deepEqual(phases.map(match => match[1]), ["compile", "package"]);
+  assert.match(text, /env: &native-env\s+CARGO_PROFILE_RELEASE_LTO: "false"/);
+  assert.match(text, /env: \*native-env\s+steps: \*native-steps/);
+});
