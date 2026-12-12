@@ -1,9 +1,9 @@
-//! wasm 三收件入口的实际装配；显式 settings 与同 memory 的单向宿主 abort 分离于 tick Abort。
-use super::coordinator::CoordinatorReceiver;
+//! wasm 三收件入口的实际装配；显式 settings 与同一 Memory 的永久终止标记分开管理。
 use super::wasm_mechanism::{self, WaitConfig, WaitFailure as PollFailure, WaitRuntime};
 #[cfg(feature = "verification-harness")]
-use super::WaitObserver;
-use super::{SpinConfig, WaitFailure, WaitWordLayout};
+use crate::wait::WaitObserver;
+use crate::wait::{SpinConfig, WaitFailure, WaitWordLayout};
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::OnceLock;
@@ -14,13 +14,12 @@ static SETTINGS: OnceLock<WaitConfig> = OnceLock::new();
 // AtomicBool 只允许宿主使用同 memory 的 Uint8Array 原子写入 1；绝不以 Int32Array 跨字覆盖。
 static GLOBAL_ABORT: AtomicBool = AtomicBool::new(false);
 
-// Both the supervisor and a fatal PAL fault permanently close this memory's
-// receive path. Writer-side publication keeps one check on the hot path.
+// supervisor 和 PAL 故障均可永久关闭接收，热路径只检查一次。
 pub(crate) fn abort_receivers() {
     GLOBAL_ABORT.store(true, Ordering::SeqCst);
 }
 
-/// 所有时长单位为微秒；首次 World spawn/收件前显式调用，同实例不允许重复或重置。
+/// 所有时长单位为微秒；首次 Worker spawn/收件前显式调用，同实例不允许重复或重置。
 /// 引擎不选生产政策值，调用者须明确给出 spin/quiet/fine/coarse。
 pub fn init_wasm_wait(
     spin_us: u32,
@@ -45,7 +44,7 @@ pub fn init_wasm_wait(
 
 fn settings() -> Result<&'static WaitConfig, String> {
     SETTINGS.get().ok_or_else(|| {
-        "wasm wait settings 尚未初始化；须在首次 World spawn/收件前调用 init_wasm_wait".to_owned()
+        "wasm wait settings 尚未初始化；须在首次 Worker spawn/收件前调用 init_wasm_wait".to_owned()
     })
 }
 
@@ -171,17 +170,19 @@ fn coordinator_recv<T>(
 }
 
 fn coordinator_notified_recv<T>(
-    rx: &CoordinatorReceiver<T>,
+    rx: &Receiver<T>,
+    epoch: &AtomicU32,
     limit: Duration,
     coarse: bool,
     runtime: &Runtime<'_>,
 ) -> Result<T, WaitFailure> {
     let settings = settings().map_err(WaitFailure::Uninitialized)?;
-    wasm_mechanism::recv_coordinator_notified(rx, &rx.epoch.0, limit, settings, coarse, runtime)
-        .map_err(|error| match error {
+    wasm_mechanism::recv_coordinator_notified(rx, epoch, limit, settings, coarse, runtime).map_err(
+        |error| match error {
             PollFailure::Deadline { .. } => WaitFailure::Deadline { waited: limit },
             other => failure(other),
-        })
+        },
+    )
 }
 
 #[inline]
@@ -231,11 +232,12 @@ pub fn recv_deadline<T>(rx: &Receiver<T>, limit: Duration, coarse: bool) -> Resu
 
 /// 协调者通过共享 epoch 原子等待，超时映射为调用方给定的预算。
 pub fn recv_coordinator_deadline<T>(
-    rx: &CoordinatorReceiver<T>,
+    rx: &Receiver<T>,
+    epoch: &AtomicU32,
     limit: Duration,
     coarse: bool,
 ) -> Result<T, WaitFailure> {
-    coordinator_notified_recv(rx, limit, coarse, &Runtime::new())
+    coordinator_notified_recv(rx, epoch, limit, coarse, &Runtime::new())
 }
 
 /// worker 没有相位自杀限；永久关停哨兵负责唤醒裸 recv。
@@ -246,7 +248,7 @@ pub fn worker_recv<T>(rx: &Receiver<T>, shutdown: &AtomicBool) -> Result<Option<
 
 /// 与真实 group 的收件配置同源；不读取 native 环境变量或采用默认值。
 pub fn spin_config(_disable_native_for_test: bool) -> SpinConfig {
-    let settings = settings().expect("wasm spin_config：World spawn 前必须显式 init_wasm_wait");
+    let settings = settings().expect("wasm spin_config：Worker 启动前必须显式 init_wasm_wait");
     SpinConfig {
         enabled: !settings.spin().is_zero(),
         window: settings.spin(),

@@ -1,13 +1,16 @@
 //! 协调者通道：mpsc 负责 FIFO，共享 epoch 负责唤醒 WASM 原子等待。
 
-use std::ops::Deref;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, SendError, Sender};
 use std::sync::Arc;
 
 /// send、Drop 或 send_error 都推进，供 WASM 等待共享字观察。
+/// ```compile_fail,E0616
+/// let epoch = libos::wait::coordinator::CoordinatorEpoch::default();
+/// epoch.0.store(0, std::sync::atomic::Ordering::Release);
+/// ```
 #[derive(Debug, Default)]
-pub struct CoordinatorEpoch(pub AtomicU32);
+pub struct CoordinatorEpoch(pub(super) AtomicU32);
 
 impl CoordinatorEpoch {
     #[inline]
@@ -37,14 +40,24 @@ impl CoordinatorEpoch {
     }
 }
 
+/// 外部调用方不得替换协调通道的通知字。
+/// ```compile_fail,E0616
+/// let (mut tx, mut rx) = libos::wait::coordinator::coordinator_channel::<()>();
+/// tx.epoch = Default::default();
+/// ```
 pub struct CoordinatorSender<T> {
     inner: Option<Sender<T>>,
-    pub epoch: Arc<CoordinatorEpoch>,
+    pub(super) epoch: Arc<CoordinatorEpoch>,
 }
 
+/// 外部调用方不得替换协调通道的通知字。
+/// ```compile_fail,E0616
+/// let (mut tx, mut rx) = libos::wait::coordinator::coordinator_channel::<()>();
+/// rx.epoch = Default::default();
+/// ```
 pub struct CoordinatorReceiver<T> {
-    inner: Receiver<T>,
-    pub epoch: Arc<CoordinatorEpoch>,
+    pub(super) inner: Receiver<T>,
+    pub(super) epoch: Arc<CoordinatorEpoch>,
 }
 
 impl<T> Clone for CoordinatorSender<T> {
@@ -92,6 +105,12 @@ impl<T> Drop for CoordinatorSender<T> {
 }
 
 impl<T> CoordinatorReceiver<T> {
+    /// 验证线程在接收端移交后仍可观察计数，不能改写或替换通道的通知字。
+    #[cfg(feature = "verification-harness")]
+    pub fn epoch_observer(&self) -> Arc<CoordinatorEpoch> {
+        Arc::clone(&self.epoch)
+    }
+
     #[inline]
     pub fn epoch(&self) -> u32 {
         self.epoch.load()
@@ -100,12 +119,12 @@ impl<T> CoordinatorReceiver<T> {
     pub fn shared_memory_offset(&self) -> Option<u32> {
         self.epoch.shared_memory_offset()
     }
-}
 
-impl<T> Deref for CoordinatorReceiver<T> {
-    type Target = Receiver<T>;
+    pub fn try_recv(&self) -> Result<T, mpsc::TryRecvError> {
+        self.inner.try_recv()
+    }
 
-    fn deref(&self) -> &Self::Target {
-        &self.inner
+    pub fn try_iter(&self) -> mpsc::TryIter<'_, T> {
+        self.inner.try_iter()
     }
 }

@@ -5,11 +5,36 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 
+/// 一组同类型的永久停止消息。不同类型的组可共用同一个停止标记。
+pub struct WakeGroup<T> {
+    senders: Vec<Sender<T>>,
+    wake: fn() -> T,
+}
+
+impl<T> WakeGroup<T> {
+    pub fn new(senders: &[Sender<T>], wake: fn() -> T) -> Self {
+        Self {
+            senders: senders.to_vec(),
+            wake,
+        }
+    }
+
+    /// 先置位，再逐个唤醒并释放登记的发送端。已经退出的接收者不阻断其他唤醒。
+    pub fn signal(&mut self, shutdown: &AtomicBool) {
+        shutdown.store(true, Ordering::SeqCst);
+        self.drain();
+    }
+
+    fn drain(&mut self) {
+        for sender in self.senders.drain(..) {
+            let _ = sender.send((self.wake)());
+        }
+    }
+}
+
 struct WakeSenders<A, B> {
-    first: Vec<Sender<A>>,
-    second: Vec<Sender<B>>,
-    wake_first: fn() -> A,
-    wake_second: fn() -> B,
+    first: WakeGroup<A>,
+    second: WakeGroup<B>,
 }
 
 /// 裸 recv 在两端均需独立唤醒发送端，构造 guard 也可在 unwind 中通知 worker。
@@ -32,10 +57,8 @@ impl<A, B> ShutdownWake<A, B> {
     ) -> Self {
         Self {
             retained: Some(WakeSenders {
-                first: first.to_vec(),
-                second: second.to_vec(),
-                wake_first,
-                wake_second,
+                first: WakeGroup::new(first, wake_first),
+                second: WakeGroup::new(second, wake_second),
             }),
         }
     }
@@ -51,10 +74,14 @@ impl<A, B> ShutdownWake<A, B> {
     ) -> Self {
         Self {
             retained: Some(WakeSenders {
-                first,
-                second,
-                wake_first,
-                wake_second,
+                first: WakeGroup {
+                    senders: first,
+                    wake: wake_first,
+                },
+                second: WakeGroup {
+                    senders: second,
+                    wake: wake_second,
+                },
             }),
         }
     }
@@ -67,14 +94,9 @@ impl<A, B> ShutdownWake<A, B> {
 
     fn signal(&mut self, shutdown: &AtomicBool) {
         shutdown.store(true, Ordering::SeqCst);
-        if let Some(wake) = self.retained.take() {
-            // 每个接收者独立尝试；一个已经退出不阻止其余 worker 被唤醒。
-            for sender in wake.first {
-                let _ = sender.send((wake.wake_first)());
-            }
-            for sender in wake.second {
-                let _ = sender.send((wake.wake_second)());
-            }
+        if let Some(mut wake) = self.retained.take() {
+            wake.first.drain();
+            wake.second.drain();
         }
     }
 
@@ -241,10 +263,8 @@ mod tests {
         let mut second = Vec::<Sender<()>>::new();
         let mut wake = ShutdownWake {
             retained: Some(WakeSenders {
-                first: first.clone(),
-                second: Vec::new(),
-                wake_first: || 2,
-                wake_second: || (),
+                first: WakeGroup::new(&first, || 2),
+                second: WakeGroup::new(&[], || ()),
             }),
         };
         first[0].send(1).unwrap();

@@ -31,6 +31,15 @@
 
 mod ports;
 
+#[cfg(target_family = "wasm")]
+pub(crate) mod wasm_facade;
+#[cfg(target_family = "wasm")]
+mod wasm_mechanism;
+#[cfg(target_family = "wasm")]
+pub(crate) mod wasm_thread;
+#[cfg(target_family = "wasm")]
+pub(crate) mod wasm_wait;
+
 #[cfg(not(target_family = "wasm"))]
 pub(crate) mod native_facade;
 #[cfg(not(target_family = "wasm"))]

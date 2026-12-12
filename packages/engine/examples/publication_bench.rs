@@ -96,24 +96,23 @@ fn main() {
         let publication = Arc::clone(&publication);
         let stop = Arc::clone(&stop);
         handles.push(
-            libos::thread_facade::Builder::new()
-                .spawn(move || {
-                    let mut latencies_ns: Vec<u64> = Vec::with_capacity(1 << 20);
-                    let mut last_tick = 0u64;
-                    let mut regressions = 0u64;
-                    while !stop.load(Ordering::Relaxed) {
-                        let t0 = Instant::now();
-                        let version = publication.load();
-                        let dt = t0.elapsed().as_nanos() as u64;
-                        latencies_ns.push(dt);
-                        if version.tick < last_tick {
-                            regressions += 1;
-                        }
-                        last_tick = last_tick.max(version.tick);
+            libos::thread_facade::WorkerHandle::spawn("publication-reader".into(), move || {
+                let mut latencies_ns: Vec<u64> = Vec::with_capacity(1 << 20);
+                let mut last_tick = 0u64;
+                let mut regressions = 0u64;
+                while !stop.load(Ordering::Relaxed) {
+                    let t0 = Instant::now();
+                    let version = publication.load();
+                    let dt = t0.elapsed().as_nanos() as u64;
+                    latencies_ns.push(dt);
+                    if version.tick < last_tick {
+                        regressions += 1;
                     }
-                    (latencies_ns, regressions)
-                })
-                .expect("启动读者"),
+                    last_tick = last_tick.max(version.tick);
+                }
+                (latencies_ns, regressions)
+            })
+            .expect("启动读者"),
         );
     }
     let started = Instant::now();

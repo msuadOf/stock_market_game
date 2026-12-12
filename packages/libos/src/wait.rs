@@ -10,6 +10,24 @@ use std::time::Duration;
 
 pub mod coordinator;
 
+impl<T> coordinator::CoordinatorReceiver<T> {
+    /// 使用通道自己的通知字，调用者只提供本轮等待预算和时钟粒度。
+    pub fn recv_deadline(&self, limit: Duration, coarse: bool) -> Result<T, WaitFailure> {
+        recv_coordinator_deadline(self, limit, coarse)
+    }
+}
+
+pub fn recv_coordinator_deadline<T>(
+    rx: &coordinator::CoordinatorReceiver<T>,
+    limit: Duration,
+    coarse: bool,
+) -> Result<T, WaitFailure> {
+    #[cfg(not(target_family = "wasm"))]
+    return recv_deadline(&rx.inner, limit, coarse);
+    #[cfg(target_family = "wasm")]
+    return wasm::recv_coordinator_deadline(&rx.inner, &rx.epoch.0, limit, coarse);
+}
+
 /// 热态自旋窗口；关闭时不采用窗口值。
 #[derive(Clone, Copy, Debug)]
 pub struct SpinConfig {
@@ -58,15 +76,13 @@ pub use crate::pal::native_wait::{
 };
 
 #[cfg(target_family = "wasm")]
-mod wasm;
-#[cfg(target_family = "wasm")]
-mod wasm_mechanism;
+use crate::pal::wasm_wait as wasm;
 #[cfg(target_family = "wasm")]
 pub(crate) use wasm::abort_receivers;
 #[cfg(target_family = "wasm")]
 pub use wasm::{
-    init_wasm_wait, recv_coordinator_deadline, recv_deadline, require_wait_initialized,
-    spin_config, wasm_wait_abort_layout, wasm_wait_death_layout, worker_recv, worker_recv_spin,
+    init_wasm_wait, recv_deadline, require_wait_initialized, spin_config, wasm_wait_abort_layout,
+    wasm_wait_death_layout, worker_recv, worker_recv_spin,
 };
 #[cfg(all(target_family = "wasm", feature = "verification-harness"))]
 pub use wasm::{
@@ -141,5 +157,21 @@ pub fn verify_coordinator_delivery_contract() {
             recv_deadline(&rx, Duration::ZERO, coarse),
             Err(WaitFailure::Disconnected)
         );
+
+        // 专用协调通道也须在零预算时先交付缓冲，再报告断连。
+        let (tx, rx) = coordinator::coordinator_channel::<u32>();
+        let receive = || recv_coordinator_deadline(&rx, Duration::ZERO, coarse);
+        assert_eq!(
+            receive(),
+            Err(WaitFailure::Deadline {
+                waited: Duration::ZERO
+            })
+        );
+        tx.send(6).unwrap();
+        tx.send(7).unwrap();
+        drop(tx);
+        assert_eq!(receive(), Ok(6));
+        assert_eq!(receive(), Ok(7));
+        assert_eq!(receive(), Err(WaitFailure::Disconnected));
     }
 }

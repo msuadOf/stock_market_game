@@ -168,7 +168,8 @@ pub fn pal_case(case: u32) -> u32 {
         39 => {
             assert!(matches!(
                 Platform::spawn(Default::default(), Box::new(|| {})),
-                Err(SpawnFailure::HostRefused { .. })
+                Err(SpawnFailure::SubmissionFailed { detail, truncated: false })
+                    if detail.contains("pal_submit") && detail.contains("注入：同步提交被拒绝")
             ));
             spawn(|| {}).join().unwrap();
         }

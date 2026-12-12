@@ -1,6 +1,6 @@
 //! 共享 Memory 的 host Worker 独占析构队列 owner；同 Memory 换代不得销毁它。
 
-use super::{backend, DeferredDropDegradation, Submission};
+use super::{backend, DeferredDropDegradation, RejectReason, Submission};
 use crate::thread_facade::{JoinFailure, WorkerHandle};
 use std::{cell::RefCell, fmt, io};
 
@@ -49,13 +49,6 @@ impl fmt::Display for CloseError {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RejectReason {
-    NotStarted,
-    StartFailed,
-    Closed,
-}
-
 /// 只应由配置完成且能获得真实 Worker 启动回执的 host owner 调用。
 pub fn start_wasm_reclaimer() -> Result<(), StartError> {
     OWNER.with(|owner| {
@@ -80,7 +73,7 @@ pub fn start_wasm_reclaimer() -> Result<(), StartError> {
 }
 
 /// 先禁止提交、断开唯一 Sender，再由真实消费者 FIFO 排空。true 只证明 Rust
-/// 已 drain/join；宿主必须独立观察实际 childExit 和槽回收后才能发布退休成功。
+/// 已 drain/join；宿主仍须等待池关闭与相关 Worker 的退出回执。
 pub fn close_wasm_reclaimer() -> Result<bool, CloseError> {
     close_with_probe(|| {})
 }

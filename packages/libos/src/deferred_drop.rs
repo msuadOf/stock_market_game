@@ -14,7 +14,7 @@
 //!   并退化为同步释放。
 //! - **WASM**：owner 是**共享 Memory 的 host Worker 独占**句柄
 //!   （`start_wasm_reclaimer` / `close_wasm_reclaimer`），同 Memory 换代不得销毁它。
-//!   `defer` 在 owner 未启动 / 已关闭时返回 `RejectReason` 而不是伪造回收证明；
+//!   只有 owner 所在线程可以提交。未启动或已关闭时，try_defer 返回原值与 RejectReason，defer 触发 panic。
 //!   `close_wasm_reclaimer` 正常完成返回 `true`，从未启动返回 `false`（不是回收证明）。
 
 #[cfg(any(test, feature = "verification-harness"))]
@@ -36,12 +36,18 @@ pub enum DeferredDropDegradation {
     UnexpectedDisconnected,
 }
 
+/// 未接收所有权时，try_defer 将拒绝原因和原值一起交还。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RejectReason {
+    NotStarted,
+    StartFailed,
+    Closed,
+}
+
 /// 本次提交结束时，析构的所有权去向。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Submission {
     Queued,
-    /// 旧 WASM 证据的分类；当前两端后台路径均不产生该值。
-    Inline,
     /// 两端队列满，正常背压，不置位退化诊断。
     FullInline,
     DisconnectedInline,
@@ -49,14 +55,14 @@ pub enum Submission {
 }
 
 #[cfg(not(target_family = "wasm"))]
-pub use backend::native::{defer, degradation};
+pub use backend::native::{defer, degradation, try_defer};
 
 #[cfg(target_family = "wasm")]
 mod wasm_owner;
 #[cfg(target_family = "wasm")]
 pub use wasm_owner::{
     close_wasm_reclaimer, defer, degradation, start_wasm_reclaimer, try_defer, CloseError,
-    RejectReason, StartError,
+    StartError,
 };
 
 #[cfg(all(feature = "verification-harness", not(target_family = "wasm")))]
@@ -113,7 +119,7 @@ mod backend {
     pub(super) fn spawn_consumer(
     ) -> std::io::Result<(RunningBackend, crate::thread_facade::WorkerHandle<()>)> {
         let (tx, rx) = mpsc::sync_channel::<Job>(QUEUE_CAPACITY);
-        let handle = crate::thread_facade::WorkerHandle::spawn(
+        let handle = crate::thread_facade::WorkerHandle::spawn_ready(
             "libos-deferred-drop".to_owned(),
             move || {
                 while let Ok(job) = rx.recv() {
@@ -127,9 +133,21 @@ mod backend {
     #[cfg(not(target_family = "wasm"))]
     pub(super) mod native {
         use super::*;
+        use crate::deferred_drop::RejectReason;
         use std::sync::OnceLock;
 
         static BACKEND: OnceLock<Backend> = OnceLock::new();
+
+        #[cfg(test)]
+        #[test]
+        fn 启动失败时原对象归还提交方() {
+            let value = Box::new(123);
+            let address = std::ptr::from_ref(&*value);
+            let (reason, returned) =
+                try_defer_on(&Backend::SpawnFailed { os_errno: Some(11) }, value).unwrap_err();
+            assert_eq!(reason, crate::deferred_drop::RejectReason::StartFailed);
+            assert_eq!(address, std::ptr::from_ref(&*returned));
+        }
 
         fn backend() -> &'static Backend {
             BACKEND.get_or_init(|| match spawn_consumer() {
@@ -138,6 +156,21 @@ mod backend {
                     os_errno: error.raw_os_error(),
                 },
             })
+        }
+
+        /// 创建失败时归还原值。队列已满或断连时与 defer 一样内联释放。
+        pub fn try_defer<T: Send + 'static>(value: T) -> Result<Submission, (RejectReason, T)> {
+            try_defer_on(backend(), value)
+        }
+
+        fn try_defer_on<T: Send + 'static>(
+            backend: &Backend,
+            value: T,
+        ) -> Result<Submission, (RejectReason, T)> {
+            match backend {
+                Backend::Running(running) => Ok(submit(running, Box::new(move || drop(value)))),
+                Backend::SpawnFailed { .. } => Err((RejectReason::StartFailed, value)),
+            }
         }
 
         pub fn defer<T: Send + 'static>(value: T) -> Submission {

@@ -160,7 +160,7 @@ impl Harness {
         let deadline = std::time::Instant::now() + Duration::from_secs(1);
         loop {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            match self.up.recv_timeout(remaining) {
+            match self.up.recv_deadline(remaining, false) {
                 Ok(UpMsg::GroupObservations {
                     group: 0,
                     observations,

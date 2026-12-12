@@ -129,3 +129,15 @@ fn join死亡分类依据结构化错误而非相似诊断文本() {
     assert!(matches!(timed_out, JoinFailure::Transport(cause)
         if cause.kind() == io::ErrorKind::TimedOut));
 }
+
+#[test]
+fn 启动确认后仍可按统一类型取得任务的原始_panic() {
+    let handle = WorkerHandle::spawn_ready("ready-panic".into(), || {
+        std::panic::panic_any(JobRejected(17))
+    })
+    .unwrap();
+    let Err(JoinFailure::PanicPayload(payload)) = handle.join() else {
+        panic!("任务 panic 必须保留原始 payload");
+    };
+    assert_eq!(*payload.downcast::<JobRejected>().unwrap(), JobRejected(17));
+}

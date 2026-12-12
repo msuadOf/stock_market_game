@@ -51,10 +51,17 @@ pub fn spin_config(disable_for_test: bool) -> SpinConfig {
     }
     static SPIN: OnceLock<SpinConfig> = OnceLock::new();
     *SPIN.get_or_init(|| {
-        let disabled = std::env::var("ENGINE_SPIN_DISABLE").ok().as_deref() == Some("1");
+        let disabled = match std::env::var("ENGINE_SPIN_DISABLE") {
+            Err(std::env::VarError::NotPresent) => false,
+            Ok(value) if value == "0" => false,
+            Ok(value) if value == "1" => true,
+            Ok(value) => panic!("ENGINE_SPIN_DISABLE 非法值 {value:?}，只接受 0 或 1"),
+            Err(error) => panic!("无法读取 ENGINE_SPIN_DISABLE：{error}"),
+        };
         // 默认 500μs：覆盖静置窗实测 spread 主体（124-185μs）且不过度空转。
         let window_us = match std::env::var("ENGINE_SPIN_US") {
-            Err(_) => 500,
+            Err(std::env::VarError::NotPresent) => 500,
+            Err(error) => panic!("无法读取 ENGINE_SPIN_US：{error}"),
             Ok(raw) => spin_us_from_str(&raw),
         };
         SpinConfig {

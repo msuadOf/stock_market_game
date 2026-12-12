@@ -215,7 +215,7 @@ fn verify_coordinator_epoch_wait(
 ) -> Result<String, String> {
     use libos::wait::coordinator::coordinator_channel;
     let (tx, rx) = coordinator_channel::<u32>();
-    let epoch = std::sync::Arc::clone(&rx.epoch);
+    let epoch = rx.epoch_observer();
     let mut sender = Some(tx);
     let epoch_address = rx
         .shared_memory_offset()

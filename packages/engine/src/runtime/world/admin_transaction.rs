@@ -1155,12 +1155,12 @@ mod join_diagnostic_tests {
         let mut first_payload = None;
         let first = admin_join_failure(
             WorkerId::Group(3),
-            JoinFailure::NativePanic(Box::new("首次 panic")),
+            JoinFailure::PanicPayload(Box::new("首次 panic")),
             &mut first_payload,
         );
         let later = admin_join_failure(
             WorkerId::Desk(5),
-            JoinFailure::NativePanic(Box::new("次生 panic")),
+            JoinFailure::PanicPayload(Box::new("次生 panic")),
             &mut first_payload,
         );
         assert_eq!(

@@ -1069,9 +1069,8 @@ pub fn clear_prepared_restore() {
 //
 // 仅 wasm32 编译（native 上 facade 运行时不存在）。宿主以共享 memory 实例化模块后，
 // 调用 facade_slot_init_for_setup/for_restore_json，由它们按拓扑或存档前缀调用
-// facade_slot_init；supervisor 收到 `facadeSpawn` 后创建子 Worker，子 Worker
-// bootstrap 调 facade_child_trampoline。该导出面是生产宿主装配的接口锚；
-// 真实浏览器验收边界仍按 agents 台账登记。
+// facade_slot_init。生产线程经 env.pal_submit 交给 R+C 池，槽位布局仍用于
+// bootstrap 和诊断。facade_child_trampoline 仅供兼容协议使用。
 // ---------------------------------------------------------------------------
 
 /// facade 运行时初始化：容量 = 2×(G+N+2)（宿主按实际并行参数传入，不写死）。
@@ -1461,7 +1460,7 @@ pub fn wasm_tombstone_bind_publisher(address: u32, worker_id: u32) -> Result<(),
 // ---------------------------------------------------------------------------
 // 验证专用入口（feature = verification-harness；正式产物零暴露）。
 //
-// 正式产品通过 `World` 的组/交易部构造调用 `thread_facade::Builder::spawn`；
+// 正式产品通过 `World` 的组/交易部构造调用 `WorkerHandle::spawn_ready`；
 // 验证入口另行导出，便于在 `verification-harness` 下保持请求者链路存活并做
 // 双 Worker 闭环。构建这些验证入口时须显式启用 `verification-harness` feature；
 // 正式产物不包含它们。

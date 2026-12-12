@@ -2,7 +2,7 @@
 
 #[path = "../../libos/src/wait/coordinator.rs"]
 mod coordinator;
-#[path = "../../libos/src/wait/wasm_mechanism.rs"]
+#[path = "../../libos/src/pal/wasm_mechanism.rs"]
 mod wasm_wait;
 
 use coordinator::{coordinator_channel, CoordinatorEpoch};
@@ -462,7 +462,7 @@ fn coordinator_wait32_publication_ends_receive_before_timeout() {
     let runtime = FakeRuntime::default();
     *runtime.on_wait32.borrow_mut() = Some(Box::new(move || tx.send(52).unwrap()));
     assert_eq!(
-        recv_coordinator_notified(&rx, &rx.epoch.0, us(9), &config(), false, &runtime),
+        recv_coordinator_notified(&rx.inner, &rx.epoch.0, us(9), &config(), false, &runtime),
         Ok(52)
     );
     assert_eq!(runtime.now.get(), us(1), "发送须发生在等待推进时钟之前");
@@ -580,15 +580,15 @@ fn coordinator_drop_preserves_buffered_fifo_before_disconnection() {
     assert_eq!(rx.epoch(), 3);
     let runtime = FakeRuntime::default();
     assert_eq!(
-        recv_coordinator_notified(&rx, &rx.epoch.0, us(5), &config(), false, &runtime),
+        recv_coordinator_notified(&rx.inner, &rx.epoch.0, us(5), &config(), false, &runtime),
         Ok(11)
     );
     assert_eq!(
-        recv_coordinator_notified(&rx, &rx.epoch.0, us(5), &config(), false, &runtime),
+        recv_coordinator_notified(&rx.inner, &rx.epoch.0, us(5), &config(), false, &runtime),
         Ok(22)
     );
     assert_eq!(
-        recv_coordinator_notified(&rx, &rx.epoch.0, us(5), &config(), false, &runtime),
+        recv_coordinator_notified(&rx.inner, &rx.epoch.0, us(5), &config(), false, &runtime),
         Err(WaitFailure::Disconnected)
     );
     assert!(runtime.waits32.borrow().is_empty());
@@ -765,7 +765,7 @@ fn coordinator_notified_closes_lost_wakeup_window_when_send_races_before_wait32(
         epoch_ref: &rx.epoch.0,
     };
     assert_eq!(
-        recv_coordinator_notified(&rx, &rx.epoch.0, us(50), &config(), false, &runtime),
+        recv_coordinator_notified(&rx.inner, &rx.epoch.0, us(50), &config(), false, &runtime),
         Ok(777)
     );
     assert!(
@@ -829,7 +829,7 @@ fn coordinator_notified_concurrent_multi_producer_stress() {
     let mut total = 0usize;
     loop {
         match recv_coordinator_notified(
-            &rx,
+            &rx.inner,
             &rx.epoch.0,
             Duration::from_secs(5),
             &cfg,
@@ -850,4 +850,21 @@ fn coordinator_notified_concurrent_multi_producer_stress() {
     }
     assert_eq!(total, PRODUCERS * PER_PRODUCER);
     assert_eq!(next_seq, [PER_PRODUCER; PRODUCERS]);
+}
+
+#[cfg(feature = "verification-harness")]
+#[test]
+fn coordinator_observer_survives_receiver_handoff() {
+    let (tx, rx) = coordinator_channel::<u32>();
+    let observer = rx.epoch_observer();
+    assert_eq!(observer.load(), 0);
+    std::thread::spawn(move || {
+        tx.send(42).unwrap();
+        assert_eq!(rx.try_recv().unwrap(), 42);
+        assert_eq!(rx.try_iter().next(), None);
+    })
+    .join()
+    .unwrap();
+    // 两端都已析构，观察者仍保留 send 和最后一个 Sender 释放的两次通知。
+    assert_eq!(observer.load(), 2);
 }

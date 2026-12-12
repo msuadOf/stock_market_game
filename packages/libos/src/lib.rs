@@ -72,3 +72,8 @@ pub use pal::{
         wake as pal_wake,
     },
 };
+
+// 将快速入门交给 workspace doctest，避免在 crate 首页重复整篇 README。
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+mod readme_examples {}

@@ -35,9 +35,9 @@ React 应用通过 `EngineHost` 提交命令，消费统一的 `HostUpdate`：�
 
 Server、Desktop 与浏览器产品只使用 [ADR-0043](decisions/0043-std-thread-ownership-runtime.md) 的所有权转移 World：NPC 分组和各股票交易部处理决策与撮合，协调者收敛并提交 tick。Native 启动拒绝旧配置 `ENGINE_STEP_RUNTIME=0`；旧管线仅用于具名验证入口或专用 engine 单测进程。浏览器宿主校验 World ABI、等待设置和线程门面后才建立会话，底座未就绪立即报错，不回退串行。路径存在不代表完整验收已经通过。
 
-`packages/libos` 提供分配器选型、线程创建与回收、单调时钟、阻塞等待、worker 死亡通知及有界后台析构，不依赖 engine 或产品宿主。Native 使用 OS 线程，Browser 使用 `packages/libos/browser` 内的共享内存、Worker 槽协议和 supervisor。engine 决定交易相位、正常日结、可重试 Abort 和永久停止等业务顺序，不检测宿主。共享会话 authority 统一业务错误语义与运行时转移；各宿主负责 UI、传输、实际存储与底座错误上下文，例如 Axum HTTP/WS、Browser postMessage 装配和 IndexedDB。底座返回的 Worker death 不是可重抛的 Rust panic payload，不能伪造；保留清理次错不覆盖主错。
+`packages/libos` 提供分配器选型、线程创建与回收、单调时钟、阻塞等待、worker 死亡通知及有界后台析构，不依赖 engine 或产品宿主。Native 使用 OS 线程，Browser 使用 `packages/libos/browser` 内的共享内存、R+C 池和 supervisor。Web 提供池宽度与 adapter，生产任务通过 `env.pal_submit` 提交。共享槽布局仍用于 bootstrap 和诊断，旧槽位 Worker 仅由兼容协议创建。engine 决定交易相位、正常日结、可重试 Abort 和永久停止等业务顺序，不检测宿主。共享会话 authority 统一业务错误语义与运行时转移；各宿主负责 UI、传输、实际存储与底座错误上下文，例如 Axum HTTP/WS、Browser postMessage 装配和 IndexedDB。底座返回的 Worker death 不是可重抛的 Rust panic payload，不能伪造；保留清理次错不覆盖主错。
 
-LibOS 收件合同：协调者有相位 deadline；worker 正常空闲没有自退出时限，消息与普通断连按 FIFO 交付缓冲。永久停止优先于业务交付，必须同时发送唤醒哨兵；正常 `Drain → Shutdown → Final` 与可重试 tick Abort 不置永久停止标记。时钟逆序差值饱和为零，严格顺序检查用 `checked_duration_since`。相同合同不等于同一 OS 原语、时钟原点或诊断精度。两个宿主的 `deferred_drop` 在正常和拥塞时共用同一有界队列策略，满队列只允许显式内联。Native owner 随进程存活，Browser owner 随共享 Memory 存活；在会话关闭后停止提交、排空并 join，再由 supervisor 验证真实 Worker 退出。Rust join 已取结果并不等同于物理退出。启动和死亡诊断因底座而不同；性能需按同底座对照独立验证。
+LibOS 收件合同：协调者通过 `CoordinatorReceiver::recv_deadline` 使用相位预算；worker 正常空闲没有自退出时限，消息与普通断连按 FIFO 交付缓冲。永久停止优先于业务交付，必须同时发送唤醒哨兵；正常 `Drain → Shutdown → Final` 与可重试 tick Abort 不置永久停止标记。时钟逆序差值饱和为零，严格顺序检查用 `checked_duration_since`。相同合同不等于同一 OS 原语、时钟原点或诊断精度。两个宿主的 `deferred_drop` 在正常和拥塞时共用同一有界队列策略，满队列只允许显式内联。Native owner 随进程存活。Browser owner 随共享 Memory 存活，只有 owner 线程可以提交。同一 Memory 内更换会话时保留 owner。最终关闭时先停止提交、排空并 join，再由 supervisor 验证池退出。WASM 的 join 等待任务实例释放回执，执行任务的 Worker 仍可复用。启动和死亡诊断因底座而不同；性能需按同底座对照独立验证。
 
 Web WASM 宿主的保守内存总账上限为 3 GiB，每个产品 `WebAssembly.Memory` 的 maximum 为 1 GiB、initial 为 64 MiB，残留重载阈值为 512 MiB。这些约束彼此独立，不代表真实 World 步进或 Browser 二十次验收已完成。
 

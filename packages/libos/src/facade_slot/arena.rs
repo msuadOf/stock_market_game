@@ -22,7 +22,7 @@
 //! 请求者（H2-H4）/ 终态写者自回收（push）/ supervisor OK 回收（try-lock
 //! 快路径，失败转延迟回收登记——主线程不 `Atomics.wait`）。临界区 = 纯
 //! 内存有限指令（A5 同型）：**不含** memory.grow 与共享堆分配（arena 于
-//! facade init 单线程期预划拨，容量 2×(G+N+2)，§12.1.6）⇒ 叶锁、无出边。
+//! facade init 单线程期预划拨，容量由宿主指定，§12.1.6）⇒ 叶锁、无出边。
 //!
 //! **回收权归属**（§12.1.3 修订 §10.2.1-4）：OK = supervisor（门 (b) join
 //! CONSUMED ∧ (c) manifest 摘除）；FAIL_ACKED / CANCELLED = host 终态
@@ -30,7 +30,7 @@
 //!
 //! **四账**（§14.1 可用账口径）：五态闭合枚举 UNALLOCATED/FREE/ACTIVE/
 //! RETIRED-RA/RETIRED-RB 每槽恰居其一；恒等式
-//! `活跃 + 可用(空闲表+bump未及) + RA + RB ≡ 容量 = 2×(G+N+2)`。
+//! `活跃 + 可用(空闲表+bump未及) + RA + RB ≡ 宿主指定容量`。
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -209,7 +209,7 @@ unsafe impl Send for SlotArena {}
 unsafe impl Sync for SlotArena {}
 
 impl SlotArena {
-    /// 单线程期划拨（facade init；容量 2×(G+N+2)，gen_bits 默认 29）。
+    /// 单线程期划拨（facade init；容量由宿主指定，gen_bits 默认 29）。
     /// 容量/位宽在划拨后冻结（头部字供宿主与诊断读取）。
     pub fn alloc(capacity: u32, gen_bits: u32) -> SlotArena {
         if capacity == 0 || capacity > MAX_CAPACITY {

@@ -202,9 +202,7 @@ fn defer_value<T: Send + 'static>(
     #[cfg(feature = "verification-harness")]
     ticket.outcome(match outcome {
         Submission::Queued => crate::session::verify_metrics::Outcome::Queued,
-        Submission::Inline | Submission::FullInline => {
-            crate::session::verify_metrics::Outcome::FullInline
-        }
+        Submission::FullInline => crate::session::verify_metrics::Outcome::FullInline,
         Submission::DisconnectedInline => {
             crate::session::verify_metrics::Outcome::DisconnectedInline
         }
@@ -453,9 +451,7 @@ mod tests {
             match backend.dispatch(Box::new(move || drop(probe))) {
                 Submission::Queued => queued += 1,
                 Submission::FullInline => synchronous += 1,
-                Submission::Inline
-                | Submission::DisconnectedInline
-                | Submission::SpawnFailedInline => {
+                Submission::DisconnectedInline | Submission::SpawnFailedInline => {
                     panic!("受控 receiver 不应退出或启动失败")
                 }
             }

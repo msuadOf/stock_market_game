@@ -35,53 +35,57 @@ LibOS **不注册**全局分配器，由使用者显式安装：
 
 ```rust
 #[global_allocator]
-static ALLOC: libos::allocator::PROCESS_ALLOCATOR = libos::allocator::PROCESS_ALLOCATOR;
+static ALLOC: libos::allocator::ProcessAllocator = libos::allocator::PROCESS_ALLOCATOR;
 ```
 
 ### 3. 等待与超时（两端同一套 API）
 
 ```rust
-use libos::wait::{Receiver, WaitFailure};
+use libos::wait::{coordinator::coordinator_channel, WaitFailure};
 use std::time::Duration;
 
-// 只有协调者有 deadline；正常 worker 空闲不构成故障。
-match receiver.recv_deadline(Duration::from_millis(50)) {
-    Ok(value) => { /* 交付 */ }
-    Err(WaitFailure::Deadline { waited }) => { /* 显式超时， waited 是诊断值 */ }
-    Err(WaitFailure::Disconnected) => { /* 非关停断连仍交付缓冲 */ }
-    Err(other) => { /* 其余失败分类显式处理，不得静默吞掉 */ }
-}
+// WASM 端需要宿主先完成等待配置，并在可阻塞的 Worker 上收件。
+let (tx, rx) = coordinator_channel::<u32>();
+tx.send(7).expect("接收端仍在");
+let receive = || rx.recv_deadline(Duration::from_millis(50), false);
+assert_eq!(receive(), Ok(7));
+drop(tx);
+assert_eq!(receive(), Err(WaitFailure::Disconnected));
 ```
+
+协调通道只公开限时接收和非阻塞的 `try_recv`、`try_iter`。最后一个发送端释放后，先交付缓冲消息，再报告断连。
+工作线程使用 `worker_recv`。永久停止时用 `WakeGroup::signal` 置位并唤醒每个接收者，再释放发送端并消费 `WorkerHandle::join`。有两组异构发送端的调用方可沿用 `ShutdownWake`。可重试的操作取消不得置位永久停止标记。
 
 ### 4. 后台析构（两端同一套提交面）
 
-```rust
-use libos::deferred_drop::{defer, DeferredDropDegradation};
+Native 首次提交时启动进程级线程。WASM 宿主在可阻塞的 owner Worker 上调用 `start_wasm_reclaimer`，收到入口回执后才允许该线程提交。同一 Memory 内更换上层对象时保留 owner。最后停止提交，调用一次 `close_wasm_reclaimer` 排空队列并 join，再关闭池。
 
-defer(expensive_value);                       // 只移交所有权，不重试
-match libos::deferred_drop::degradation() {
-    Some(DeferredDropDegradation::SpawnFailed { os_errno }) => { /* Native 专用线程创建失败，已退化为同步释放 */ }
-    Some(DeferredDropDegradation::UnexpectedDisconnected) => { /* 后端曾退出，已退化为同步释放 */ }
-    None => { /* 正常 */ }
+两端的 `try_defer` 在启动失败时返回拒绝原因和原值。WASM 非 owner、尚未启动或已经关闭的调用也会取回原值。队列满或断连时两端都在提交线程释放，返回对应的 `Submission`。快捷入口 `defer` 在 Native 启动失败时内联释放，在 WASM 违反 owner 生命周期时 panic。
+
+```rust
+use libos::deferred_drop::{defer, degradation, Submission};
+
+let value = vec![0_u8; 4096];
+match defer(value) {
+    Submission::Queued => {}
+    Submission::FullInline => eprintln!("队列已满，已在当前线程释放"),
+    other => panic!("后台析构未入队：{other:?}，诊断：{:?}", degradation()),
 }
 ```
 
 ### 5. WASM：宿主必须提供的能力
 
-WASM 端没有 OS 线程，宿主需经 env import 提供：
+启用 `wasm-pal-host`，使用支持共享内存和 atomics 的工具链。宿主负责跨源隔离、共享 Memory、Worker 入口、模块加载和池宽度。接线顺序见 [Browser 后端](browser/README.md)。
 
-- `env.host_clock_now() -> f64`：绝对毫秒（`performance.timeOrigin +
-  performance.now()`），用于协调者共享时间线。启动需要有限的 `performance.timeOrigin`；缺失时报告 `hostClockDegradation=no-time-origin`。跨 Worker 对齐用于诊断。
-- futex 导入：供共享内存 `Atomics.wait` 阻塞使用。
-- `facade_slot_init(容量)`：在首次 `spawn` 之前由 bootstrap 调用。
-
-TypeScript 侧对应实现在本仓库 `packages/libos/browser/`（Worker 装配、
-共享槽协议、时钟绑定），**不属于本 crate 的编译单元**。
+1. 使用 `palImports` 提供 `env.pal_submit`、`pal_blocking_worker`、`pal_parallelism`、`pal_clock_ns`。提供 `host_clock_now` 和模块要求的兼容导入。各 Worker 使用有限的 `performance.timeOrigin`。
+2. 单线程 bootstrap 期间通过宿主导出 `facade_slot_init` 分配共享布局，调用 `init_wasm_wait` 明确指定等待参数。等待配置对同一 Memory 只初始化一次。
+3. 完成池配置后再启动依赖线程的服务。一般任务用 `WorkerHandle::spawn`，需要确认启动的构造边界用 `spawn_ready`。直接使用 `Builder` 和 `JoinHandle` 的兼容代码可通过 `join_worker` 统一错误类型。
 
 ## feature
 
 | feature | 默认 | 作用 |
 | --- | --- | --- |
+| `wasm-pal-host` | 关 | 导出浏览器 R+C 池所需的 PAL 入口和故障接线。 |
 | `verification-harness` | 关 | 启用四合同（`wait_api` / `deferred_reclamation` / `worker_handle` / `construction_cleanup`）的同源验证夹具。不影响生产二进制。 |
 | `native-async` | 关 | Native 侧异步等待支持（`wake_epoch` 的 tokio 后端）。仅在非 wasm 目标可用。 |
 

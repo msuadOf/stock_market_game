@@ -8,7 +8,7 @@
 //! 内部 Mutex、(n) unbounded 链表发布自旋；bounded array flavor 另有
 //! (o)(p)(q)——见 session/deferred_drop.rs 账）不由本文件改写，其失败
 //! 逃逸统一外包宿主（D3/D5→R2-3，§10.1.2 设计立场：不加超时包装层）。
-//! wasm 不使用 recv_timeout：协调者按细/粗片轮询直到相位限；worker 仅有
+//! 协调者专用通道由 LibOS 负责限时等待和唤醒；worker 仅有
 //! Hot/quiet 预算，耗尽后裸 recv，由实际消息、断连或永久 Shutdown 哨兵唤醒。
 //! 宿主 GLOBAL_ABORT 不唤醒 mpsc 私有 futex；永久关停仍须全员补发哨兵。
 //! 队列等待由 LibOS 实现；本层只选择相位档并翻译错误。
@@ -47,14 +47,7 @@ impl<T> DeadlineRx<T> for libos::wait::coordinator::CoordinatorReceiver<T> {
         limit: Duration,
         coarse: bool,
     ) -> Result<T, libos::wait::WaitFailure> {
-        #[cfg(target_family = "wasm")]
-        {
-            wait::recv_coordinator_deadline(self, limit, coarse)
-        }
-        #[cfg(not(target_family = "wasm"))]
-        {
-            wait::recv_deadline(self, limit, coarse)
-        }
+        self.recv_deadline(limit, coarse)
     }
 }
 

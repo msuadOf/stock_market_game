@@ -131,6 +131,8 @@ pub(crate) enum SpawnFailure {
     InvalidStackSize { requested: usize },
     /// 宿主拒绝创建，比如 OS 返回错误或浏览器拒绝 `new Worker`。
     HostRefused { kind: std::io::ErrorKind },
+    /// 同步提交抛出异常，保留宿主提供的错误上下文。
+    SubmissionFailed { detail: String, truncated: bool },
     /// 全局已熔断，拒绝创建新线程。
     WorldAborted(FaultRecord),
 }

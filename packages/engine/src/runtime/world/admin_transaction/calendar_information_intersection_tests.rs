@@ -337,7 +337,7 @@ fn mixed_last_group_info_rejection_aborts_only_new_overlay_and_preserves_committ
     for _ in 0..2 {
         match world
             .up_rx
-            .recv_timeout(std::time::Duration::from_millis(1000))
+            .recv_deadline(std::time::Duration::from_millis(1000), false)
             .unwrap()
         {
             crate::runtime::protocol::UpMsg::GroupPersonalFull {
@@ -410,7 +410,7 @@ fn mixed_pending_admin_rejects_real_start_and_keeps_previous_market_baseline() {
         .unwrap();
     let prepared = world
         .up_rx
-        .recv_timeout(std::time::Duration::from_millis(1000))
+        .recv_deadline(std::time::Duration::from_millis(1000), false)
         .unwrap();
     assert!(
         matches!(prepared, crate::runtime::protocol::UpMsg::AdminReceipt {
@@ -491,7 +491,7 @@ fn mixed_pending_admin_rejects_real_completed_market_tick_day_end_without_publis
         .unwrap();
     match world
         .up_rx
-        .recv_timeout(std::time::Duration::from_millis(1000))
+        .recv_deadline(std::time::Duration::from_millis(1000), false)
         .unwrap()
     {
         crate::runtime::protocol::UpMsg::AdminReceipt {
@@ -538,7 +538,7 @@ fn mixed_pending_admin_rejects_real_completed_market_tick_day_end_without_publis
         .unwrap();
     let failure = match world
         .up_rx
-        .recv_timeout(std::time::Duration::from_millis(1000))
+        .recv_deadline(std::time::Duration::from_millis(1000), false)
         .unwrap()
     {
         crate::runtime::protocol::UpMsg::Failed {
@@ -705,7 +705,7 @@ fn mixed_pending_start_fatal_cleanup_fences_real_producers_before_desk_abort() {
         })
         .unwrap();
     assert!(
-        matches!(world.up_rx.recv_timeout(deadline).unwrap(), crate::runtime::protocol::UpMsg::AdminReceipt {
+        matches!(world.up_rx.recv_deadline(deadline, false).unwrap(), crate::runtime::protocol::UpMsg::AdminReceipt {
         id: actual, group: 0, phase: crate::runtime::protocol::AdminPhase::Prepare, result: Ok(_),
     } if actual == id)
     );
@@ -1010,7 +1010,7 @@ fn two_real_pending_admin_groups_fail_start_without_losing_primary_or_secondary_
             .unwrap();
         match world
             .up_rx
-            .recv_timeout(std::time::Duration::from_millis(1000))
+            .recv_deadline(std::time::Duration::from_millis(1000), false)
             .unwrap()
         {
             UpMsg::AdminReceipt {

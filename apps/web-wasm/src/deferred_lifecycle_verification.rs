@@ -61,7 +61,6 @@ fn per_job(drops: &Drops, n: usize) -> Vec<usize> {
 fn disposition(result: Submission) -> &'static str {
     match result {
         Submission::Queued => "queued",
-        Submission::Inline => "inline",
         Submission::FullInline => "full-inline",
         Submission::DisconnectedInline => "disconnected-inline",
         Submission::SpawnFailedInline => "spawn-failed-inline",
@@ -164,6 +163,13 @@ fn close_lifecycle() -> Result<Value, &'static str> {
     let before = rejection_witness();
     let close_before_start = close()?;
     started()?;
+    let outside = WorkerHandle::spawn_ready("reclaimer-non-owner".into(), rejection_witness)
+        .map_err(|_| "异线程提交验证启动失败")?
+        .join()
+        .map_err(|_| "异线程提交验证 join 失败")?;
+    if outside != before || outside["code"] != "not-started" {
+        return Err("非 owner 线程必须取回原值并且只能析构一次");
+    }
     let duplicate = match start_wasm_reclaimer() {
         Err(StartError::AlreadyStarted) => "already-started",
         Err(_) => "different-start-error",
@@ -222,7 +228,7 @@ fn release_consumer_panic() -> Result<Value, &'static str> {
         .send(())
         .map_err(|_| "真实消费者栏杆已断开")?;
     let panic_message = match close_wasm_reclaimer() {
-        Err(CloseError::Join(JoinFailure::NativePanic(payload))) => {
+        Err(CloseError::Join(JoinFailure::PanicPayload(payload))) => {
             if let Some(message) = payload.downcast_ref::<String>() {
                 message.clone()
             } else if let Some(message) = payload.downcast_ref::<&str>() {

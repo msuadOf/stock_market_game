@@ -91,3 +91,24 @@ fn native清理诊断不覆盖原panic对象() {
     assert_eq!(rx.try_recv(), Ok(37));
     assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
 }
+
+#[test]
+fn 独立唤醒组先置永久停止再逐个唤醒且不可重复消费() {
+    use libos::lifecycle::WakeGroup;
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    };
+    let (gone, dead) = mpsc::channel();
+    drop(dead);
+    let (tx, rx) = mpsc::channel();
+    let shutdown = AtomicBool::new(false);
+    let mut wake = WakeGroup::new(&[gone, tx.clone()], || 71);
+    wake.signal(&shutdown);
+    wake.signal(&shutdown);
+    assert!(shutdown.load(Ordering::SeqCst));
+    assert_eq!(rx.try_recv(), Ok(71));
+    assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Empty));
+    drop(tx);
+    assert_eq!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+}

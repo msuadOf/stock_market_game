@@ -7774,7 +7774,7 @@ mod v5_shutdown_idle_window_tests {
         let outcome = handle.join().expect("组线程退出");
         outcome.expect("正常关停协议成功（无失败）");
         // Final 必经协议上交；期末账户含在途回流落账。
-        let final_state = match up_rx.recv_timeout(std::time::Duration::from_secs(5)) {
+        let final_state = match up_rx.recv_deadline(std::time::Duration::from_secs(5), false) {
             Ok(UpMsg::GroupFinal(f)) => *f,
             other => panic!("期望 GroupFinal，收到 {other:?}"),
         };

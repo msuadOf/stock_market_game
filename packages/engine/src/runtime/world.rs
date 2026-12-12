@@ -687,7 +687,7 @@ fn wait_partial_start_echo_for_test(
                 detail: format!("partial Start 屏障等待完整处理回声超时：who={who} tick={tick}"),
             });
         }
-        match up_rx.recv_timeout(remaining) {
+        match up_rx.recv_deadline(remaining, false) {
             Ok(UpMsg::DeskCandles { stock, .. }) if who == WorkerId::Desk(stock) => {
                 *barrier = None;
                 return Ok(());
@@ -702,19 +702,20 @@ fn wait_partial_start_echo_for_test(
             }
             // 组可能先上报完整处理结果、后响应 EchoTick；先暂存，收束仍按 FIFO 消费。
             Ok(other) => pending_messages.push(other),
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            Err(libos::wait::WaitFailure::Deadline { .. }) => {
                 return Err(RuntimeError::ProtocolInvariant {
                     detail: format!(
                         "partial Start 屏障等待完整处理回声超时：who={who} tick={tick}"
                     ),
                 });
             }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            Err(libos::wait::WaitFailure::Disconnected) => {
                 return Err(RuntimeError::Disconnected {
                     who: Some(who),
                     stage: format!("partial Start 屏障回声通道断开：tick={tick}"),
                 });
             }
+            Err(error) => panic!("partial Start 屏障等待失败：{error:?}"),
         }
     }
 }
@@ -4895,8 +4896,11 @@ impl Drop for World {
             || GroupIn::Shutdown,
             || DeskMsg::Shutdown,
         );
-        for (_, handle) in std::mem::take(&mut self.handles) {
-            let _ = handle.join();
+        for (who, handle) in std::mem::take(&mut self.handles) {
+            if let Err(error) = join_constructed_worker(handle) {
+                use std::io::Write;
+                let _ = writeln!(std::io::stderr(), "World::drop 回收 {who} 失败：{error}");
+            }
         }
     }
 }
@@ -5021,7 +5025,7 @@ mod failed_cleanup_tests {
             let mut pending = Vec::new();
             let failure = loop {
                 let message = original_rx
-                    .recv_timeout(Duration::from_secs(2))
+                    .recv_deadline(Duration::from_secs(2), false)
                     .expect("真实交易部失败应有限到达");
                 if matches!(
                     &message,
@@ -5037,7 +5041,7 @@ mod failed_cleanup_tests {
             while !pending.iter().any(|m| matches!(m, UpMsg::GroupReport(_))) {
                 pending.push(
                     original_rx
-                        .recv_timeout(Duration::from_secs(2))
+                        .recv_deadline(Duration::from_secs(2), false)
                         .expect("真实组报告应有限到达"),
                 );
             }
@@ -5047,7 +5051,12 @@ mod failed_cleanup_tests {
                     return;
                 }
             }
-            while let Ok(message) = original_rx.recv() {
+            loop {
+                let message = match original_rx.recv_deadline(Duration::from_secs(2), false) {
+                    Ok(message) => message,
+                    Err(libos::wait::WaitFailure::Disconnected) => return,
+                    Err(error) => panic!("转发等待失败：{error:?}"),
+                };
                 if relay_tx.send(message).is_err() {
                     return;
                 }

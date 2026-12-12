@@ -264,11 +264,11 @@ NPC 开局的性能验收。
   （`worker_recv_spin`——B-1'，视图内生战役）：消息密集期热态自旋
   免深 C-state 唤醒延迟（实测 A 口径 +5~9%）。**CPU 空转代价**：每
   个组线程在空闲窗内至多自旋 500μs/消息间隔（128 核机器 10 组 ≈10
-  核间歇热）。关法：环境变量 `ENGINE_SPIN_DISABLE=1`（完全回落 50ms
-  步进睡眠等待）；`ENGINE_SPIN_US=<微秒>` 调档（默认 500——验证批
+  核间歇热）。设置 `ENGINE_SPIN_DISABLE=1` 关闭自旋，直接阻塞收件，
+  未设置或设为 `0` 则允许自旋。`ENGINE_SPIN_US=<微秒>` 调档（默认 500——验证批
   250/500/1000 三档配对不敏感，依据见
   `agents/view-campaign/plans/seal-spread-wakeup-design.md` §4；
-  **显式设置但非法值（非数字/溢出）启动即显式 panic，不静默回落**）。
+  **首次读取配置时，开关值超出 0/1、微秒数非法或溢出、任一变量编码非法都会显式 panic**）。
   WASM 路径不读取 `ENGINE_SPIN_*`；其组/交易部等待参数由 `init_wasm_wait` 显式设置。
   CI/容器注意：cgroup 限核环境自旋空转占比被放大，限核跑测试可用
   `ENGINE_SPIN_DISABLE=1`。

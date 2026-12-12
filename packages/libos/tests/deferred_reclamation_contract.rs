@@ -199,3 +199,27 @@ fn 真实消费者panic不能把连接断开冒充正常完成() {
     );
     assert_eq!(*drops.lock().unwrap(), [(0, consumer), (1, caller)]);
 }
+
+#[test]
+fn 跨线程可恢复提交保留一次所有权转移() {
+    use libos::deferred_drop::try_defer;
+    struct Receipt(std::sync::mpsc::Sender<()>);
+    impl Drop for Receipt {
+        fn drop(&mut self) {
+            self.0.send(()).unwrap();
+        }
+    }
+    let (tx, rx) = channel();
+    let outcome = thread::spawn(move || try_defer(Receipt(tx)))
+        .join()
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        Ok(Submission::Queued | Submission::FullInline)
+    ));
+    rx.recv_timeout(BUDGET).unwrap();
+    assert_eq!(
+        rx.recv_timeout(BUDGET),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+    );
+}
