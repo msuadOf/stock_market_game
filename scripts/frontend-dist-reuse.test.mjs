@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { chmod, link, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, link, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -421,5 +421,11 @@ test("corepack 模式记录实际 corepack 可执行文件、pnpm 版本与 core
     }
     const tools = await captureFrontendTools(root, { PATH: bin }, async () => bin, async () => resolveWasmBindgenExecutable({ PATH: path.join(root, "missing"), WASM_BINDGEN: path.join(bin, "wasm-bindgen") }), "corepack");
     assert.deepEqual(tools.pnpm, { name: "corepack pnpm", version: "11.19.0", executable: path.join(bin, "corepack"), executableSha256: hash(await readFile(path.join(bin, "corepack"))) });
+    // Node 发行包中的 corepack 通常是指向实际脚本的符号链接。
+    const script = path.join(bin, "corepack.js");
+    await rename(path.join(bin, "corepack"), script);
+    await symlink(script, path.join(bin, "corepack"));
+    const linked = await captureFrontendTools(root, { PATH: bin }, async () => bin, async () => tools.wasmBindgen, "corepack");
+    assert.deepEqual(linked.pnpm, { ...tools.pnpm, executable: script });
   } finally { await rm(root, { recursive: true, force: true }); }
 });

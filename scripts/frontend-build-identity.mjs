@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, realpathSync } from "node:fs";
+import { statSync, realpathSync } from "node:fs";
 import { lstat, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -58,7 +58,7 @@ function resolveExecutable(name, environment) {
   for (const directory of (environment.PATH ?? "").split(path.delimiter)) {
     for (const extension of extensions) {
       const candidate = path.join(directory, `${name}${extension}`);
-      try { if (lstatSync(candidate).isFile()) return realpathSync(candidate); } catch (error) { if (error.code !== "ENOENT") throw error; }
+      try { if (statSync(candidate).isFile()) return realpathSync(candidate); } catch (error) { if (error.code !== "ENOENT") throw error; }
     }
   }
   throw new Error(`frontend identity 找不到实际可执行文件：${name}`);
