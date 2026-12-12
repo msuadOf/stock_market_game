@@ -2,13 +2,26 @@ import { CLOSED, palImports, requireTimeOrigin } from "./pal-imports.mjs";
 export { palImports } from "./pal-imports.mjs";
 
 export async function startProductPool(settings, options) {
-  const { instantiate } = await import(/* @vite-ignore */ settings.adapter);
-  options.signal.throwIfAborted();
+  // 模块加载阶段尚无 owner，取消后无需等待网络或模块顶层 await。
+  const { signal } = options;
+  signal.throwIfAborted();
+  let cancel;
+  const cancelled = new Promise((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+  const { instantiate } = await Promise.race([import(/* @vite-ignore */ settings.adapter), cancelled])
+    .finally(() => signal.removeEventListener("abort", cancel));
+  signal.throwIfAborted();
   const owner = await instantiate(settings, palImports(settings, false, null));
   return startPool(settings, owner, {
     ...options,
     releaseOwner() {
-      try { owner.libos_pal_teardown(); } finally { owner.__wbindgen_thread_destroy(); }
+      const errors = [];
+      try { owner.libos_pal_teardown(); } catch (error) { errors.push(error); }
+      try { owner.__wbindgen_thread_destroy(); } catch (error) { errors.push(error); }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length > 1) throw new AggregateError(errors, "池 owner 的 TLS 和实例清理失败");
     },
   });
 }
@@ -110,23 +123,30 @@ export async function startPool(settings, owner, { signal, observe, releaseOwner
       else { controlFailed = true; report(new Error(data.fatal ?? data.error ?? "未知 Control 消息"), data.signalDeath === true); }
     };
     let closed;
-    return { settings, port: channel.port2, terminated, close() {
-      if (finishing) return finishing.then(() => { throw closeError; });
-      if (closeError) return Promise.reject(closeError);
-      if (!closed) {
-        closed = new Promise((resolve, reject) => {
-          closeReply = { resolve, reject };
-          Atomics.or(settings.lifecycle, 0, CLOSED);
-          worker.postMessage({ close: true });
-        });
-        closed = closed.then(async stats => { await release(); return stats; }, async error => {
-          try { await release(); }
-          catch (cause) { throw new AggregateError([error, cause], error.message); }
-          throw error;
-        });
-      }
-      return closed;
-    } };
+    return { settings, port: channel.port2, terminated,
+      // 故障通知只在异常时拒绝，关闭途中的调用方应直接等待同一份清理结果。
+      abort(reason) {
+        if (!releasePromise) report(reason);
+        return release();
+      },
+      close() {
+        if (finishing) return finishing.then(() => { throw closeError; });
+        if (closeError) return Promise.reject(closeError);
+        if (!closed) {
+          closed = new Promise((resolve, reject) => {
+            closeReply = { resolve, reject };
+            Atomics.or(settings.lifecycle, 0, CLOSED);
+            worker.postMessage({ close: true });
+          });
+          closed = closed.then(async stats => { await release(); return stats; }, async error => {
+            try { await release(); }
+            catch (cause) { throw new AggregateError([error, cause], error.message); }
+            throw error;
+          });
+        }
+        return closed;
+      },
+    };
   } catch (error) {
     try { await release(); }
     catch (cause) { throw new AggregateError([error, cause], "池启动失败且清理失败"); }

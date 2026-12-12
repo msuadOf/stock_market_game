@@ -52,6 +52,6 @@ export function bindProductPool(settings: Submission, port: MessagePort): void {
   submission = palImports(settings, true, job => port.postMessage(job));
 }
 export function pal_parallelism(): number { return submission?.pal_parallelism() ?? 0; }
-export function pal_submit(token: number, stack: number, ptr: number, length: number): number {
-  return submission?.pal_submit(token, stack, ptr, length) ?? 0;
+export function pal_submit(token: number, stack: number, ptr: number, length: number, errorPtr: number, capacity: number): number {
+  return submission?.pal_submit(token, stack, ptr, length, errorPtr, capacity) ?? 0;
 }

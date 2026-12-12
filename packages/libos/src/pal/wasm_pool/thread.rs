@@ -99,7 +99,9 @@ extern "C" {
         stack_size: u32,
         name: *const u8,
         name_len: usize,
-    ) -> u32;
+        error: *mut u8,
+        capacity: usize,
+    ) -> i32;
 }
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -319,12 +321,32 @@ impl WasmPoolPal {
         });
         let token = Arc::into_raw(task.clone());
         let name = config.name.as_deref().unwrap_or_default();
-        if unsafe { pal_submit(token.cast(), stack as u32, name.as_ptr(), name.len()) } == 0 {
+        // 每次提交独占诊断缓冲区；成功才向宿主移交执行引用。
+        let mut error = [0u8; 512];
+        let status = unsafe {
+            pal_submit(
+                token.cast(),
+                stack as u32,
+                name.as_ptr(),
+                name.len(),
+                error.as_mut_ptr(),
+                error.len(),
+            )
+        };
+        if status != 1 {
             unsafe {
                 drop(Arc::from_raw(token));
             }
-            return Err(SpawnFailure::HostRefused {
-                kind: std::io::ErrorKind::Other,
+            if status == 0 {
+                return Err(SpawnFailure::HostRefused {
+                    kind: std::io::ErrorKind::Other,
+                });
+            }
+            assert!(status < 0, "pal_submit 返回非法状态 {status}");
+            let len = status.unsigned_abs() as usize;
+            return Err(SpawnFailure::SubmissionFailed {
+                detail: String::from_utf8_lossy(&error[..len.min(error.len())]).into_owned(),
+                truncated: len > error.len(),
             });
         }
         Ok(WasmJoin(task))

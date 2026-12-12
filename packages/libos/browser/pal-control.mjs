@@ -1,4 +1,4 @@
-import { palImports, pending, settled } from "./pal-imports.mjs";
+import { CLOSED, palImports, pending, settled } from "./pal-imports.mjs";
 
 // The first transfer can fail before we have a submission port or a pool.
 self.onmessageerror = () => {
@@ -23,6 +23,8 @@ async function initialize({ settings, port }) {
   const idle = new Set();
   let lastIdle;
   let control, closing = false, dead = false;
+  const abort = () => { dead = true; port.close(); abortExecutors(); };
+  self.onmessage = ({ data }) => { if (data?.abort) abort(); };
   const stats = { created: 0, peak: 0, completed: 0, mostOnOneWorker: 0 };
   function panicDiagnostic(token) {
     const pointer = control.libos_pal_panic_message(token);
@@ -63,6 +65,7 @@ async function initialize({ settings, port }) {
 
     // Reuse the already-running executor for serial tasks. Other idle workers
     // remain available immediately when the producer submits concurrent work.
+    if (dead) return;
     const slot = lastIdle ?? idle.values().next().value;
     lastIdle = undefined;
     if (slot) {
@@ -83,13 +86,27 @@ async function initialize({ settings, port }) {
     idle.delete(slot);
     slots.delete(slot);
     slot.worker.terminate();
-    if (closing && slots.size === 0 && !pending(settings)) finish();
+    if (closing && slots.size === 0) finish();
   };
+  // 没有执行器但仍有在途提交时，等待消息创建执行器或最后一次回滚。
+  let waiting = false;
   const finish = () => {
+    if (dead || slots.size !== 0 || waiting) return;
+    const count = pending(settings);
+    if (count) {
+      waiting = true;
+      const resume = () => { waiting = false; finish(); };
+      if (!Atomics.waitAsync) { setTimeout(resume, 25); return; }
+      const waiter = Atomics.waitAsync(settings.lifecycle, 0, CLOSED + count);
+      if (waiter.async) void waiter.value.then(resume).catch(fatal);
+      else queueMicrotask(resume);
+      return;
+    }
     control.libos_pal_teardown();
     control.__wbindgen_thread_destroy();
     port.close();
     self.postMessage({ closed: true, stats });
+    dead = true;
     self.close();
   };
   const available = (slot) => {
@@ -205,9 +222,9 @@ async function initialize({ settings, port }) {
     if (dead) return;
     port.onmessage = ({ data }) => { try { spawn(data); } catch (error) { fatal(error); } };
     self.onmessage = ({ data }) => {
-      if (data?.abort) { abortExecutors(); return; }
+      if (data?.abort) { abort(); return; }
       closing = true;
-      if (slots.size === 0 && !pending(settings)) finish(); else for (const slot of [...idle]) remove(slot);
+      if (slots.size === 0) finish(); else for (const slot of [...idle]) remove(slot);
     };
     self.postMessage({ ready: true });
   } catch (error) {

@@ -11,6 +11,7 @@ engine.addEventListener('error', event => console.error('primary Worker 加载�
 const supervisor = createPrimarySupervisor({
   parseHostFailure,
   workerNamePrefix: 'stock-game',
+  poolWidth: () => Math.min(4, navigator.hardwareConcurrency),
   poolAdapter: () => new URL(`/assets/libos-pool.mjs?mode=${mode}&fixture=${encodeURIComponent(fixture)}`, self.location.origin).href,
   primary: engine,
   createChildWorker: () => {

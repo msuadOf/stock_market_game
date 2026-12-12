@@ -48,6 +48,7 @@ async function observe() {
   const supervisor = createPrimarySupervisor({
     parseHostFailure,
     workerNamePrefix: "join-lifecycle",
+    poolWidth: () => Math.min(4, navigator.hardwareConcurrency),
     poolAdapter: () => new URL(`/assets/libos-pool.mjs?mode=join-lifecycle-${mode}`, self.location.origin).href,
     primary: engine,
     createChildWorker() { throw new Error("join lifecycle 禁止创建旧槽位 child Worker"); },

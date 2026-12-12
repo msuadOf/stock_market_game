@@ -793,3 +793,10 @@ test("已接管的 Worker error 阻止冒泡并保留故障与清理", { timeout
     }
   }
 });
+
+test("宿主保留已知 last_committed_tick 和原始故障上下文", { timeout: 10000 }, () => {
+  const f = fixture();
+  const context = { last_committed_tick: 0, phase: "startup" };
+  f.supervisor.discard({ code: "TEST", message: "启动失败", where: "fixture", context });
+  assert.deepEqual(f.fatal.map(failure => failure.context), [context]);
+});

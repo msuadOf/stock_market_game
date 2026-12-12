@@ -1,12 +1,12 @@
 import { startProductPool } from "./pal-pool.mjs";
-import type { FacadeChildBootstrapMessage } from "./facade-child-bootstrap.ts";
+import { startSlotWorker, sweepSlotWorkers, type Resource } from "./slot-workers.ts";
 import { FACADE_BOOTSTRAP_REPORTER_FAILURE } from "./facade-child-bootstrap.ts";
 import type { FacadeSlotLayout, FacadeThreadIdentity } from "./facade-thread-binding.ts";
 import type { HostFailure, ParseHostFailure } from "./host-failure.ts";
 import { parseFacadeSupervisorControl, type FacadeSupervisorControlMessage } from "./facade-supervisor-control.ts";
 import { classifyWasmFailure, describeWasmFailure } from "./wasm-failure.ts";
-import { answerFail, answerOk, createSupervisorState, evaluateOkRecovery, onWorkerExit, recoverPending, registerChild, writeDead, type FacadeArenaView } from "./facade-supervisor.ts";
-import { CAPACITY, GEN_BITS, GEN_BITS_DEFAULT, HEADER_WORDS, SLOT_STRIDE, JOIN_STRIDE, SLOT_JOIN_INDEX, SlotState, JoinState, decodeGen, decodeJoinState, encodeW, slotWordOffset, slotFieldOffset, joinWordOffset } from "./facade-slot-protocol.ts";
+import { answerFail, answerOk, createSupervisorState, onWorkerExit, registerChild, writeDead, type FacadeArenaView } from "./facade-supervisor.ts";
+import { CAPACITY, GEN_BITS, GEN_BITS_DEFAULT, HEADER_WORDS, SLOT_STRIDE, JOIN_STRIDE, SLOT_JOIN_INDEX, SlotState, encodeW, slotWordOffset, slotFieldOffset } from "./facade-slot-protocol.ts";
 import { abortWasmWait, parseWasmWaitAbortLayout, type WasmWaitAbortLayout } from "./wasm-wait-abort.ts";
 import { parseWasmWaitDeathLayout, watchWasmDeath, type WasmWaitDeathLayout } from "./wasm-wait-death.ts";
 import type { WasmLifecycleObservation } from "./wasm-lifecycle-observation.ts";
@@ -38,6 +38,7 @@ export interface PrimarySupervisorOptions {
   readonly parseHostFailure: ParseHostFailure;
   readonly primary: Worker;
   readonly instanceId?: number;
+  readonly poolWidth?: () => number;
   readonly poolAdapter?: (diagnostics: boolean) => string;
   readonly workerNamePrefix?: string;
   readonly createChildWorker: (name?: string) => Worker;
@@ -52,20 +53,6 @@ export interface PrimarySupervisorOptions {
   /** 仅用于确定性短 fixture；产品始终使用默认时钟及期限。 */
   readonly timers?: SupervisorTimers;
 }
-interface Resource {
-  readonly worker: Worker;
-  readonly role: "primary" | "child" | "ingress" | "publisher";
-  readonly identity?: Readonly<FacadeThreadIdentity>;
-  readonly recordAddr?: number;
-  readonly port?: MessagePort;
-  localPort?: MessagePort;
-  readonly listeners: Array<readonly [EventTarget, string, EventListener]>;
-  readyTimer?: number;
-  ready: boolean;
-  quiescent?: boolean;
-  doneObservedAt?: number;
-}
-
 function parsePrimary(value: unknown, memory: WebAssembly.Memory): FacadePrimaryLayout {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("primary 布局必须为对象");
   const source = value as Record<string, unknown>;
@@ -87,7 +74,7 @@ function parsePrimary(value: unknown, memory: WebAssembly.Memory): FacadePrimary
 
 /** supervisor 所在的 control owner 持全部真实资源；manifest 只保存 W0 的 slot/gen 事实。 */
 export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
-  const { createChildWorker, onFatalFailure, onSpawnFailure, reportError, parseHostFailure } = options;
+  const { onFatalFailure, onSpawnFailure, reportError, parseHostFailure } = options;
   const timers: SupervisorTimers = options.timers === undefined ? {
     now: () => performance.now(),
     setTimeout: (callback, milliseconds) => globalThis.setTimeout(callback, milliseconds) as unknown as number,
@@ -101,7 +88,10 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
   let nextWorkerId = 1;
   const records: Array<{ address: number; identity: Readonly<FacadeThreadIdentity> }> = [];
   const poolAbort = new AbortController();
+  let backend: "pool" | "slots" | undefined;
+  let poolStart: ReturnType<typeof startProductPool> | undefined;
   let pool: Awaited<ReturnType<typeof startProductPool>> | undefined;
+  let finalizing = false;
   let poolDrained = true;
   let poolActive = 0;
   let disposed = false, shuttingDown = false;
@@ -143,6 +133,7 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
     try {
       if (error instanceof Error) {
         snapshot.name = error.name; snapshot.stack = error.stack;
+        if (error instanceof AggregateError) snapshot.errors = error.errors.map(cause => describeWasmFailure(cause));
         if (Object.hasOwn(error, "cause")) snapshot.cause = structuredClone(error.cause);
       }
     } catch (detailError) {
@@ -185,6 +176,7 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
     disposed = true;
     poolAbort.abort();
     pool = undefined;
+    poolStart = undefined;
     const pendingDrain = drain; drain = undefined;
     pendingDrain?.reject(new Error("实例已 dispose；强制清表不能证明真实 child exit"));
     const errors: unknown[] = [];
@@ -235,10 +227,27 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
   }
   function finalizeFatal(detail: HostFailure): void {
     if (disposed) return;
-    const context = detail.context;
-    let reported: HostFailure = { ...detail, context: context !== null && typeof context === "object" && !Array.isArray(context)
-      ? { ...context, last_committed_tick: "unknown" }
-      : context === undefined ? { last_committed_tick: "unknown" } : { original: context, last_committed_tick: "unknown" } };
+    if (finalizing) return;
+    finalizing = true;
+    if (!poolDrained && poolStart) {
+      // 先撤销提交权，保留 owner 直到启动回滚或 executor 清理完成。
+      if (!pendingFailure && options.onFailurePending) {
+        try { options.onFailurePending(detail); }
+        catch (error) { detail = { ...detail, cause: { primary: detail.cause, pendingReporter: describeWasmFailure(error) } }; }
+      }
+      poolAbort.abort();
+      void poolStart.then(active => active.abort(poolAbort.signal.reason)).then(() => publishFatal(detail), error => {
+        const cleanupFailed = error !== poolAbort.signal.reason && detail.code !== "WASM_POOL_FATAL" && detail.code !== "WASM_POOL_INIT" && detail.code !== "WASM_POOL_CLOSE";
+        publishFatal(cleanupFailed
+          ? { ...detail, cause: { primary: detail.cause, cleanup: failure("WASM_POOL_CLEANUP", "pool", error) } }
+          : detail);
+      });
+      return;
+    }
+    publishFatal(detail);
+  }
+  function publishFatal(detail: HostFailure): void {
+    let reported = detail;
     try { if (substrate?.waitAbort !== undefined) abortWasmWait(substrate.memory, substrate.waitAbort); }
     catch (error) { reported = { ...reported, cause: { primary: detail.cause, abort: failure("WASM_ABORT_WRITE", "fatal", error) } }; }
     try { dispose(); }
@@ -252,7 +261,7 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
     }
   }
   function fatal(detail: HostFailure): void {
-    if (disposed) return;
+    if (disposed || finalizing) return;
     if (substrate?.waitDeath === undefined && primary === undefined) { finalizeFatal(detail); return; }
     if (pendingFailure !== undefined) { subsequentFailures.push(detail); return; }
     pendingFailure = detail;
@@ -379,7 +388,6 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
     if (slot >= view.capacity || gen >= 2 ** view.genBits) throw new Error("facade slot/gen 超出当前 layout");
   }
   function spawn(slot: number, gen: number, runtimeName: string, recordAddr?: number): void {
-    if (!poolDrained || pool) throw new Error("R+C 产品禁止创建槽位 Worker");
     validatePair(slot, gen);
     const view = arena();
     if (shuttingDown) {
@@ -408,32 +416,16 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
     nextWorkerId = allocated.next;
     const identity = Object.freeze({ workerId: allocated.workerId, slot, gen });
     if (recordAddr !== undefined) records.push({ address: recordAddr, identity });
-    let worker: Worker;
-    const childName = `${options.workerNamePrefix ?? "libos"}:${options.instanceId ?? 0}:child:${allocated.workerId}:${slot}:${gen}`;
-    try { worker = createChildWorker(childName); }
-    catch (error) { spawnFailed(undefined, identity, "WORKER_CONSTRUCT", error); return; }
-    let resource: Resource;
-    try { resource = attach(worker, "child", identity); }
-    catch (error) { spawnFailed(undefined, identity, "WORKER_CONSTRUCT", error); return; }
-    if (recordAddr !== undefined) Object.assign(resource, { recordAddr });
-    if (substrate === undefined || resource.localPort === undefined) throw new Error("child bootstrap 资源不完整");
-    options.onLifecycleObservation?.({ type: "childSpawn", ...identity, name: childName, runtimeName });
-    const message: FacadeChildBootstrapMessage = { type: "facadeChildBootstrap", ...substrate, ...identity, controlPort: resource.localPort };
-    resource.readyTimer = timers.setTimeout(() => {
-      resource.readyTimer = undefined;
-      if (!disposed && resources.has(worker)) spawnFailed(resource, identity, "SCRIPT_LOAD", new Error("child ready 超过 10000ms"));
-    }, 10000);
-    try {
-      worker.postMessage(message, [resource.localPort]);
-      resource.localPort = undefined;
-    } catch (error) { spawnFailed(resource, identity, "INSTANTIATE", error); }
+    if (!substrate) throw new Error("槽位 Worker 缺少 substrate");
+    startSlotWorker({ options, timers, resources, substrate, attach, spawnFailed }, identity, runtimeName, recordAddr);
   }
   async function configurePool(port: MessagePort, substrate: FacadeSubstrate): Promise<void> {
     const adapter = options.poolAdapter?.(substrate.diagnostics);
-    if (!adapter) throw new Error("产品缺少 R+C adapter");
+    if (!adapter || !options.poolWidth) throw new Error("宿主须提供 R+C adapter 和预热宽度");
+    const width = options.poolWidth();
     poolDrained = false;
-    pool = await startProductPool({ module: substrate.module, memory: substrate.memory, adapter,
-      width: Math.min(4, navigator.hardwareConcurrency), origin: performance.timeOrigin, observe: true },
+    poolStart = startProductPool({ module: substrate.module, memory: substrate.memory, adapter,
+      width, origin: performance.timeOrigin, observe: true },
       { signal: poolAbort.signal, observe(event) {
         if (event.type === "childSpawn") {
           poolActive++;
@@ -443,9 +435,10 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
           options.onLifecycleObservation?.({ ...event, ...lifecycleCounts() });
         }
       } });
-    if (disposed) return;
+    pool = await poolStart;
+    if (disposed || finalizing) return;
     void pool.terminated.catch(error => { if (!disposed) fatal(failure("WASM_POOL_FATAL", "pool", error)); });
-    const { lifecycle, width } = pool.settings;
+    const { lifecycle } = pool.settings;
     port.postMessage({ type: "facadePrimaryConfigured", pool: { lifecycle, width, port: pool.port } }, [pool.port]);
     observePrimaryConfigured();
   }
@@ -453,7 +446,7 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
     options.onLifecycleObservation?.({ type: "allocationConfigured", allocationId: 1, role: "primary", workerId: null, slot: null, gen: null });
   }
   function confirmConfiguration(port: MessagePort, configured: FacadeSubstrate) {
-    if (WebAssembly.Module.imports(configured.module).some(entry => entry.module === "env" && entry.name === "pal_submit")) {
+    if (backend === "pool") {
       void configurePool(port, configured).catch(error => { if (!disposed) fatal(failure("WASM_POOL_INIT", "pool", error)); });
     } else {
       if (WebAssembly.Module.exports(configured.module).some(entry => entry.name === "facade_child_trampoline")) throw new Error("产品 WASM 缺少 R+C 提交端");
@@ -495,6 +488,7 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
       confirmConfiguration(resource.port, substrate!);
       return;
     }
+    if (backend === "pool") throw new Error(`R+C 池不接受槽位指令 ${message.type}`);
     if (message.type === "facadeBootstrapFailure") {
       if (resource.role !== "child") throw new Error("非 child 来源不能报告 child bootstrap failure");
       if (message.phase !== "validate" && !identityMatches(resource, message)) throw new Error("bootstrap failure 身份与控制端不一致");
@@ -594,37 +588,11 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
       }
       return;
     }
-    const view = arena();
-    for (const resource of [...resources.values()]) {
-      const id = resource.identity;
-      if (resource.ready || id === undefined) continue;
-      if ((Atomics.load(view.words, slotWordOffset(id.slot)) >>> 0) !== encodeW(id.gen, SlotState.Req, view.genBits)) cleanup(resource, true);
-    }
-    for (const [id, entry] of protocol.manifest) {
-      if (entry.status === "removed") {
-        const outcome = evaluateOkRecovery(view, protocol, entry.slot, entry.gen);
-        const raw = Atomics.load(view.words, slotWordOffset(entry.slot)) >>> 0;
-        if (outcome === "pushed" || decodeGen(raw, view.genBits) !== entry.gen) protocol.manifest.delete(id);
-      }
-    }
-    const recovered: Array<readonly [slot: number, gen: number]> = [];
-    recoverPending(view, protocol, recovered);
-    for (const [slot, gen] of recovered) {
-      for (const [id, entry] of protocol.manifest) {
-        if (entry.status === "removed" && entry.slot === slot && entry.gen === gen) protocol.manifest.delete(id);
-      }
-    }
-    for (const resource of resources.values()) {
-      const id = resource.identity;
-      if (!resource.ready || id === undefined) continue;
-      const joinIndex = Atomics.load(view.words, slotFieldOffset(id.slot, SLOT_JOIN_INDEX)) >>> 0;
-      const raw = Atomics.load(view.words, joinWordOffset(joinIndex, view.capacity)) >>> 0;
-      if (decodeGen(raw, view.genBits) !== id.gen) continue;
-      const state = decodeJoinState(raw, view.genBits);
-      if (state !== JoinState.Done && state !== JoinState.Consumed) continue;
-      if (resource.doneObservedAt === undefined) resource.doneObservedAt = timers.now();
-      if (timers.now() >= Math.min(resource.doneObservedAt + 10000, deadline)) {
-        fatal(failure("FACADE_EXIT_ACK_TIMEOUT", "cleanup", new Error("DONE/CONSUMED 后未收到真实 workerExit"), id)); return;
+    if (backend === "slots") {
+      const late = sweepSlotWorkers(arena(), protocol, resources, cleanup, timers, deadline);
+      if (late) {
+        fatal(failure("FACADE_EXIT_ACK_TIMEOUT", "cleanup", new Error("DONE/CONSUMED 后未收到真实 workerExit"), late));
+        return;
       }
     }
     if (drain !== undefined) {
@@ -639,7 +607,9 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
   }
   function scheduleSweep(): void {
     if (disposed || substrate === undefined || sweepTimer !== undefined) return;
-    let delay = 25;
+    // 池由关闭回执推进。仅在排空期间为 deadline 设置一次定时器。
+    if (backend === "pool" && (!drain || pendingFailure || finalizing)) return;
+    let delay = backend === "pool" ? Math.max(0, deadline - timers.now()) : 25;
     if (drain !== undefined) delay = Math.min(delay, Math.max(0, deadline - timers.now()));
     for (const resource of resources.values()) {
       if (resource.doneObservedAt !== undefined) delay = Math.min(delay, Math.max(0, Math.min(resource.doneObservedAt + 10000, deadline) - timers.now()));
@@ -688,6 +658,7 @@ export function createPrimarySupervisor(options: PrimarySupervisorOptions) {
     if (waitDeath !== undefined && primary === undefined) cancelDeathWatch = watchWasmDeath(memory, waitDeath, () => {
       if (!disposed) fatal({ code: "WASM_WORKER_DEATH", where: "primary-supervisor.death", message: "WASM Worker 报告死亡；诊断记录可能尚未发布", recoverable: false, recoveryActions: ["请保留错误详情并反馈"] });
     }, (error) => { if (!disposed) fatal(failure("WASM_DEATH_WATCH_ERROR", "death", error)); });
+    backend = WebAssembly.Module.imports(module).some(entry => entry.module === "env" && entry.name === "pal_submit") ? "pool" : "slots";
     scheduleSweep();
   }
   function assertConfigured(): void {
