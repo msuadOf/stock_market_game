@@ -42,15 +42,36 @@ VITE_ENGINE_DIAGNOSTICS=1 corepack pnpm --filter web dev
 
 ## 验证
 
+在仓库根目录使用 `.nvmrc` 指定的 Node.js 版本。首次运行先按上文生成 WASM，再安装 Chromium。修改 Rust 引擎或 WASM 绑定后需要重新生成 WASM。
+
 ```bash
-pnpm --filter web test
-pnpm --filter web lint
-pnpm --filter web build
-pnpm --filter web test:e2e
+corepack pnpm --filter web exec playwright install chromium
+corepack pnpm test:smoke
 ```
 
-构建与 E2E 要求 `apps/web/wasm-pkg` 已由上述 WASM 构建脚本生成；E2E 会构建并启动
-production preview，首次运行前执行 `pnpm --filter web exec playwright install chromium`。
+日常改动先跑 `test:smoke`。Playwright 从正式构建的首页启动本地游戏，使用默认 NPC 规模。
+它会验证桌面行情推进、暂停和交易面板，手机触屏看盘，以及远程地址填错后改回本地。
+可用 `corepack pnpm test:smoke -g 手机 --headed` 在有图形界面的机器上只看手机流程。
+
+每次运行生成 HTML 报告，失败时附截图和 trace。在仓库根目录执行以下命令查看。
+
+```bash
+corepack pnpm --filter web exec playwright show-report .tmp/smoke/report
+```
+
+按改动范围补跑以下检查。
+
+```bash
+corepack pnpm --filter web test
+corepack pnpm --filter web lint
+corepack pnpm --filter web build
+corepack pnpm test:e2e
+```
+
+`test:e2e` 使用可控时钟的 e2e 构建，适合交易时段、存档和布局回归。
+例如 `corepack pnpm test:e2e quick-load-barrier` 只跑日终读档。
+两套浏览器测试各自构建到 `apps/web/.tmp/` 下，不覆盖发布目录 `dist`。
+默认端口分别为 4183 和 4173，端口被占用时用 `PLAYWRIGHT_PORT` 指定空闲端口。
 
 交易规则由 Rust engine 统一执行，前端校验仅用于及时反馈，不能替代引擎校验。
 规则范围见 [`../../docs/trading-rules.md`](../../docs/trading-rules.md)，架构见

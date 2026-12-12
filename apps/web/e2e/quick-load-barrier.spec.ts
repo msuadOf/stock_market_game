@@ -9,11 +9,16 @@ async function preparePendingWrite(page: Page) {
   await page.addInitScript({ content: `(() => {
     const channel = new BroadcastChannel("stock-game-save-write-test");
     let stage = null;
-    channel.onmessage = event => { if (event.data?.type === "entered") stage = event.data.stage; };
+    const entered = new Promise(resolve => {
+      channel.onmessage = event => {
+        if (event.data?.type !== "entered") return;
+        stage = event.data.stage;
+        resolve(stage);
+      };
+    });
     globalThis.__STOCK_GAME_SAVE_WRITE_TEST__ = {
       arm() { stage = null; channel.postMessage({ type: "arm" }); },
-      entered() { return stage !== null; },
-      compressed() { return stage === "compressed"; },
+      entered,
       release(fail) {
         if (stage === null) throw new Error("没有正在等待的压缩写入");
         channel.postMessage({ type: "release", fail });
@@ -29,14 +34,13 @@ async function preparePendingWrite(page: Page) {
     if (raw === null) return null;
     const slot = JSON.parse(gunzipSync(Buffer.from(raw.slice(5), "base64")).toString("utf8")) as { snapshot: { tick: number } };
     return slot.snapshot.tick;
-  }).toBe(0);
+  }, { intervals: [50, 100, 150] }).toBe(0);
   const previous = await readQuickArchive(page);
   await page.evaluate(`globalThis.__STOCK_GAME_E2E__.advanceToTick(30)`);
   await expect(page.locator(".app-root")).toHaveAttribute("data-game-tick", "30");
   await page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.arm()`);
   await page.evaluate(`globalThis.__STOCK_GAME_E2E__.advanceToTick(31)`);
-  await expect.poll(() => page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.entered()`)).toBe(true);
-  await expect.poll(() => page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.compressed()`)).toBe(true);
+  expect(await page.evaluate(`globalThis.__STOCK_GAME_SAVE_WRITE_TEST__.entered`)).toBe("compressed");
   expect(await readQuickArchive(page)).toBe(previous);
   await page.getByRole("button", { name: "游戏与存档", exact: true }).click();
   await page.getByRole("button", { name: "读取本地进度", exact: true }).click();

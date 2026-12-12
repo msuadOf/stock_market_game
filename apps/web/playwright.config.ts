@@ -16,9 +16,9 @@ export default defineConfig({
     trace: process.env.PLAYWRIGHT_TRACE === "on" ? "on" : "retain-on-failure",
   },
   webServer: {
-    command: `pnpm exec tsc -b && pnpm exec vite build --mode e2e && pnpm preview --host 127.0.0.1 --port ${port}`,
+    command: `pnpm exec tsc -b && pnpm exec vite build --mode e2e --outDir .tmp/e2e/dist && pnpm exec vite preview --outDir .tmp/e2e/dist --host 127.0.0.1 --port ${port} --strictPort`,
     url: baseURL,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: false,
     timeout: 180_000,
   },
 });

@@ -232,6 +232,10 @@ jobs:
         if: runner.os == 'Linux'
         run: pnpm --filter web exec playwright install chromium
 
+      - name: 正式入口浏览器冒烟测试 (Linux only)
+        if: runner.os == 'Linux'
+        run: node scripts/run-long-validation.mjs 300000 -- pnpm --filter web test:smoke
+
       - name: Browser E2E (Linux only)
         if: runner.os == 'Linux'
         run: node scripts/run-long-validation.mjs 300000 -- pnpm --filter web test:e2e

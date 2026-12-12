@@ -30,7 +30,7 @@ it("gives native and WASM builds an explicit CPU budget and external deadline", 
   assert.match(steps[stepContaining("run: node scripts/frontend-build.mjs")], /--jobs \$\{\{ env.CARGO_BUILD_JOBS \}\}/);
   assert.match(steps[stepContaining("run: bash scripts/build.sh server")], /--jobs "\$CARGO_BUILD_JOBS"/);
   assert.match(steps[stepContaining("run: scripts\\build.bat server")], /--jobs %CARGO_BUILD_JOBS%/);
-  for (const command of ["cargo clippy --workspace", "pnpm --filter web test:e2e"]) {
+  for (const command of ["cargo clippy --workspace", "pnpm --filter web test:smoke", "pnpm --filter web test:e2e"]) {
     assert.match(steps[stepContaining(`run: node scripts/run-long-validation.mjs 300000 -- ${command}`)],
       /run-long-validation\.mjs 300000 --/);
   }

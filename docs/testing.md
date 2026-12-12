@@ -85,7 +85,14 @@ POSIX 帮助脚本进行 `.nvmrc` 诊断。CI 或隔离环境可将 `NODE_BIN` �
 `node` 可执行文件的绝对路径。Rust serde 边界变化后运行 `bash scripts/corepack-pnpm.sh types:generate`；
 `bash scripts/corepack-pnpm.sh types:check` 会生成并检查
 `apps/web/src/types/generated/` 是否与仓库一致。
-浏览器主链路使用 `bash scripts/corepack-pnpm.sh test:e2e`；命令会构建前端并启动隔离头完整的 Vite preview。
+
+### Web 浏览器验收
+
+首次安装、查看 HTML 报告和单独复现用例见 [Web 验证](../apps/web/README.md#验证)。
+两套 Playwright 验收都使用独立的 Vite preview、Chromium 和 2 个 worker，每批共享 300000ms 外部时限。
+
+- `bash scripts/corepack-pnpm.sh test:smoke` 从正式首页开始，覆盖启动选择、默认本地引擎和基本交互。新用例放在 `apps/web/e2e-smoke/`，每项限时 10 秒，仅通过玩家界面操作。
+- `bash scripts/corepack-pnpm.sh test:e2e` 使用 e2e 模式，自动进入 WASM。需要精确推进 tick、构造交易场景或控制归档时序的用例放在 `apps/web/e2e/`。
 
 ### 运行时限与并行约束
 
