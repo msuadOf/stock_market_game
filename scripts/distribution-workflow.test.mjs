@@ -140,3 +140,10 @@ test("Windows 用系统自带的 PowerShell 解压 Tauri CLI", () => {
   assert.match(setup, /Windows[\s\S]*pwsh .*Expand-Archive/);
   assert.match(setup, /cargo-tauri" --version/);
 });
+
+test("仅 Windows 和 macOS 桌面使用较低的原生编译开销配置", () => {
+  const native = workflow().split("steps: &native-steps")[1];
+  assert.match(native, /if: runner.os == 'Windows' \|\| \(runner.os == 'macOS' && matrix.product == 'desktop'\)/);
+  assert.match(native, /CARGO_PROFILE_RELEASE_LTO=off/);
+  assert.match(native, /CARGO_PROFILE_RELEASE_OPT_LEVEL=1/);
+});

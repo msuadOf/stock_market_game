@@ -171,6 +171,13 @@ jobs:
       CARGO_PROFILE_RELEASE_LTO: "false"
       CARGO_PROFILE_RELEASE_OPT_LEVEL: "2"
     steps: &native-steps
+      - name: 限制 Windows 和 macOS 桌面原生代码生成开销
+        if: runner.os == 'Windows' || (runner.os == 'macOS' && matrix.product == 'desktop')
+        shell: bash
+        run: |
+          echo "CARGO_PROFILE_RELEASE_LTO=off" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_RELEASE_OPT_LEVEL=1" >> "$GITHUB_ENV"
+          echo "CARGO_PROFILE_RELEASE_CODEGEN_UNITS=64" >> "$GITHUB_ENV"
       - name: 启用 Windows Git 长路径
         if: runner.os == 'Windows'
         run: git config --global core.longpaths true
